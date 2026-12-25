@@ -1,17 +1,17 @@
 {
-  "versionCode": 54,
-  "versionName": "2.10.5",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.5/phone-server-debug.apk",
+  "versionCode": 55,
+  "versionName": "2.10.6",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.5/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.5/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.5/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.5/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.5/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.5/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk"
   ],
-  "sha256": "6bb625192ed730a778b3ef6a7d84ebab5057d6ec578d80b6e57f85dd24ae128a",
-  "size": 135623497,
-  "notes": "更新不用开加速器了：检查更新和下载都有几条备用线路，哪条能通走哪条，断了自动换线路接着下。搬家打包发微信闪退的修复也在这一版里。覆盖安装，网站商品订单都在。",
+  "sha256": "1b3c341ba546a6eeba47a8464dad6e6c22dcadb2d8636b405e618114608e72ce",
+  "size": 135648073,
+  "notes": "通知图标换成蓝底白机柜，不再是绿色；新增分享这个软件：同一Wi-Fi扫码下载、有网扫码下载、蓝牙/微信发安装包，另一台手机扫码就能装。",
   "minVersionCode": 40
 }
