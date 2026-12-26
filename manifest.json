@@ -1,17 +1,17 @@
 {
-  "versionCode": 57,
-  "versionName": "2.10.8",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.8/phone-server-debug.apk",
+  "versionCode": 58,
+  "versionName": "2.10.9",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.8/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.8/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.8/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.8/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.8/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.8/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk"
   ],
-  "sha256": "48e7ab22d3a72e0e05e11979881b2318b8fa7766e68298717b9566d8763fa3de",
-  "size": 135664457,
-  "notes": "通知图标重做为极光全彩图（不再是绿底）；外网全部通道连不上时后台自动重试，网络恢复立刻重试，连上通知新网址",
+  "sha256": "71acffc92abe46c44781c2165323ea48add333cdd5a55de0cd4353cd17b859fb",
+  "size": 135664372,
+  "notes": "通知左侧图标彻底去掉绿色来源：删除主题单色图标层、通知图标改用桌面极光图标、通知渠道换新避免系统缓存旧图标",
   "minVersionCode": 40
 }
