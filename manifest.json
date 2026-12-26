@@ -1,17 +1,17 @@
 {
-  "versionCode": 55,
-  "versionName": "2.10.6",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
+  "versionCode": 56,
+  "versionName": "2.10.7",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.7/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.6/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.7/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.7/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.7/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.7/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.7/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.7/phone-server-debug.apk"
   ],
-  "sha256": "1b3c341ba546a6eeba47a8464dad6e6c22dcadb2d8636b405e618114608e72ce",
-  "size": 135648073,
-  "notes": "通知图标换成蓝底白机柜，不再是绿色；新增分享这个软件：同一Wi-Fi扫码下载、有网扫码下载、蓝牙/微信发安装包，另一台手机扫码就能装。",
+  "sha256": "59bfe0dce6aa6411cf4e155078675290bc9d6d51d5142d7ae2d7a3135365eca1",
+  "size": 135652169,
+  "notes": "访问次数改成今日访问和总访问都显示：今日每天零点清零、总共一直累计，停网站重启手机都不清；只数页面访问，不含图片样式文件，软件自己的检查也不算。覆盖安装，网站商品都在。",
   "minVersionCode": 40
 }
