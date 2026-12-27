@@ -1196,6 +1196,7 @@ public class ServerService extends Service {
                                 url);
                     }
                     updateNotification();
+                    FreeDomainSync.maybeSync(ServerService.this, url);
                 }
             }
             public void onClosed(String reason) {
@@ -1236,6 +1237,7 @@ public class ServerService extends Service {
         AppState.appendLog(this, "外网访问已开启（" + provider.label + "）："
                 + url + "（任何网络都能打开）。" + provider.limitNote + "。");
         AppState.setPreferredTunnel(this, provider.id);
+        FreeDomainSync.maybeSync(this, url);
         if (recovered) {
             // v2.10.8: came back from an outage the user was told
             // about - always announce, even if this is the first

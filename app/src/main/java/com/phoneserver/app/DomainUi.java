@@ -14,6 +14,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.phoneserver.app.core.DomainCore;
+import com.phoneserver.app.core.FreeDomainCore;
 import com.phoneserver.app.core.ErrorCore;
 
 import java.net.HttpURLConnection;
@@ -45,6 +46,9 @@ public final class DomainUi {
     private String shownCustomQrUrl = null;
     private String lastRefreshSig = null;
     private String cachedTokenMask = null;
+    private EditText freeDomainEdit;
+    private EditText freeTokenEdit;
+    private TextView freeSyncStatus;
 
     public DomainUi(Activity activity, Runnable onChanged) {
         this.activity = activity;
@@ -178,8 +182,98 @@ public final class DomainUi {
         customRow.addView(shareCustom);
         customCard.addView(customRow);
 
+        // ---- DNSHE free domain auto-sync (v3.3.0) ----
+        LinearLayout syncCard = UiKit.card(activity, root, "免费域名自动更新");
+        UiKit.help(activity, syncCard, "domain-freedns",
+                "有 DNSHE 免费域名（如 guaguashangcheng.de5.net）就填这里："
+                + "外网网址每次变化，APP 自动把免费域名指向新网址，"
+                + "顾客永远打开同一个域名。API 钥匙在 DNSHE 网站 "
+                + "API Keys 页面创建，勾选读取域名和修改解析权限，"
+                + "钥匙加密保存在手机里，不要发给任何人。"
+                + "打开时浏览器可能提示证书不对，点继续访问能进。");
+        syncCard.addView(UiKit.label(activity, "免费域名", 14, false, UiKit.textMuted(activity)));
+        freeDomainEdit = new EditText(activity);
+        freeDomainEdit.setHint("比如 guaguashangcheng.de5.net");
+        freeDomainEdit.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_URI);
+        freeDomainEdit.setText(FreeDomainSync.domain(activity));
+        syncCard.addView(freeDomainEdit);
+        syncCard.addView(UiKit.label(activity, "DNSHE API 钥匙", 14, false, UiKit.textMuted(activity)));
+        freeTokenEdit = new EditText(activity);
+        freeTokenEdit.setHint("粘贴 API 钥匙（留空表示不修改已保存的）");
+        freeTokenEdit.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        syncCard.addView(freeTokenEdit);
+        freeSyncStatus = UiKit.hint(activity, "");
+        syncCard.addView(freeSyncStatus);
+        Button syncSave = UiKit.bigButton(activity, "保存并立即同步",
+                Color.parseColor("#2E7D32"));
+        syncSave.setOnClickListener(v -> saveFreeDomain());
+        syncCard.addView(syncSave);
+        LinearLayout syncRow = UiKit.row(activity);
+        Button syncNow = UiKit.smallButton(activity, "立即同步");
+        syncNow.setOnClickListener(v -> syncFreeNow());
+        Button syncCopy = UiKit.smallButton(activity, "复制免费域名网址");
+        syncCopy.setOnClickListener(v -> {
+            String d = FreeDomainSync.domain(activity);
+            if (d.isEmpty()) { UiKit.toast(activity, "先填写并保存免费域名"); return; }
+            copyText(DomainCore.httpsUrl(d), "免费域名网址已复制");
+        });
+        Button syncDel = UiKit.smallButton(activity, "删除配置");
+        syncDel.setOnClickListener(v -> {
+            SecureStore.remove(activity, FreeDomainSync.SECRET);
+            FreeDomainSync.setDomain(activity, "");
+            freeDomainEdit.setText(""); freeTokenEdit.setText("");
+            lastRefreshSig = null;
+            refresh();
+            UiKit.toast(activity, "免费域名配置已删除");
+        });
+        syncRow.addView(syncNow); syncRow.addView(syncCopy); syncRow.addView(syncDel);
+        syncCard.addView(syncRow);
+
         refresh();
         return root;
+    }
+
+    private void saveFreeDomain() {
+        String d = DomainCore.normalizeDomain(freeDomainEdit.getText().toString());
+        String err = FreeDomainCore.validateFreeDomain(d);
+        if (err != null) { UiKit.toast(activity, err); return; }
+        String typed = freeTokenEdit.getText().toString().trim();
+        if (!typed.isEmpty()) {
+            err = FreeDomainCore.validateApiToken(typed);
+            if (err != null) { UiKit.toast(activity, err); return; }
+            if (!SecureStore.put(activity, FreeDomainSync.SECRET, typed)) {
+                UiKit.toast(activity, "钥匙加密保存失败，请重试。"); return;
+            }
+            freeTokenEdit.setText("");
+        } else if (!SecureStore.has(activity, FreeDomainSync.SECRET)) {
+            UiKit.toast(activity, "先粘贴 DNSHE API 钥匙。"); return;
+        }
+        FreeDomainSync.setDomain(activity, d);
+        AppState.appendLog(activity, "已保存免费域名自动更新：" + d
+                + "（钥匙已加密保存）");
+        lastRefreshSig = null;
+        syncFreeNow();
+    }
+
+    private void syncFreeNow() {
+        if (!FreeDomainSync.configured(activity)) {
+            UiKit.toast(activity, "先填写免费域名和 API 钥匙并保存。"); return;
+        }
+        String host = FreeDomainCore.tunnelHost(ServerService.tunnelUrl());
+        if (host == null) {
+            UiKit.toast(activity, "外网网址还没生成，先开启外网访问，"
+                    + "生成后会自动同步。");
+            refresh(); return;
+        }
+        freeSyncStatus.setText("正在同步…");
+        FreeDomainSync.syncAsync(activity, host, (ok, msg) ->
+                activity.runOnUiThread(() -> {
+                    if (activity.isDestroyed()) return;
+                    lastRefreshSig = null; refresh();
+                    UiKit.toast(activity, msg);
+                }));
     }
 
     private boolean isCustom() {
@@ -420,7 +514,10 @@ public final class DomainUi {
                 + "|" + ServerService.tunnelProgress()
                 + "|" + ServerService.tunnelProviderLabel()
                 + "|" + AppState.customDomain(activity)
-                + "|" + SecureStore.has(activity, SecureStore.TUNNEL_TOKEN);
+                + "|" + SecureStore.has(activity, SecureStore.TUNNEL_TOKEN)
+                + "|" + FreeDomainSync.domain(activity)
+                + "|" + FreeDomainSync.status(activity)
+                + "|" + SecureStore.has(activity, FreeDomainSync.SECRET);
         if (sig.equals(lastRefreshSig)) return;
         lastRefreshSig = sig;
         boolean custom = isCustom();
@@ -488,6 +585,13 @@ public final class DomainUi {
                         SecureStore.get(activity, SecureStore.TUNNEL_TOKEN));
             }
             UiKit.setTextIfChanged(savedTokenText, "已保存 Token：" + cachedTokenMask);
+        }
+        if (freeSyncStatus != null) {
+            UiKit.setTextIfChanged(freeSyncStatus,
+                    FreeDomainSync.configured(activity)
+                    ? "已配置：" + FreeDomainSync.domain(activity)
+                        + "\n上次同步：" + FreeDomainSync.status(activity)
+                    : "还没配置。填好免费域名和钥匙后点保存。");
         }
         String domain = DomainCore.normalizeDomain(AppState.customDomain(activity));
         String customQrKey = (custom && DomainCore.isValidDomain(domain))

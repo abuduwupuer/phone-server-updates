@@ -43,7 +43,7 @@ public final class HelpCore {
             // 数据库
             "db-manage", "db-sql", "db-backup", "db-env",
             // 域名
-            "domain-mode", "domain-free", "domain-custom",
+            "domain-mode", "domain-free", "domain-custom", "domain-freedns",
             // 日志
             "logs-run",
             // 工具
