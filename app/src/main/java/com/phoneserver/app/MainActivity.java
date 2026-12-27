@@ -500,7 +500,7 @@ public class MainActivity extends Activity {
                 UiKit.textMuted(this)));
         TextView value = UiKit.label(this, DashboardCore.MISSING, 15, true,
                 UiKit.accent(this));
-        value.setSingleLine(true);
+        value.setSingleLine(false);
         value.setFontFeatureSettings("tnum");
         cell.addView(value);
         row.addView(cell);
@@ -1226,9 +1226,7 @@ public class MainActivity extends Activity {
                         DashboardCore.MISSING, 17, true,
                         UiKit.accent(this));
                 dashValues[i].setPadding(0, dp(4), 0, 0);
-                dashValues[i].setSingleLine(true);
-                dashValues[i].setEllipsize(
-                        android.text.TextUtils.TruncateAt.END);
+                dashValues[i].setSingleLine(false);
                 // Fixed-width digits: numbers don't jitter as they tick.
                 dashValues[i].setFontFeatureSettings("tnum");
                 cell.addView(dashValues[i]);
