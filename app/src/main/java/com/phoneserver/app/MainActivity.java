@@ -125,7 +125,7 @@ public class MainActivity extends Activity {
     private final TextView[] tabLabels = new TextView[9];
     private LinearLayout navItemsRow;
     private UiKit.PulseDot headDot;
-    private TextView headState, headSite, headSpeed, headVisits, headUptime;
+    private TextView headState, headSite, headSpeed, headSpeedNote, headVisits, headUptime;
     private boolean easyMode = true;
     private View navIndicator;
     private FrameLayout navBar;
@@ -182,6 +182,7 @@ public class MainActivity extends Activity {
     private TextView dashSiteText;
     private TextView dashSummaryText;
     private final TextView[] dashValues = new TextView[8];
+    private TextView dashSpeedNote;
     private TextView dashStartStopLabel;
     private long dashSlowAt;
     private String dashDbText = "";
@@ -480,9 +481,9 @@ public class MainActivity extends Activity {
 
         LinearLayout metrics = new LinearLayout(this);
         metrics.setPadding(0, dp(6), 0, 0);
-        headSpeed = headerMetric(metrics, "打开速度");
-        headVisits = headerMetric(metrics, "今日访问");
-        headUptime = headerMetric(metrics, "已运行");
+        headSpeed = headerMetric(metrics, "打开速度", true);
+        headVisits = headerMetric(metrics, "今日访问", false);
+        headUptime = headerMetric(metrics, "已运行", false);
         box.addView(metrics);
 
         box.setClickable(true);
@@ -491,7 +492,7 @@ public class MainActivity extends Activity {
         return box;
     }
 
-    private TextView headerMetric(LinearLayout row, String name) {
+    private TextView headerMetric(LinearLayout row, String name, boolean speedNote) {
         LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setLayoutParams(new LinearLayout.LayoutParams(
@@ -503,6 +504,14 @@ public class MainActivity extends Activity {
         value.setSingleLine(false);
         value.setFontFeatureSettings("tnum");
         cell.addView(value);
+        if (speedNote) {
+            // v3.4.7: rating on its own small line under the value,
+            // so it can never squeeze into the next column.
+            headSpeedNote = UiKit.label(this, "", 11, false,
+                    UiKit.textMuted(this));
+            headSpeedNote.setSingleLine(true);
+            cell.addView(headSpeedNote);
+        }
         row.addView(cell);
         return value;
     }
@@ -522,6 +531,10 @@ public class MainActivity extends Activity {
                         : ""));
         UiKit.setTextIfChanged(headSpeed, latency > 0
                 ? DashboardCore.formatLatency(latency) : DashboardCore.MISSING);
+        if (headSpeedNote != null) {
+            UiKit.setTextIfChanged(headSpeedNote, latency > 0
+                    ? DashboardCore.latencyRating(latency) : "");
+        }
         UiKit.setTextIfChanged(headVisits,
                 String.valueOf(VisitStats.today(this)));
         UiKit.setTextIfChanged(headUptime, running
@@ -1230,6 +1243,13 @@ public class MainActivity extends Activity {
                 // Fixed-width digits: numbers don't jitter as they tick.
                 dashValues[i].setFontFeatureSettings("tnum");
                 cell.addView(dashValues[i]);
+                if (i == 2) {
+                    dashSpeedNote = UiKit.label(this, "", 11, false,
+                            UiKit.textMuted(this));
+                    dashSpeedNote.setPadding(0, dp(2), 0, 0);
+                    dashSpeedNote.setSingleLine(false);
+                    cell.addView(dashSpeedNote);
+                }
                 if (i == 0) {
                     // v2.10.7 counting rule in small print, right
                     // where the number is.
@@ -1351,9 +1371,14 @@ public class MainActivity extends Activity {
         String provider = ServerService.tunnelProviderLabel();
         UiKit.setTextIfChanged(dashValues[2], latency > 0
                 ? DashboardCore.formatLatency(latency)
-                        + (provider == null || provider.isEmpty()
-                                ? "" : " · " + provider)
                 : DashboardCore.MISSING);
+        if (dashSpeedNote != null) {
+            UiKit.setTextIfChanged(dashSpeedNote, latency > 0
+                    ? DashboardCore.latencyRating(latency)
+                            + (provider == null || provider.isEmpty()
+                                    ? "" : " · " + provider)
+                    : "");
+        }
         UiKit.setTextIfChanged(dashSiteText, site == null
                 ? "还没有网站，上传源码 zip 就能开店。"
                 : "当前网站「" + site.name + "」"
