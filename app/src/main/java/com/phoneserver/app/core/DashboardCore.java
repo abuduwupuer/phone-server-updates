@@ -99,10 +99,13 @@ public final class DashboardCore {
         return TunnelCore.ratingFor(ms);
     }
 
-    /** "210 毫秒（很快）"; negative (not measured) is —. */
+    /** Short card text: "210 毫秒" / "2.5 秒"; negative is —.
+     *  No rating suffix: it overflowed the header/dashboard cards
+     *  and overlapped neighbouring metrics (v3.4.5 screenshot). */
     public static String formatLatency(long ms) {
         if (ms < 0) return MISSING;
-        return ms + " 毫秒（" + latencyRating(ms) + "）";
+        if (ms < 1000) return ms + " 毫秒";
+        return String.format(java.util.Locale.ROOT, "%.1f 秒", ms / 1000.0);
     }
 
     // ---- battery & memory ----
