@@ -124,7 +124,8 @@ public class MainActivity extends Activity {
     private final UiKit.IconView[] tabIcons = new UiKit.IconView[9];
     private final TextView[] tabLabels = new TextView[9];
     private LinearLayout navItemsRow;
-    private Button modeBtn;
+    private UiKit.PulseDot headDot;
+    private TextView headState, headSite, headSpeed, headVisits, headUptime;
     private boolean easyMode = true;
     private View navIndicator;
     private FrameLayout navBar;
@@ -257,6 +258,7 @@ public class MainActivity extends Activity {
             // the refresh does file checks.
             tickCount++;
             try {
+            refreshHeader(); // top bar stays live on every tab
             if (currentTab == 0 || currentTab == EasyCore.TAB_HOME) {
                 refreshStatus();
                 // refreshStatus signature-gates the full path; the
@@ -447,6 +449,86 @@ public class MainActivity extends Activity {
 
     // ---- UI construction -------------------------------------------------
 
+    /** Top bar: live site state, visible on every tab. Tap = 首页. */
+    private View buildStatusHeader() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(10), dp(14), dp(10));
+        box.setBackground(UiKit.glass(this, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(16), dp(8), dp(16), dp(4));
+        box.setLayoutParams(lp);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        headDot = new UiKit.PulseDot(this);
+        top.addView(headDot);
+        headState = UiKit.label(this, "已停止", 17, true,
+                UiKit.textPrimary(this));
+        headState.setPadding(dp(8), 0, dp(10), 0);
+        top.addView(headState);
+        headSite = UiKit.label(this, "", 12.5f, false, UiKit.textMuted(this));
+        headSite.setSingleLine(true);
+        headSite.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        headSite.setGravity(Gravity.END);
+        headSite.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(headSite);
+        box.addView(top);
+
+        LinearLayout metrics = new LinearLayout(this);
+        metrics.setPadding(0, dp(6), 0, 0);
+        headSpeed = headerMetric(metrics, "打开速度");
+        headVisits = headerMetric(metrics, "今日访问");
+        headUptime = headerMetric(metrics, "已运行");
+        box.addView(metrics);
+
+        box.setClickable(true);
+        box.setFocusable(true);
+        box.setOnClickListener(v -> showTab(EasyCore.TAB_HOME));
+        return box;
+    }
+
+    private TextView headerMetric(LinearLayout row, String name) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        cell.addView(UiKit.label(this, name, 11, false,
+                UiKit.textMuted(this)));
+        TextView value = UiKit.label(this, DashboardCore.MISSING, 15, true,
+                UiKit.accent(this));
+        value.setSingleLine(true);
+        value.setFontFeatureSettings("tnum");
+        cell.addView(value);
+        row.addView(cell);
+        return value;
+    }
+
+    private void refreshHeader() {
+        if (headState == null) return;
+        boolean running = ServerService.isRunning();
+        SiteStore.Site site = currentSiteCached();
+        boolean online = ServerService.tunnelState()
+                == ServerService.TunnelState.ON;
+        long latency = online ? ServerService.tunnelLatencyMs() : -1;
+        UiKit.setTextIfChanged(headState, running ? "运行中" : "已停止");
+        headDot.setState(running ? UiKit.success(this) : UiKit.danger(this),
+                running);
+        UiKit.setTextIfChanged(headSite, site == null ? "还没有网站"
+                : site.name + (running ? (online ? " · 外网已开" : " · 未开外网")
+                        : ""));
+        UiKit.setTextIfChanged(headSpeed, latency > 0
+                ? DashboardCore.formatLatency(latency) : DashboardCore.MISSING);
+        UiKit.setTextIfChanged(headVisits,
+                String.valueOf(VisitStats.today(this)));
+        UiKit.setTextIfChanged(headUptime, running
+                ? DashboardCore.formatUptimeSec(ServerService.uptimeMs() / 1000)
+                : DashboardCore.MISSING);
+    }
+
     private int dp(int v) { return UiKit.dp(this, v); }
 
     private void buildUi() {
@@ -493,62 +575,7 @@ public class MainActivity extends Activity {
         });
         outer.requestApplyInsets();
 
-        // Header: small primary logo + title + version (v2.5 quiet)
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(10), dp(16), dp(2));
-        LinearLayout logo = new LinearLayout(this);
-        logo.setGravity(Gravity.CENTER);
-        // v2.5.7: header tile matches the aurora launcher icon
-        // (indigo-violet to cyan silk gradient, white stack glyph).
-        android.graphics.drawable.GradientDrawable logoBg =
-                new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable
-                                .Orientation.TL_BR,
-                        new int[]{0xFF5B4BD6, 0xFF2E6BF0, 0xFF0FB5C9});
-        logoBg.setCornerRadius(dp(10));
-        logo.setBackground(logoBg);
-        logo.setElevation(0);
-        logo.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
-        logo.addView(UiKit.icon(this, UiKit.ICON_PHONE_SERVER, 26, Color.WHITE));
-        header.addView(logo);
-        LinearLayout titleBox = new LinearLayout(this);
-        titleBox.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tbLp.leftMargin = dp(12);
-        titleBox.setLayoutParams(tbLp);
-        LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(UiKit.label(this, "手机服务器", 20, true,
-                UiKit.textPrimary(this)));
-        String verName = "";
-        try {
-            verName = "v" + getPackageManager()
-                    .getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception ignored) { }
-        TextView ver = UiKit.chip(this, verName, UiKit.accentBlue(this));
-        LinearLayout.LayoutParams verLp = (LinearLayout.LayoutParams)
-                ver.getLayoutParams();
-        verLp.leftMargin = dp(8);
-        titleRow.addView(ver);
-        titleBox.addView(titleRow);
-        TextView sub = UiKit.label(this,
-                "三步把网站发给别人打开", 12.5f, false,
-                UiKit.textMuted(this));
-        sub.setPadding(0, dp(3), 0, 0);
-        titleBox.addView(sub);
-        header.addView(titleBox);
-        // v2.7: one four-tab navigation, no mode switch to get lost in.
-        modeBtn = UiKit.smallButton(this, "我的");
-        modeBtn.setMinWidth(0);
-        modeBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
-        ((LinearLayout.LayoutParams) modeBtn.getLayoutParams()).rightMargin = 0;
-        modeBtn.setOnClickListener(v -> showTab(EasyCore.TAB_MINE));
-        header.addView(modeBtn);
-        outer.addView(header);
+        outer.addView(buildStatusHeader());
         buildSubTabBars(outer);
 
         ScrollView scroll = new ScrollView(this);
@@ -560,7 +587,9 @@ public class MainActivity extends Activity {
         scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(4), dp(16), dp(24));
+        int side = Math.max(16,
+                (getResources().getConfiguration().screenWidthDp - 600) / 2);
+        root.setPadding(dp(side), dp(4), dp(side), dp(24));
         scroll.addView(root);
         outer.addView(scroll);
 
@@ -1051,6 +1080,7 @@ public class MainActivity extends Activity {
         esLp.leftMargin = dp(10);
         easyStatusText.setLayoutParams(esLp);
         statusRow.addView(easyStatusText);
+        statusRow.setVisibility(View.GONE); // shown in the top bar
         hero.addView(statusRow);
         easyStepText = UiKit.label(this, "", 13, false,
                 UiKit.textMuted(this));
@@ -1059,6 +1089,7 @@ public class MainActivity extends Activity {
         dashSiteText = UiKit.label(this, "", 13.5f, false,
                 UiKit.textMuted(this));
         dashSiteText.setPadding(0, dp(8), 0, 0);
+        dashSiteText.setVisibility(View.GONE);
         hero.addView(dashSiteText);
         dashSummaryText = UiKit.label(this, "", 13.5f, false,
                 UiKit.textPrimary(this));
@@ -1166,7 +1197,9 @@ public class MainActivity extends Activity {
         String[] names = {"今日 / 总访问", "今日收款", "别人打开的速度",
                 "网站数据", "手机剩余空间", "内存占用", "电量",
                 "最近备份"};
-        for (int row = 0; row < 4; row++) {
+        android.content.res.Configuration cfg = getResources().getConfiguration();
+        int cols = cfg.screenWidthDp < 340 || cfg.fontScale >= 1.3f ? 1 : 2;
+        for (int row = 0; row < names.length / cols; row++) {
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams lineLp =
@@ -1175,8 +1208,8 @@ public class MainActivity extends Activity {
                             ViewGroup.LayoutParams.WRAP_CONTENT);
             lineLp.topMargin = dp(row == 0 ? 12 : 10);
             line.setLayoutParams(lineLp);
-            for (int col = 0; col < 2; col++) {
-                int i = row * 2 + col;
+            for (int col = 0; col < cols; col++) {
+                int i = row * cols + col;
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setPadding(dp(12), dp(8), dp(12), dp(8));
@@ -1190,10 +1223,14 @@ public class MainActivity extends Activity {
                         false, UiKit.textMuted(this));
                 cell.addView(name);
                 dashValues[i] = UiKit.label(this,
-                        DashboardCore.MISSING, 15, true,
-                        UiKit.textPrimary(this));
+                        DashboardCore.MISSING, 17, true,
+                        UiKit.accent(this));
                 dashValues[i].setPadding(0, dp(4), 0, 0);
                 dashValues[i].setSingleLine(true);
+                dashValues[i].setEllipsize(
+                        android.text.TextUtils.TruncateAt.END);
+                // Fixed-width digits: numbers don't jitter as they tick.
+                dashValues[i].setFontFeatureSettings("tnum");
                 cell.addView(dashValues[i]);
                 if (i == 0) {
                     // v2.10.7 counting rule in small print, right
@@ -1234,6 +1271,7 @@ public class MainActivity extends Activity {
                 cell.setPadding(0, dp(7), 0, dp(7));
                 cell.setClickable(true);
                 cell.setFocusable(true);
+                UiKit.pressable(cell);
                 cell.setLayoutParams(new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 cell.addView(UiKit.icon(this, icons[i], 22,
@@ -7008,6 +7046,7 @@ showTab(EasyCore.TAB_HOME);
         site list, re-read logs and refreshed the domain page on every
         resume, all on the main thread. */
     private void refreshAll() {
+        refreshHeader();
         cachedSiteAt = 0; // force site re-read after data-changing actions
         lastStatusSig = null;
         refreshStatus();

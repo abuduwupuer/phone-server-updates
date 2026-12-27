@@ -266,9 +266,7 @@ public final class ToolsUi {
         LinearLayout engineRow = UiKit.row(activity);
         String[][] engines = {
                 {EngineConfigCore.BUILTIN, "自研"},
-                {EngineConfigCore.NGINX, "Nginx"},
-                {EngineConfigCore.LIGHTTPD, "Lighttpd"},
-                {EngineConfigCore.APACHE, "Apache"}};
+                {EngineConfigCore.NGINX, "Nginx"}};
         for (String[] e : engines) {
             Button chip = UiKit.smallButton(activity, e[1]);
             chip.setOnClickListener(v -> {
@@ -295,7 +293,7 @@ public final class ToolsUi {
         engineRow2.addView(engineReset);
         engineCard.addView(engineRow2);
         UiKit.help(activity, engineCard, "tools-engine",
-                "自研引擎最稳、带全部中文诊断；Nginx/Lighttpd/Apache 是原版服务器，"
+                "自研引擎最稳、带全部中文诊断；Nginx 是原版服务器，"
                 + "兼容性更全。引擎启动失败会自动回退自研引擎，不会打不开站。");
 
         // ---- FTP ----
@@ -624,8 +622,7 @@ public final class ToolsUi {
                         mirrorIds[i].equals(jcfg.javaMirror));
             }
         }
-        String[] ids = {EngineConfigCore.BUILTIN, EngineConfigCore.NGINX,
-                EngineConfigCore.LIGHTTPD, EngineConfigCore.APACHE};
+        String[] ids = {EngineConfigCore.BUILTIN, EngineConfigCore.NGINX};
         for (int i = 0; i < engineChips.size() && i < ids.length; i++) {
             UiKit.setChipSelected(activity, engineChips.get(i),
                     ids[i].equals(V2Manager.engine(activity)));
@@ -793,7 +790,7 @@ public final class ToolsUi {
     private void promptEngineConfig() {
         String eng = V2Manager.engine(activity);
         if (EngineConfigCore.BUILTIN.equals(eng)) {
-            toast("自研引擎不用写配置文件。先切到 Nginx/Lighttpd/Apache。");
+            toast("自研引擎不用写配置文件。先切到 Nginx。");
             return;
         }
         bg("读取配置", () -> {

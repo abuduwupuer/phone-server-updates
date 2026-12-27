@@ -542,9 +542,20 @@ public final class UiKit {
 
     // ---- buttons ----------------------------------------------------------
 
-    /** Press feedback is the platform ripple only (v2.5 removed the
-        scale/overshoot animation). Kept as a no-op for call sites. */
-    public static void pressable(final View v) { }
+    /** Small press-in on touch, on top of the ripple. Never consumes
+        the event; honours the system "remove animations" setting. */
+    public static void pressable(final View v) {
+        v.setOnTouchListener((view, e) -> {
+            int act = e.getActionMasked();
+            if (act == android.view.MotionEvent.ACTION_DOWN && view.isEnabled()) {
+                view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start();
+            } else if (act == android.view.MotionEvent.ACTION_UP
+                    || act == android.view.MotionEvent.ACTION_CANCEL) {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+            }
+            return false;
+        });
+    }
 
     /** Text color that stays readable when a button is disabled. */
     private static ColorStateList buttonTextColors(int enabled, int disabled) {
@@ -579,6 +590,7 @@ public final class UiKit {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 52));
         lp.topMargin = dp(a, 14);
         b.setLayoutParams(lp);
+        pressable(b);
         return b;
     }
 
@@ -608,6 +620,7 @@ public final class UiKit {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 52));
         lp.topMargin = dp(a, 10);
         b.setLayoutParams(lp);
+        pressable(b);
         return b;
     }
 
@@ -640,6 +653,7 @@ public final class UiKit {
         lp.topMargin = dp(a, 4);
         lp.bottomMargin = dp(a, 4);
         b.setLayoutParams(lp);
+        pressable(b);
         return b;
     }
 

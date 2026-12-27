@@ -81,8 +81,11 @@ check_sha 56ae5b64154c5e9731def2682d592c3d5b1abb10391264e14f3223394e9e33ed "$NAT
 check_sha 16ff32423049f98c225a5521c9d81e067a8338221041e4f6dbb91819505de613 "$PROJECT_DIR/app/src/main/assets/jdk/openjdk17-android-arm64.tar.xz"
 check_sha 894d31375a505aa53442b3d7dba77f929e89daeb433aad293f126c2b2123d016 "$PROJECT_DIR/app/src/main/assets/tools/maven.tar.xz"
 check_sha f70ae2e4063c125d2eba65752e166445239162ba8f0cdc60230a08c1b6902e2c "$XZ"
+rm -rf "$BUILD/native"
 mkdir -p "$BUILD/native/lib/arm64-v8a"
 for lib in "$NATIVE_DIR"/*.so; do
+  # engines no longer offered in the app
+  case "$(basename "$lib")" in libhttpd.so|liblighttpd.so) continue ;; esac
   echo "==> bundle $(basename "$lib") ($(du -h "$lib" | cut -f1))"
   cp "$lib" "$BUILD/native/lib/arm64-v8a/"
 done

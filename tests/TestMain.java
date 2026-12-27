@@ -3,7 +3,6 @@ import com.phoneserver.app.core.SiteStore;
 import com.phoneserver.app.core.TunnelCore;
 import com.phoneserver.app.core.DbCore;
 import com.phoneserver.app.core.DomainCore;
-import com.phoneserver.app.core.FreeDomainCore;
 import com.phoneserver.app.core.QrCore;
 import com.phoneserver.app.core.SiteConfig;
 import com.phoneserver.app.core.TextCore;
@@ -286,45 +285,6 @@ public class TestMain {
                 && !DomainCore.isValidDomain("192.168.1.1")
                 && !DomainCore.isValidDomain("-bad.example.com")
                 && !DomainCore.isValidDomain("foo.trycloudflare.com"), "");
-
-        // ---- v3.3.0: DNSHE free-domain auto-sync ----
-        check("freedns tunnel host extract",
-                "abc-def.trycloudflare.com".equals(FreeDomainCore.tunnelHost(
-                        "https://abc-def.trycloudflare.com/path"))
-                && "x-123.a.pinggy.link".equals(FreeDomainCore.tunnelHost(
-                        "https://x-123.a.pinggy.link"))
-                && "me.lhr.life".equals(FreeDomainCore.tunnelHost(
-                        "https://me.lhr.life")), "");
-        check("freedns bore port rejected",
-                FreeDomainCore.tunnelHost("http://bore.pub:12345") == null
-                && FreeDomainCore.tunnelHost("") == null
-                && FreeDomainCore.tunnelHost(null) == null, "");
-        check("freedns validate",
-                FreeDomainCore.validateFreeDomain("guaguashangcheng.de5.net") == null
-                && FreeDomainCore.validateFreeDomain("bad") != null
-                && FreeDomainCore.validateApiToken("adns_12345678") == null
-                && FreeDomainCore.validateApiToken("") != null, "");
-        String zones = "{\"data\":{\"zones\":[{\"id\":\"1234567890\","
-                + "\"zone_name\":\"guaguashangcheng.de5.net\"}]}}";
-        check("freedns zone find",
-                "1234567890".equals(FreeDomainCore.findZoneId(zones,
-                        "guaguashangcheng.de5.net"))
-                && FreeDomainCore.findZoneId(zones, "other.de5.net") == null, "");
-        String recs = "{\"data\":{\"records\":[{\"id\":\"123456789012\","
-                + "\"name\":\"@\",\"type\":\"CNAME\","
-                + "\"value\":\"old.trycloudflare.com\",\"ttl\":600}]}}";
-        String[] cur = FreeDomainCore.findAtCname(recs);
-        check("freedns record find", cur != null
-                && "123456789012".equals(cur[0])
-                && "old.trycloudflare.com".equals(cur[1])
-                && FreeDomainCore.findAtCname("{}") == null, "");
-        check("freedns record body ttl60",
-                FreeDomainCore.recordBody("h.example.com").contains("\"ttl\":60")
-                && FreeDomainCore.recordBody("h.example.com")
-                        .contains("\"value\":\"h.example.com\""), "");
-        check("freedns error plain chinese",
-                FreeDomainCore.plainApiError(401, "{}").contains("钥匙")
-                && FreeDomainCore.plainApiError(409, "{}").contains("旧记录"), "");
         String fakeToken = "eyJhIjoiZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyIn0";
         check("token mask hides middle",
                 !DomainCore.maskToken(fakeToken).contains("Zm9vYmFyZm9v")
@@ -1744,7 +1704,7 @@ public class TestMain {
                     java.util.Arrays.asList(HelpCore.IDS));
             check("help ids unique + registered",
                     ids.size() == HelpCore.IDS.length
-                            && HelpCore.IDS.length == 27
+                            && HelpCore.IDS.length == 26
                             && ids.stream().allMatch(HelpCore::isRegistered),
                     ids.size() + " ids");
             boolean allCollapsed = true;
@@ -2617,7 +2577,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.3.0\"")
+                                    "android:versionName=\"3.4.0\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3416,9 +3376,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.3.0\"")
+                                    "android:versionName=\"3.4.0\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"62\"")
+                                    "android:versionCode=\"63\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4969,9 +4929,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.3.0\"")
+                            "android:versionName=\"3.4.0\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"62\"")
+                                    "android:versionCode=\"63\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(

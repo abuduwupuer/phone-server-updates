@@ -59,8 +59,10 @@ public final class V2Manager {
     }
 
     public static String engine(Context ctx) {
-        return EngineConfigCore.sanitizeEngine(
+        String e = EngineConfigCore.sanitizeEngine(
                 AppState.safeString(ctx, "engine", EngineConfigCore.BUILTIN));
+        // 3.3 ships only the built-in engine and Nginx.
+        return EngineConfigCore.NGINX.equals(e) ? e : EngineConfigCore.BUILTIN;
     }
 
     public static void setEngine(Context ctx, String engine) {
