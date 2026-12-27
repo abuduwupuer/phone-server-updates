@@ -18,23 +18,23 @@ public final class UiPalette {
     public static final int LIGHT_BG_BOTTOM = 0xFFF5F5F4;
     public static final int LIGHT_CARD = 0xFFFFFFFF;
     public static final int LIGHT_INPUT_BG = 0xFFF0F0EF;
-    public static final int DARK_BG_TOP = 0xFF121212;
-    public static final int DARK_BG_BOTTOM = 0xFF121212;
-    public static final int DARK_CARD = 0xFF1C1C1E;
-    public static final int DARK_INPUT_BG = 0xFF262628;
+    public static final int DARK_BG_TOP = 0xFF0C0D0D;
+    public static final int DARK_BG_BOTTOM = 0xFF0C0D0D;
+    public static final int DARK_CARD = 0xFF151616;
+    public static final int DARK_INPUT_BG = 0xFF1F2021;
 
     // Text: neutral in both modes, never tinted.
     public static final int LIGHT_TEXT = 0xFF1A1A1A;
     public static final int LIGHT_MUTED = 0xFF5F6368;
-    public static final int DARK_TEXT = 0xFFF2F2F2;
-    public static final int DARK_MUTED = 0xFFA8A8AD;
+    public static final int DARK_TEXT = 0xFFEEF1F2;
+    public static final int DARK_MUTED = 0xFF9DA3A6;
 
     // The single primary. LIGHT_* is used as text/fill on light;
     // DARK_ACCENT is the lighter tint for text/icons on dark, while
     // filled buttons always use PRIMARY_FILL (white text >= 4.5:1).
-    public static final int PRIMARY_FILL = 0xFF335C7D;
-    public static final int LIGHT_ACCENT = 0xFF335C7D;
-    public static final int DARK_ACCENT = 0xFF8FB4D6;
+    public static final int PRIMARY_FILL = 0xFF0E7490;
+    public static final int LIGHT_ACCENT = 0xFF0E7490;
+    public static final int DARK_ACCENT = 0xFF22D3EE;
     // Legacy names collapse onto the one primary: no second hue.
     public static final int LIGHT_ACCENT_BLUE = LIGHT_ACCENT;
     public static final int LIGHT_ACCENT_VIOLET = LIGHT_ACCENT;
@@ -45,9 +45,9 @@ public final class UiPalette {
     public static final int LIGHT_SUCCESS = 0xFF2E7D4F;
     public static final int LIGHT_WARNING = 0xFF9A6B1A;
     public static final int LIGHT_DANGER = 0xFFB03A3A;
-    public static final int DARK_SUCCESS = 0xFF5FBF8F;
-    public static final int DARK_WARNING = 0xFFD9A441;
-    public static final int DARK_DANGER = 0xFFE08A8A;
+    public static final int DARK_SUCCESS = 0xFF34D399;
+    public static final int DARK_WARNING = 0xFFFBBF24;
+    public static final int DARK_DANGER = 0xFFF87171;
 
     // Legacy gradient arrays: solid primary, so any remaining call
     // site renders flat. Tests assert every stop is identical.
@@ -69,8 +69,8 @@ public final class UiPalette {
             {DARK_CARD, DARK_CARD};
 
     // Log code card: neutral dark, neutral text.
-    public static final int LOG_BG = 0xFF1A1A1A;
-    public static final int LOG_TEXT = 0xFFD8D8D8;
+    public static final int LOG_BG = 0xFF070A0E;
+    public static final int LOG_TEXT = 0xFFC7F9E5;
 
     public static final int WHITE = 0xFFFFFFFF;
 

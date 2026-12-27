@@ -167,6 +167,7 @@ public class MainActivity extends Activity {
     private TextView easyStatusText;
     private TextView easyStepText;
     private Button easyPrimaryBtn;
+    private Button easyPowerBtn;
     private Button easyUploadBtn;
     private Button easySitesUploadBtn;
     private TextView easyDbSummaryText;
@@ -1062,10 +1063,11 @@ public class MainActivity extends Activity {
                 UiKit.textPrimary(this));
         dashSummaryText.setPadding(0, dp(4), 0, 0);
         hero.addView(dashSummaryText);
+        easyPowerBtn = UiKit.bigButton(this, "启动网站",
+                Color.parseColor("#1565C0"));
+        easyPowerBtn.setOnClickListener(v -> toggleServerPower());
+        hero.addView(easyPowerBtn);
         root.addView(hero);
-        buildDashboard(root);
-        buildQuickGrid(root);
-
         easyPrimaryBtn = UiKit.bigButton(this, "第 1 步：选择源码 zip",
                 Color.parseColor("#1565C0"));
         easyPrimaryBtn.setOnClickListener(v -> easyPrimaryAction());
@@ -1074,36 +1076,6 @@ public class MainActivity extends Activity {
                 UiKit.textMuted(this));
         easyHintText.setPadding(dp(6), dp(10), dp(6), 0);
         root.addView(easyHintText);
-
-        // v2.5.1: persistent upload entry. It must NOT depend on the
-        // wizard step: with a site present the big button above turns
-        // into start / public / copy, and users reported the easy
-        // mode had no way to upload source at all.
-        easyUploadBtn = UiKit.secondaryBigButton(this, "上传源码 zip");
-        easyUploadBtn.setOnClickListener(v -> pickZip(null));
-        root.addView(easyUploadBtn);
-
-        buildGuideCard(root);
-        // v2.7 home keeps only daily things. Setup shows as one
-        // reminder line here; the full checklist lives in 我的.
-        LinearLayout setupLine = UiKit.card(this, root, "稳定运行检查");
-        homeSetupText = UiKit.label(this, "", 14, false,
-                UiKit.textMuted(this));
-        homeSetupText.setPadding(0, dp(8), 0, 0);
-        setupLine.addView(homeSetupText);
-        Button setupGoBtn = UiKit.smallButton(this, "去「我的」里开好");
-        setupGoBtn.setOnClickListener(v -> showTabSub(EasyCore.TAB_MINE,
-                    com.phoneserver.app.core.SubTabCore.MINE_CHECK));
-        setupLine.addView(setupGoBtn);
-        // Payment: one status line, main entry is in 工具.
-        LinearLayout payLine = UiKit.card(this, root, "收款");
-        easyPayWatchText = UiKit.label(this, PayWatchUi.summary(this),
-                13, false, UiKit.textMuted(this));
-        easyPayWatchText.setPadding(0, dp(8), 0, 0);
-        payLine.addView(easyPayWatchText);
-        Button payGoBtn = UiKit.smallButton(this, "打开收款系统");
-        payGoBtn.setOnClickListener(v -> PayWatchUi.show(this));
-        payLine.addView(payGoBtn);
 
         easyAddressCard = UiKit.card(this, root, "网站网址");
         easyAddressCaption = UiKit.label(this, "", 13, false,
@@ -1140,6 +1112,39 @@ public class MainActivity extends Activity {
         easySwitchBtn = UiKit.smallButton(this, "测速换最快的网址");
         easySwitchBtn.setOnClickListener(v -> switchPublicChannel());
         easyAddressCard.addView(easySwitchBtn);
+
+        // v2.5.1: persistent upload entry. It must NOT depend on the
+        // wizard step: with a site present the big button above turns
+        // into start / public / copy, and users reported the easy
+        // mode had no way to upload source at all.
+        easyUploadBtn = UiKit.secondaryBigButton(this, "上传源码 zip");
+        easyUploadBtn.setOnClickListener(v -> pickZip(null));
+        root.addView(easyUploadBtn);
+
+        buildDashboard(root);
+        buildQuickGrid(root);
+
+        buildGuideCard(root);
+        // v2.7 home keeps only daily things. Setup shows as one
+        // reminder line here; the full checklist lives in 我的.
+        LinearLayout setupLine = UiKit.card(this, root, "稳定运行检查");
+        homeSetupText = UiKit.label(this, "", 14, false,
+                UiKit.textMuted(this));
+        homeSetupText.setPadding(0, dp(8), 0, 0);
+        setupLine.addView(homeSetupText);
+        Button setupGoBtn = UiKit.smallButton(this, "去「我的」里开好");
+        setupGoBtn.setOnClickListener(v -> showTabSub(EasyCore.TAB_MINE,
+                    com.phoneserver.app.core.SubTabCore.MINE_CHECK));
+        setupLine.addView(setupGoBtn);
+        // Payment: one status line, main entry is in 工具.
+        LinearLayout payLine = UiKit.card(this, root, "收款");
+        easyPayWatchText = UiKit.label(this, PayWatchUi.summary(this),
+                13, false, UiKit.textMuted(this));
+        easyPayWatchText.setPadding(0, dp(8), 0, 0);
+        payLine.addView(easyPayWatchText);
+        Button payGoBtn = UiKit.smallButton(this, "打开收款系统");
+        payGoBtn.setOnClickListener(v -> PayWatchUi.show(this));
+        payLine.addView(payGoBtn);
 
         LinearLayout moreRow = UiKit.row(this);
         Button checkBtn = UiKit.smallButton(this, "打不开？检查一下");
@@ -1470,6 +1475,13 @@ public class MainActivity extends Activity {
         UiKit.setTextIfChanged(easyStepText, steps.toString());
         UiKit.setTextIfChanged(easyPrimaryBtn,
                 EasyCore.primaryButtonText(step));
+        boolean running = ServerService.isRunning();
+        boolean noSite = step == EasyCore.Step.CHOOSE_ZIP;
+        UiKit.setTextIfChanged(easyPowerBtn, running ? "停止网站" : "启动网站");
+        easyPowerBtn.setVisibility(running || !noSite ? View.VISIBLE : View.GONE);
+        // The switch already covers "start", so don't show it twice.
+        easyPrimaryBtn.setVisibility(step == EasyCore.Step.START_SITE
+                ? View.GONE : View.VISIBLE);
         String hint = EasyCore.stepHint(step);
         if (site != null && "JAVA".equals(site.type)
                 && (JavaManager.isBusy() || !JavaManager.isRunning())) {
@@ -1543,6 +1555,23 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) { }
             }, "easy-qr").start();
         }
+    }
+
+    /** Home switch: start the current site, or stop it after a confirm. */
+    private void toggleServerPower() {
+        if (!ServerService.isRunning()) {
+            startSitePlain();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("停止网站？")
+                .setMessage("停止后别人就打不开了。")
+                .setPositiveButton("停止", (d, w) -> {
+                    ServerService.stop(this);
+                    handler.postDelayed(this::refreshStatus, 600);
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void easyPrimaryAction() {

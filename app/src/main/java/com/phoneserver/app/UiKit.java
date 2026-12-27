@@ -53,10 +53,9 @@ public final class UiKit {
 
     // ---- palette ----------------------------------------------------------
 
+    /** 3.1: one dark console look, independent of the system setting. */
     public static boolean isDark(Activity a) {
-        int mode = a.getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK;
-        return mode == Configuration.UI_MODE_NIGHT_YES;
+        return true;
     }
 
     public static int bgTop(Activity a) {
@@ -81,7 +80,7 @@ public final class UiKit {
     }
 
     public static int stroke(Activity a) {
-        return isDark(a) ? Color.argb(38, 255, 255, 255)
+        return isDark(a) ? Color.argb(56, 34, 211, 238)
                 : Color.argb(30, 0, 0, 0);
     }
 
@@ -263,7 +262,7 @@ public final class UiKit {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(a, 18), dp(a, 16), dp(a, 18), dp(a, 18));
-        card.setBackground(glass(a, 16));
+        card.setBackground(glass(a, 10));
         card.setElevation(0);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
