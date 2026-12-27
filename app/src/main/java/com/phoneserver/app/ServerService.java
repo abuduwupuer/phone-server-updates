@@ -15,6 +15,7 @@ import com.phoneserver.app.core.HttpServerCore;
 import com.phoneserver.app.core.ErrorCore;
 import com.phoneserver.app.core.SiteStore;
 import com.phoneserver.app.core.TunnelCore;
+import com.phoneserver.app.core.TunnelmoleTunnel;
 import com.phoneserver.app.core.DomainCore;
 import com.phoneserver.app.core.DbCore;
 import com.phoneserver.app.core.PhpCgiCore;
@@ -88,6 +89,7 @@ public class ServerService extends Service {
     private Thread tunnelReader;
     private SshTunnel sshTunnel;
     private BoreTunnel boreTunnel;
+    private TunnelmoleTunnel tunnelmoleTunnel;
     private volatile int tunnelGen = 0;
     /** All start/stop/tunnel work runs here, never on the main thread. */
     private final java.util.concurrent.ExecutorService worker =
@@ -696,7 +698,7 @@ public class ServerService extends Service {
     /**
      * Open public access. Custom-domain mode uses the Cloudflare named
      * tunnel only. Free mode tries several account-less providers in
-     * strict tiers (localhost.run/Cloudflare -> bore -> Serveo -> Pinggy last; no-screen first, speed never promotes a warning-page channel)
+     * strict tiers (localhost.run/Cloudflare/tunnelmole -> bore -> Serveo -> Pinggy last; no-screen first, speed never promotes a warning-page channel)
      * until one yields a URL: from mainland mobile networks any single
      * provider can be unreachable, which is exactly how v1.4 failed.
      * Runs on its own thread; generation checks make sure a superseded
@@ -749,7 +751,7 @@ public class ServerService extends Service {
         tunnelProgress = "正在开启外网访问，会依次尝试多个免费通道…";
         AppState.appendLog(this,
                 "正在开启外网访问（先试无提示页的 localhost.run、"
-                + "Cloudflare、bore，都连不上才用有提示页的"
+                + "Cloudflare、tunnelmole、bore，都连不上才用有提示页的"
                 + "Serveo、Pinggy）…");
         updateNotification();
         Thread t = new Thread(() -> runFreeTunnelChain(gen, startAfterId), "tunnel-chain");
@@ -1151,6 +1153,48 @@ public class ServerService extends Service {
                 return runCloudflareAttempt(gen, false, "", "",
                         provider.timeoutMs);
             }
+            case "tunnelmole": {
+                // Free quota is 10 tunnels/hour; the retry chain
+                // reruns far more often than that, so space attempts
+                // out (TunnelCore gate) instead of burning the quota.
+                long now = System.currentTimeMillis();
+                long wait = TunnelCore.tunnelmoleWaitMs(
+                        AppState.tunnelmoleLastAttemptAt(this), now);
+                if (wait > 0) return TunnelCore.tunnelmoleCooldownNote(wait);
+                AppState.setTunnelmoleLastAttemptAt(this, now);
+                TunnelmoleTunnel mole = new TunnelmoleTunnel(port,
+                        new TunnelmoleTunnel.Listener() {
+                            public void onClosed(String reason) {
+                                onTunnelClosed(gen, reason);
+                            }
+                            public void onLog(String line) {
+                                AppState.appendLog(ServerService.this, line);
+                            }
+                        });
+                synchronized (this) { tunnelmoleTunnel = mole; }
+                try {
+                    mole.connect(provider.timeoutMs);
+                } catch (Exception e) {
+                    synchronized (this) {
+                        if (tunnelmoleTunnel == mole) tunnelmoleTunnel = null;
+                    }
+                    if (mole.quotaExceeded()) {
+                        // Quota already spent: next try in ~1 hour.
+                        AppState.setTunnelmoleLastAttemptAt(this,
+                                System.currentTimeMillis()
+                                        + 50L * 60 * 1000);
+                    }
+                    mole.close();
+                    String msg = e.getMessage();
+                    return (msg != null && msg.contains("tunnelmole")
+                            ? msg : TunnelCore.friendlySshError(msg))
+                            + "（原始错误：" + e.getClass().getSimpleName()
+                            + ": " + msg + "）";
+                }
+                if (!tunnelGenCurrent(gen)) { mole.close(); return "已取消"; }
+                onTunnelOn(gen, provider, mole.url());
+                return null;
+            }
             case "bore": {
                 BoreTunnel bore = new BoreTunnel(port,
                         reason -> onTunnelClosed(gen, reason));
@@ -1287,6 +1331,12 @@ public class ServerService extends Service {
             tunnelConnectedAt = 0;
             sshTunnel = null;
             boreTunnel = null;
+            if (tunnelmoleTunnel != null
+                    && tunnelmoleTunnel.quotaExceeded()) {
+                AppState.setTunnelmoleLastAttemptAt(this,
+                        System.currentTimeMillis() + 50L * 60 * 1000);
+            }
+            tunnelmoleTunnel = null;
             tunnelProcess = null;
             if (tunnelRestarts >= MAX_TUNNEL_RESTARTS || !isRunning()) {
                 if (!isRunning()) {
@@ -1524,6 +1574,8 @@ public class ServerService extends Service {
         sshTunnel = null;
         BoreTunnel bore = boreTunnel;
         boreTunnel = null;
+        TunnelmoleTunnel mole = tunnelmoleTunnel;
+        tunnelmoleTunnel = null;
         boolean wasActive = tunnelState == TunnelState.ON
                 || tunnelState == TunnelState.CONNECTING;
         tunnelState = TunnelState.OFF;
@@ -1539,6 +1591,7 @@ public class ServerService extends Service {
         killProcess(p);
         if (ssh != null) ssh.close();
         if (bore != null) bore.close();
+        if (mole != null) mole.close();
         if (wasActive) AppState.appendLog(this, "外网访问已关闭（" + reason + "）");
     }
 
