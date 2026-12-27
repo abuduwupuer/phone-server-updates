@@ -48,7 +48,6 @@ public final class DomainUi {
     private String cachedTokenMask = null;
     private EditText freeDomainEdit;
     private EditText freeTokenEdit;
-    private EditText freeSecretEdit;
     private TextView freeSyncStatus;
 
     public DomainUi(Activity activity, Runnable onChanged) {
@@ -183,16 +182,16 @@ public final class DomainUi {
         customRow.addView(shareCustom);
         customCard.addView(customRow);
 
-        // ---- DNSHE free domain auto-sync (v3.3.0) ----
+        // ---- Cloudflare redirect auto-sync (v3.4.3) ----
         LinearLayout syncCard = UiKit.card(activity, root, "免费域名自动更新");
         UiKit.help(activity, syncCard, "domain-freedns",
-                "有 DNSHE 免费域名（如 guaguashangcheng.de5.net）就填这里："
-                + "外网网址每次变化，APP 自动把免费域名指向新网址，"
-                + "顾客永远打开同一个域名。钥匙在 DNSHE 网站「免费域名管理"
-                + " → API 管理」创建，把 Key（cfsd_ 开头）和 Secret 两样"
-                + "都填进来（adns_ 开头那把是给自有域名的，用不了）。"
-                + "钥匙加密保存在手机里，不要发给任何人。"
-                + "打开时浏览器可能提示证书不对，点继续访问能进。");
+                "域名已托管到 Cloudflare 就填这里：顾客打开你的域名，"
+                + "自动跳到商城当前网址，外网网址变化时 APP 自动更新"
+                + "跳转，顾客永远记同一个域名。Token 在 Cloudflare 网站"
+                + "右上角头像 → 我的个人资料 → API 令牌 → 创建令牌，"
+                + "权限选区域 Single Redirect 编辑、区域 DNS 编辑、"
+                + "区域 区域 读取，区域资源选你的域名。Token 加密保存在"
+                + "手机里，不要发给任何人，也不要截图。");
         syncCard.addView(UiKit.label(activity, "免费域名", 14, false, UiKit.textMuted(activity)));
         freeDomainEdit = new EditText(activity);
         freeDomainEdit.setHint("比如 guaguashangcheng.de5.net");
@@ -200,18 +199,12 @@ public final class DomainUi {
                 | InputType.TYPE_TEXT_VARIATION_URI);
         freeDomainEdit.setText(FreeDomainSync.domain(activity));
         syncCard.addView(freeDomainEdit);
-        syncCard.addView(UiKit.label(activity, "DNSHE API Key（cfsd_ 开头）", 14, false, UiKit.textMuted(activity)));
+        syncCard.addView(UiKit.label(activity, "Cloudflare API Token", 14, false, UiKit.textMuted(activity)));
         freeTokenEdit = new EditText(activity);
-        freeTokenEdit.setHint("粘贴 API Key（留空表示不修改已保存的）");
+        freeTokenEdit.setHint("粘贴 Cloudflare API Token（留空表示不修改已保存的）");
         freeTokenEdit.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         syncCard.addView(freeTokenEdit);
-        syncCard.addView(UiKit.label(activity, "DNSHE API Secret", 14, false, UiKit.textMuted(activity)));
-        freeSecretEdit = new EditText(activity);
-        freeSecretEdit.setHint("粘贴 API Secret（留空表示不修改已保存的）");
-        freeSecretEdit.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        syncCard.addView(freeSecretEdit);
         freeSyncStatus = UiKit.hint(activity, "");
         syncCard.addView(freeSyncStatus);
         Button syncSave = UiKit.bigButton(activity, "保存并立即同步",
@@ -231,9 +224,9 @@ public final class DomainUi {
         syncDel.setOnClickListener(v -> {
             SecureStore.remove(activity, FreeDomainSync.SECRET);
             SecureStore.remove(activity, FreeDomainSync.SECRET2);
+            SecureStore.remove(activity, FreeDomainSync.LEGACY_SECRET);
             FreeDomainSync.setDomain(activity, "");
             freeDomainEdit.setText(""); freeTokenEdit.setText("");
-            freeSecretEdit.setText("");
             lastRefreshSig = null;
             refresh();
             UiKit.toast(activity, "免费域名配置已删除");
@@ -250,40 +243,28 @@ public final class DomainUi {
         String err = FreeDomainCore.validateFreeDomain(d);
         if (err != null) { UiKit.toast(activity, err); return; }
         String typed = freeTokenEdit.getText().toString().trim();
-        String typedSecret = freeSecretEdit.getText().toString().trim();
         if (!typed.isEmpty()) {
-            err = FreeDomainCore.validateCredential(typed, "API Key");
+            err = FreeDomainCore.validateCfToken(typed);
             if (err != null) { UiKit.toast(activity, err); return; }
             if (!SecureStore.put(activity, FreeDomainSync.SECRET, typed)) {
-                UiKit.toast(activity, "钥匙加密保存失败，请重试。"); return;
+                UiKit.toast(activity, "Token 加密保存失败，请重试。"); return;
             }
             freeTokenEdit.setText("");
         } else if (!SecureStore.has(activity, FreeDomainSync.SECRET)) {
-            UiKit.toast(activity, "先粘贴 DNSHE API Key。"); return;
-        }
-        if (!typedSecret.isEmpty()) {
-            err = FreeDomainCore.validateCredential(typedSecret, "API Secret");
-            if (err != null) { UiKit.toast(activity, err); return; }
-            if (!SecureStore.put(activity, FreeDomainSync.SECRET2, typedSecret)) {
-                UiKit.toast(activity, "钥匙加密保存失败，请重试。"); return;
-            }
-            freeSecretEdit.setText("");
-        } else if (!SecureStore.has(activity, FreeDomainSync.SECRET2)) {
-            UiKit.toast(activity, "还要粘贴 DNSHE API Secret，"
-                    + "在「免费域名管理 → API 管理」创建时一起给的。"); return;
+            UiKit.toast(activity, "先粘贴 Cloudflare API Token。"); return;
         }
         FreeDomainSync.setDomain(activity, d);
         AppState.appendLog(activity, "已保存免费域名自动更新：" + d
-                + "（钥匙已加密保存）");
+                + "（Token 已加密保存）");
         lastRefreshSig = null;
         syncFreeNow();
     }
 
     private void syncFreeNow() {
         if (!FreeDomainSync.configured(activity)) {
-            UiKit.toast(activity, "先填写免费域名、API Key 和 Secret 并保存。"); return;
+            UiKit.toast(activity, "先填写免费域名和 Cloudflare API Token 并保存。"); return;
         }
-        String host = FreeDomainCore.tunnelHost(ServerService.tunnelUrl());
+        String host = FreeDomainCore.tunnelOrigin(ServerService.tunnelUrl());
         if (host == null) {
             UiKit.toast(activity, "外网网址还没生成，先开启外网访问，"
                     + "生成后会自动同步。");
@@ -539,8 +520,7 @@ public final class DomainUi {
                 + "|" + SecureStore.has(activity, SecureStore.TUNNEL_TOKEN)
                 + "|" + FreeDomainSync.domain(activity)
                 + "|" + FreeDomainSync.status(activity)
-                + "|" + SecureStore.has(activity, FreeDomainSync.SECRET)
-                + "|" + SecureStore.has(activity, FreeDomainSync.SECRET2);
+                + "|" + SecureStore.has(activity, FreeDomainSync.SECRET);
         if (sig.equals(lastRefreshSig)) return;
         lastRefreshSig = sig;
         boolean custom = isCustom();

@@ -338,6 +338,71 @@ public class TestMain {
                 && FreeDomainCore.modifyBody("738492016583241", "h.example.com")
                         .contains("\"id\":738492016583241")
                 && FreeDomainCore.deleteBody("9").contains("\"id\":9"), "");
+        // ---- v3.4.3: Cloudflare Single Redirect sync (mock API) ----
+        check("cf token validate",
+                FreeDomainCore.validateCfToken("cfat_1234567890abcdefghij") == null
+                && FreeDomainCore.validateCfToken("cfsd_12345678") != null
+                && FreeDomainCore.validateCfToken("adns_12345678") != null
+                && FreeDomainCore.validateCfToken("") != null
+                && FreeDomainCore.validateCfToken("short") != null, "");
+        check("cf tunnel origin",
+                "https://x-1.a.pinggy.link".equals(FreeDomainCore.tunnelOrigin(
+                        "https://x-1.a.pinggy.link/path?q=1"))
+                && "http://bore.pub:12345".equals(FreeDomainCore.tunnelOrigin(
+                        "http://bore.pub:12345"))
+                && FreeDomainCore.tunnelOrigin("") == null
+                && FreeDomainCore.tunnelOrigin(null) == null, "");
+        String zoneJson = "{\"success\":true,\"result\":[{\"id\":\""
+                + "0123456789abcdef0123456789abcdef"
+                + "\",\"name\":\"guaguashangcheng.de5.net\","
+                + "\"status\":\"active\",\"paused\":false}]}";
+        String[] zone = FreeDomainCore.findZone(zoneJson,
+                "guaguashangcheng.de5.net");
+        check("cf zone find", zone != null
+                && "0123456789abcdef0123456789abcdef".equals(zone[0])
+                && "active".equals(zone[1])
+                && FreeDomainCore.findZone(zoneJson, "nope.de5.net") == null,
+                "");
+        String dnsJson = "{\"success\":true,\"result\":[{\"id\":\""
+                + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                + "\",\"name\":\"guaguashangcheng.de5.net\","
+                + "\"type\":\"CNAME\",\"content\":\"old.pinggy.link\","
+                + "\"proxied\":true,\"ttl\":1}]}";
+        String[] cfRec = FreeDomainCore.findCfApexRecord(dnsJson,
+                "guaguashangcheng.de5.net");
+        check("cf apex record proxied", cfRec != null
+                && "CNAME".equals(cfRec[1]) && "1".equals(cfRec[2])
+                && FreeDomainCore.findCfApexRecord("{\"result\":[]}",
+                        "guaguashangcheng.de5.net") == null, "");
+        String epJson = "{\"success\":true,\"result\":{\"id\":\""
+                + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                + "\",\"phase\":\"http_request_dynamic_redirect\","
+                + "\"rules\":[{\"id\":\"cccccccccccccccccccccccccccccccc"
+                + "\",\"ref\":\"phoneserver_redirect\","
+                + "\"action\":\"redirect\"}]}}";
+        check("cf ruleset + our rule find",
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".equals(
+                        FreeDomainCore.rulesetId(epJson))
+                && "cccccccccccccccccccccccccccccccc".equals(
+                        FreeDomainCore.findOurRuleId(epJson))
+                && FreeDomainCore.findOurRuleId("{\"result\":{}}") == null,
+                "");
+        String ruleBody = FreeDomainCore.redirectRuleBody(
+                "guaguashangcheng.de5.net", "https://x-1.a.pinggy.link");
+        check("cf redirect rule body",
+                ruleBody.contains("\"ref\":\"phoneserver_redirect\"")
+                && ruleBody.contains("http.host eq \\\"guaguashangcheng.de5.net\\\"")
+                && ruleBody.contains("concat(\\\"https://x-1.a.pinggy.link\\\"")
+                && ruleBody.contains("http.request.uri.path")
+                && ruleBody.contains("\"status_code\":302")
+                && ruleBody.contains("\"preserve_query_string\":true")
+                && FreeDomainCore.entrypointBody("a.de5.net",
+                        "https://h.example.com").startsWith("{\"rules\":["),
+                ruleBody);
+        check("cf error plain chinese",
+                FreeDomainCore.plainCfError(403, "{}").contains("权限")
+                && FreeDomainCore.plainCfError(404, "{}").contains("域名"),
+                "");
         check("freedns error plain chinese",
                 FreeDomainCore.plainApiError(401, "{}").contains("钥匙")
                 && FreeDomainCore.plainApiError(409, "{}").contains("旧记录"), "");
@@ -2633,7 +2698,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.4.2\"")
+                                    "android:versionName=\"3.4.3\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3432,9 +3497,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.4.2\"")
+                                    "android:versionName=\"3.4.3\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"65\"")
+                                    "android:versionCode=\"66\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4985,9 +5050,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.4.2\"")
+                            "android:versionName=\"3.4.3\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"65\"")
+                                    "android:versionCode=\"66\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(

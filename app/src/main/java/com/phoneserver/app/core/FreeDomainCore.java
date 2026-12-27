@@ -4,10 +4,15 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Pure-Java helpers for DNSHE free-domain CNAME auto-sync.
- *  Free subdomains use the domain_hub API (X-API-Key + X-API-Secret),
- *  NOT the DNS zones Bearer (adns_) API, which does not list them.
- *  Verified against DNSHE free-domain API docs 2026-12-27. */
+/** Pure-Java helpers for free-domain auto-sync.
+ *  v3.4.3: domain hosted on Cloudflare; sync updates a Single Redirect
+ *  rule (http_request_dynamic_redirect phase) via Rulesets API so
+ *  https://domain/* jumps to the current tunnel URL, path preserved.
+ *  Verified against Cloudflare docs 2026-12-28: free plan includes
+ *  10 Single Redirect rules; token needs Zone > Single Redirect > Edit
+ *  (plus Zone Read to find the zone, DNS Edit to keep a proxied record,
+ *  since redirect rules only run on proxied traffic).
+ *  Older DNSHE domain_hub helpers kept for reference/tests. */
 public final class FreeDomainCore {
     public static final String API_BASE =
             "https://api005.dnshe.com/index.php?m=domain_hub";
@@ -150,4 +155,141 @@ public final class FreeDomainCore {
         return "同步失败（状态码 " + code + "），稍后重试。";
     }
 
+
+    // ---- Cloudflare Single Redirect sync (v3.4.3) ----
+    public static final String CF_API = "https://api.cloudflare.com/client/v4";
+    public static final String RULE_REF = "phoneserver_redirect";
+
+    public static String validateCfToken(String token) {
+        if (token == null || token.trim().isEmpty())
+            return "还没填 Cloudflare API Token。在 Cloudflare 网站右上角"
+                    + "头像 → 我的个人资料 → API 令牌 → 创建令牌，权限选"
+                    + "区域 Single Redirect 编辑、区域 DNS 编辑、区域 区域 读取，"
+                    + "区域资源选你的域名，创建后复制粘贴进来。";
+        String t = token.trim();
+        if (t.startsWith("cfsd_") || t.startsWith("adns_"))
+            return "这是 DNSHE 的钥匙，Cloudflare 用不了。要填 Cloudflare "
+                    + "网站「API 令牌」里创建的 Token。";
+        if (t.length() < 20) return "Token 太短，确认复制完整了。";
+        if (t.contains(" ") || t.contains("\n"))
+            return "Token 里有空格或换行，请重新复制。";
+        return null;
+    }
+
+    /** Origin (scheme://host[:port]) of tunnel URL, null if unusable. */
+    public static String tunnelOrigin(String url) {
+        if (url == null) return null;
+        Matcher m = Pattern.compile("^(https?)://([^/:\\s]+)(:(\\d+))?")
+                .matcher(url.trim().toLowerCase(Locale.ROOT));
+        if (!m.find()) return null;
+        String host = m.group(2);
+        if (DomainCore.validateDomain(host) != null
+                && !host.endsWith(".trycloudflare.com")) return null;
+        return m.group(1) + "://" + host
+                + (m.group(4) != null ? ":" + m.group(4) : "");
+    }
+
+    /** Zone id + status from GET /zones?name= response; null if absent. */
+    public static String[] findZone(String json, String domain) {
+        if (json == null) return null;
+        String want = DomainCore.normalizeDomain(domain);
+        // result array objects may nest; scan name occurrences
+        Matcher m = Pattern.compile(
+                "\"id\"\\s*:\\s*\"([0-9a-f]{32})\"[^}]*?\"name\"\\s*:\\s*\"([^\"]+)\"")
+                .matcher(json);
+        while (m.find()) {
+            if (DomainCore.normalizeDomain(m.group(2)).equals(want)) {
+                String tail = json.substring(m.start(),
+                        Math.min(json.length(), m.start() + 2000));
+                String status = jsonStr(tail, "status");
+                return new String[]{m.group(1),
+                        status == null ? "" : status};
+            }
+        }
+        return null;
+    }
+
+    /** Apex A/AAAA/CNAME record from CF dns_records list.
+     *  Returns {id, type, proxied} or null. */
+    public static String[] findCfApexRecord(String json, String domain) {
+        if (json == null) return null;
+        String want = DomainCore.normalizeDomain(domain);
+        Matcher objs = Pattern.compile(
+                "\"id\"\\s*:\\s*\"([0-9a-f]{32})\"").matcher(json);
+        while (objs.find()) {
+            String seg = json.substring(objs.start(),
+                    Math.min(json.length(), objs.start() + 1200));
+            String name = jsonStr(seg, "name");
+            String type = jsonStr(seg, "type");
+            if (name == null || type == null) continue;
+            if (!DomainCore.normalizeDomain(name).equals(want)) continue;
+            if (!type.equals("A") && !type.equals("AAAA")
+                    && !type.equals("CNAME")) continue;
+            boolean proxied = seg.contains("\"proxied\":true")
+                    || seg.contains("\"proxied\": true");
+            return new String[]{objs.group(1), type,
+                    proxied ? "1" : "0"};
+        }
+        return null;
+    }
+
+    /** Ruleset id from entrypoint GET response (result.id). */
+    public static String rulesetId(String json) {
+        if (json == null) return null;
+        int i = json.indexOf("\"result\"");
+        String seg = i >= 0 ? json.substring(i) : json;
+        return jsonStr(seg, "id");
+    }
+
+    /** Our rule id (matched by ref) from entrypoint response, or null. */
+    public static String findOurRuleId(String json) {
+        if (json == null) return null;
+        int i = json.indexOf("\"" + RULE_REF + "\"");
+        if (i < 0) return null;
+        String before = json.substring(Math.max(0, i - 600), i);
+        Matcher m = Pattern.compile(
+                "\"id\"\\s*:\\s*\"([0-9a-f]{32})\"").matcher(before);
+        String id = null;
+        while (m.find()) id = m.group(1);
+        if (id != null) return id;
+        String after = json.substring(i,
+                Math.min(json.length(), i + 600));
+        return jsonStr(after, "id");
+    }
+
+    public static String redirectRuleBody(String domain, String origin) {
+        String d = DomainCore.normalizeDomain(domain);
+        return "{\"ref\":\"" + RULE_REF + "\","
+                + "\"description\":\"PhoneServer free domain redirect\","
+                + "\"expression\":\"(http.host eq \\\"" + d + "\\\")\","
+                + "\"action\":\"redirect\","
+                + "\"action_parameters\":{\"from_value\":{"
+                + "\"target_url\":{\"expression\":\"concat(\\\""
+                + origin + "\\\", http.request.uri.path)\"},"
+                + "\"status_code\":302,\"preserve_query_string\":true}}}";
+    }
+
+    public static String entrypointBody(String domain, String origin) {
+        return "{\"rules\":[" + redirectRuleBody(domain, origin) + "]}";
+    }
+
+    public static String dummyRecordBody(String domain) {
+        return "{\"type\":\"A\",\"name\":\""
+                + DomainCore.normalizeDomain(domain)
+                + "\",\"content\":\"192.0.2.1\",\"ttl\":1,"
+                + "\"proxied\":true}";
+    }
+
+    public static String plainCfError(int code, String body) {
+        if (code == 401 || code == 403)
+            return "Cloudflare Token 不对或权限不够。确认 Token 权限有"
+                    + "区域 Single Redirect 编辑、DNS 编辑、区域 读取，"
+                    + "区域资源选的是这个域名。";
+        if (code == 404)
+            return "没找到这个域名，确认域名已添加到 Cloudflare、"
+                    + "且 Token 选的区域资源包含它。";
+        if (code == 429) return "请求太频繁被限流，等几分钟再点立即同步。";
+        if (code >= 500) return "Cloudflare 服务器暂时出错，稍后重试。";
+        return "同步失败（状态码 " + code + "），稍后重试。";
+    }
 }

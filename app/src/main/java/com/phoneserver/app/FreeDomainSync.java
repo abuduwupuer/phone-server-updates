@@ -18,13 +18,18 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-/** DNSHE free-domain CNAME auto-sync (v3.3.0). Token Keystore-encrypted
- *  via SecureStore, never logged. All network work on caller thread. */
+/** Free-domain redirect auto-sync via Cloudflare (v3.4.3).
+ *  Domain is hosted on Cloudflare; sync keeps a Single Redirect rule
+ *  https://domain/* -> current tunnel origin + path (302, query kept),
+ *  and a proxied apex record so the rule runs. Token Keystore-encrypted
+ *  via SecureStore, never logged. Network on caller thread. */
 public final class FreeDomainSync {
     private static final String PREFS = "phone_server";
-    public static final String SECRET = "dnshe_api_key";
+    public static final String SECRET = "cloudflare_api_token";
+    // legacy DNSHE keys, removed on delete for cleanliness
     public static final String SECRET2 = "dnshe_api_secret";
-    private static volatile String lastHost = "";
+    public static final String LEGACY_SECRET = "dnshe_api_key";
+    private static volatile String lastOrigin = "";
     private static volatile boolean running = false;
 
     private FreeDomainSync() { }
@@ -38,11 +43,10 @@ public final class FreeDomainSync {
     public static void setDomain(Context c, String d) {
         prefs(c).edit().putString("freeDomain",
                 DomainCore.normalizeDomain(d)).apply();
-        lastHost = "";
+        lastOrigin = "";
     }
     public static boolean configured(Context c) {
-        return !domain(c).isEmpty() && SecureStore.has(c, SECRET)
-                && SecureStore.has(c, SECRET2);
+        return !domain(c).isEmpty() && SecureStore.has(c, SECRET);
     }
     public static String status(Context c) {
         return prefs(c).getString("freeDomainStatus", "还没同步过");
@@ -57,15 +61,15 @@ public final class FreeDomainSync {
     /** Called when tunnel URL appears/changes. No-op if unconfigured. */
     public static void maybeSync(Context ctx, String tunnelUrl) {
         if (!configured(ctx)) return;
-        String host = FreeDomainCore.tunnelHost(tunnelUrl);
-        if (host == null || host.equals(domain(ctx))
-                || host.equals(lastHost) || running) return;
-        syncAsync(ctx, host, null);
+        String origin = FreeDomainCore.tunnelOrigin(tunnelUrl);
+        if (origin == null || origin.contains(domain(ctx))
+                || origin.equals(lastOrigin) || running) return;
+        syncAsync(ctx, origin, null);
     }
 
     public interface Done { void onDone(boolean ok, String msg); }
 
-    public static void syncAsync(Context ctx, String host, Done done) {
+    public static void syncAsync(Context ctx, String origin, Done done) {
         if (running) {
             if (done != null) done.onDone(false, "正在同步，稍等一下");
             return;
@@ -75,9 +79,9 @@ public final class FreeDomainSync {
         new Thread(() -> {
             String msg; boolean ok;
             try {
-                msg = syncNow(app, host); ok = msg.startsWith("已同步");
+                msg = syncNow(app, origin); ok = msg.startsWith("已同步");
             } catch (Throwable t) {
-                msg = "同步失败：网络连不上 DNSHE，检查网络后点立即同步。";
+                msg = "同步失败：网络连不上 Cloudflare，检查网络后点立即同步。";
                 ok = false;
             }
             running = false;
@@ -87,90 +91,84 @@ public final class FreeDomainSync {
         }, "free-domain-sync").start();
     }
 
-    static String syncNow(Context ctx, String host) throws Exception {
+    static String syncNow(Context ctx, String origin) throws Exception {
         String domain = domain(ctx);
-        String key = SecureStore.get(ctx, SECRET);
-        String secret = SecureStore.get(ctx, SECRET2);
+        String token = SecureStore.get(ctx, SECRET);
         String err = FreeDomainCore.validateFreeDomain(domain);
         if (err != null) return err;
-        err = FreeDomainCore.validateCredential(key, "API Key");
+        err = FreeDomainCore.validateCfToken(token);
         if (err != null) return err;
-        err = FreeDomainCore.validateCredential(secret, "API Secret");
-        if (err != null) return err;
-        if (host == null) return "外网网址还没生成，先开启外网访问再同步。";
+        if (origin == null) return "外网网址还没生成，先开启外网访问再同步。";
 
-        String prefix = domain.contains(".")
-                ? domain.substring(0, domain.indexOf('.')) : domain;
-        Resp list = req("GET", "&endpoint=subdomains&action=list&search="
-                + URLEncoder.encode(prefix, "UTF-8") + "&per_page=100",
-                key, secret, null);
-        if (list.code >= 400)
-            return FreeDomainCore.plainApiError(list.code, list.body);
-        String subId = FreeDomainCore.findSubdomainId(list.body, domain);
-        if (subId == null) {
-            // search may filter oddly; retry unfiltered list once
-            Resp all = req("GET",
-                    "&endpoint=subdomains&action=list&per_page=200",
-                    key, secret, null);
-            if (all.code < 400)
-                subId = FreeDomainCore.findSubdomainId(all.body, domain);
-        }
-        if (subId == null) return "没找到这个免费域名，确认域名填对了、"
-                + "且在同一个 DNSHE 账号下。";
+        Resp z = req("GET", "/zones?name="
+                + URLEncoder.encode(domain, "UTF-8"), token, null);
+        if (z.code >= 400) return FreeDomainCore.plainCfError(z.code, z.body);
+        String[] zone = FreeDomainCore.findZone(z.body, domain);
+        if (zone == null)
+            return "Cloudflare 里没找到这个域名，确认域名已添加到 "
+                    + "Cloudflare、Token 区域资源选了它。";
+        String zoneId = zone[0];
 
-        Resp recs = req("GET", "&endpoint=dns_records&action=list"
-                + "&subdomain_id=" + subId, key, secret, null);
+        // Redirect rules only run on proxied traffic: ensure apex record.
+        Resp recs = req("GET", "/zones/" + zoneId + "/dns_records?name="
+                + URLEncoder.encode(domain, "UTF-8") + "&per_page=100",
+                token, null);
         if (recs.code >= 400)
-            return FreeDomainCore.plainApiError(recs.code, recs.body);
-        String[] cur = FreeDomainCore.findApexRecord(recs.body, domain,
-                "CNAME");
-        if (cur != null && host.equalsIgnoreCase(
-                cur[1].endsWith(".") ? cur[1].substring(0, cur[1].length() - 1)
-                        : cur[1])) {
-            lastHost = host;
-            return "已同步：" + domain + " 已指向 " + host + "，不用改";
+            return FreeDomainCore.plainCfError(recs.code, recs.body);
+        String[] rec = FreeDomainCore.findCfApexRecord(recs.body, domain);
+        if (rec == null) {
+            Resp w = req("POST", "/zones/" + zoneId + "/dns_records",
+                    token, FreeDomainCore.dummyRecordBody(domain));
+            if (w.code >= 400)
+                return FreeDomainCore.plainCfError(w.code, w.body);
+        } else if (!"1".equals(rec[2])) {
+            Resp w = req("PATCH", "/zones/" + zoneId + "/dns_records/"
+                    + rec[0], token, "{\"proxied\":true}");
+            if (w.code >= 400)
+                return FreeDomainCore.plainCfError(w.code, w.body);
         }
-        if (cur == null) {
-            // apex A/AAAA blocks CNAME: remove it, this domain is meant
-            // to point at the tunnel
-            for (String t : new String[]{"A", "AAAA"}) {
-                String[] conflict = FreeDomainCore.findApexRecord(
-                        recs.body, domain, t);
-                if (conflict != null) {
-                    Resp d = req("POST",
-                            "&endpoint=dns_records&action=delete",
-                            key, secret,
-                            FreeDomainCore.deleteBody(conflict[0]));
-                    if (d.code >= 400)
-                        return FreeDomainCore.plainApiError(d.code, d.body);
-                }
-            }
+
+        String ep = "/zones/" + zoneId
+                + "/rulesets/phases/http_request_dynamic_redirect/entrypoint";
+        Resp cur = req("GET", ep, token, null);
+        Resp w;
+        if (cur.code == 404) {
+            w = req("PUT", ep, token,
+                    FreeDomainCore.entrypointBody(domain, origin));
+        } else if (cur.code >= 400) {
+            return FreeDomainCore.plainCfError(cur.code, cur.body);
+        } else {
+            String rsId = FreeDomainCore.rulesetId(cur.body);
+            String ruleId = FreeDomainCore.findOurRuleId(cur.body);
+            if (rsId == null)
+                return "同步失败：没读到 Cloudflare 跳转规则，稍后重试。";
+            String body = FreeDomainCore.redirectRuleBody(domain, origin);
+            w = ruleId != null
+                    ? req("PATCH", "/zones/" + zoneId + "/rulesets/" + rsId
+                            + "/rules/" + ruleId, token, body)
+                    : req("POST", "/zones/" + zoneId + "/rulesets/" + rsId
+                            + "/rules", token, body);
         }
-        Resp w = cur == null
-                ? req("POST", "&endpoint=dns_records&action=create",
-                        key, secret, FreeDomainCore.createBody(subId, host))
-                : req("POST", "&endpoint=dns_records&action=modify",
-                        key, secret, FreeDomainCore.modifyBody(cur[0], host));
         if (w.code >= 400)
-            return FreeDomainCore.plainApiError(w.code, w.body);
-        lastHost = host;
-        return "已同步：" + domain + " 现在指向 " + host
-                + "，等约1分钟生效";
+            return FreeDomainCore.plainCfError(w.code, w.body);
+        lastOrigin = origin;
+        String pending = "active".equals(zone[1]) ? ""
+                : "（域名还在等 DNS 生效，生效后自动能打开）";
+        return "已同步：" + domain + " 打开会跳到 " + origin + pending;
     }
 
     private static final class Resp { int code; String body; }
 
-    private static Resp req(String method, String route, String key,
-                            String secret, String json) throws Exception {
+    private static Resp req(String method, String path, String token,
+                            String json) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(
-                FreeDomainCore.API_BASE + route).openConnection();
+                FreeDomainCore.CF_API + path).openConnection();
         c.setConnectTimeout(10000); c.setReadTimeout(15000);
         c.setRequestMethod(method);
-        c.setRequestProperty("X-API-Key", key.trim());
-        c.setRequestProperty("X-API-Secret", secret.trim());
+        c.setRequestProperty("Authorization", "Bearer " + token.trim());
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) "
-                + "PhoneServer/3.4.2");
+                + "PhoneServer/3.4.3");
         if (json != null) {
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
@@ -188,7 +186,7 @@ public final class FreeDomainSync {
                     new InputStreamReader(in, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = br.readLine()) != null
-                        && sb.length() < 200000) sb.append(line);
+                        && sb.length() < 400000) sb.append(line);
             }
         }
         c.disconnect();

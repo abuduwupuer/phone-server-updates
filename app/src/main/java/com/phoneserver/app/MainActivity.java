@@ -1476,6 +1476,9 @@ public class MainActivity extends Activity {
         String pub = ServerService.tunnelUrl();
         if (ServerService.tunnelState() == ServerService.TunnelState.ON
                 && pub != null && !pub.isEmpty()) {
+            // v3.4.3: free domain configured -> show/share that instead
+            if (FreeDomainSync.configured(this))
+                return "https://" + FreeDomainSync.domain(this);
             return pub;
         }
         String lan = lanAddress();
@@ -1636,7 +1639,10 @@ public class MainActivity extends Activity {
         }
         boolean publicOn = ServerService.tunnelState()
                 == ServerService.TunnelState.ON
-                && addr.equals(ServerService.tunnelUrl());
+                && (addr.equals(ServerService.tunnelUrl())
+                    || (FreeDomainSync.configured(this)
+                        && addr.equals("https://"
+                            + FreeDomainSync.domain(this))));
         if (publicOn) {
             UiKit.toast(this, "网址已复制，粘贴发给别人就行：" + addr);
         } else if (!ServerService.isRunning()) {
@@ -7174,7 +7180,12 @@ showTab(EasyCore.TAB_HOME);
                         : "已开启 · " + ServerService.tunnelSpeedNote());
                 UiKit.setTextColorIfChanged(publicStatusText, UiKit.textPrimary(this));
                 publicDot.setState(UiKit.success(this), true);
-                UiKit.setTextIfChanged(publicUrlText, ServerService.tunnelUrl()
+                UiKit.setTextIfChanged(publicUrlText,
+                        (FreeDomainSync.configured(this)
+                            ? "https://" + FreeDomainSync.domain(this)
+                                + "\n（打开自动跳到商城，通道网址："
+                                + ServerService.tunnelUrl() + "）"
+                            : ServerService.tunnelUrl())
                         + (ServerService.tunnelLimitNote().isEmpty() ? ""
                             : "\n" + ServerService.tunnelLimitNote()));
                 UiKit.setTextIfChanged(publicToggleBtn, "关闭（别人就打不开了）");
