@@ -81,10 +81,11 @@ public final class DomainUi {
         UiKit.riskHelp(activity, freeCard, "domain-free",
                 "免费网址重启会变，到期会自动换新网址。",
                 "不用账号、不用域名。点开启后 APP 先试访客直接进网站、"
-                + "无提示页的通道（localhost.run、Cloudflare），连不上再用"
-                + "Pinggy、Serveo（访客第一次先看到英文提示页，点 Enter site "
-                + "就能进，免费通道关不掉，可在服务器页点「换一条通道」）、bore。"
-                + "注意：免费网址每次重启都会变，Pinggy 约 60 分钟、Serveo 约 10 分钟到期，"
+                + "无提示页的通道（localhost.run、Cloudflare、tunnelmole、bore），"
+                + "都连不上才用有提示页的 Serveo、Pinggy（访客第一次先看到英文提示页，"
+                + "点 Enter site 就能进，免费通道关不掉，可在服务器页点「换一条通道」）。"
+                + "注意：免费网址每次重启都会变，tunnelmole 最长约 12 小时、"
+                + "Pinggy 约 60 分钟、Serveo 约 10 分钟到期，"
                 + "到期会自动换新网址，记得重新发给别人。");
         LinearLayout freeStatusRow = UiKit.row(activity);
         freeStatus = UiKit.statusBadge(activity, "未开启", UiKit.textMuted(activity));
