@@ -1,17 +1,17 @@
 {
-  "versionCode": 69,
-  "versionName": "3.4.6",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.6/phone-server-debug.apk",
+  "versionCode": 70,
+  "versionName": "3.4.7",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.6/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.6/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.6/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.6/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.6/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.6/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk"
   ],
-  "sha256": "0bb636f369119f4ffa5ca5c6155a23e41863a6a906ab1094eb23abc98d89b3c8",
+  "sha256": "0c4d89a705adf1b0a26a611631b967db415a017a962cc180760533afc6d52abd",
   "size": 127193651,
-  "notes": "3.4.6：新增 tunnelmole 外网通道（免费免账号、访客打开直接进网站没有提示页、最长约 12 小时），在无提示页通道里先试；免费版每小时最多开 10 次，APP 会自动控制重试次数。覆盖安装不要卸载，网站和商品数据保留。",
+  "notes": "3.4.7：首页速度快慢提示加回来了，顶部和工作台速度数值下面小字显示很快/正常/偏慢/很慢，不再挤压截断。覆盖安装不要卸载，网站和商品数据保留。",
   "minVersionCode": 40
 }
