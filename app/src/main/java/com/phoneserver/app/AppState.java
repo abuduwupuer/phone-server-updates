@@ -208,6 +208,19 @@ public final class AppState {
                 id == null ? "" : id).apply();
     }
 
+    /** v3.4.6: last tunnelmole attempt (free quota 10/hour gate).
+        Persisted so an app restart cannot reset the spacing. */
+    public static long tunnelmoleLastAttemptAt(Context ctx) {
+        try {
+            return prefs(ctx).getLong("tunnelmoleLastAttemptAt", 0);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+    public static void setTunnelmoleLastAttemptAt(Context ctx, long atMs) {
+        prefs(ctx).edit().putLong("tunnelmoleLastAttemptAt", atMs).apply();
+    }
+
     /** "free" = auto-generated trycloudflare URL; "custom" = own domain. */
     public static String domainMode(Context ctx) {
         return com.phoneserver.app.core.SettingsCore.sanitizeDomainMode(
