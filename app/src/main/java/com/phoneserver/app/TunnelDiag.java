@@ -40,6 +40,8 @@ final class TunnelDiag {
         eps.add(new Endpoint("Pinggy（SSH 443）", "free.pinggy.io", 443, "ssh"));
         eps.add(new Endpoint("Serveo（SSH 443）", "serveo.net", 443, "ssh"));
         eps.add(new Endpoint("localhost.run（SSH 22）", "localhost.run", 22, "ssh"));
+        eps.add(new Endpoint("tunnelmole（WSS 8083）",
+                "service.tunnelmole.com", 8083, "tls"));
         eps.add(new Endpoint("Cloudflare 申请网址（HTTPS 443）",
                 "api.trycloudflare.com", 443, "tls"));
         eps.add(new Endpoint("Cloudflare 边缘节点（7844）",
