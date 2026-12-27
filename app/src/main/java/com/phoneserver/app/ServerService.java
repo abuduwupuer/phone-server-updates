@@ -1,0 +1,1776 @@
+package com.phoneserver.app;
+
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+
+import com.phoneserver.app.core.HttpServerCore;
+import com.phoneserver.app.core.ErrorCore;
+import com.phoneserver.app.core.SiteStore;
+import com.phoneserver.app.core.TunnelCore;
+import com.phoneserver.app.core.DomainCore;
+import com.phoneserver.app.core.DbCore;
+import com.phoneserver.app.core.PhpCgiCore;
+import com.phoneserver.app.core.SiteConfig;
+import com.phoneserver.app.core.CronCore;
+import com.phoneserver.app.core.PhpFastCgi;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.Deque;
+
+/**
+ * Foreground service that owns the HTTP server so Android does not kill it
+ * when the user leaves the app or turns the screen off. It also owns the
+ * optional public-access tunnel (cloudflared Quick Tunnel): the tunnel
+ * process lives and dies with this service, and stopping the server always
+ * stops the tunnel first.
+ */
+public class ServerService extends Service {
+
+    public static final String ACTION_START = "com.phoneserver.app.START";
+    public static final String ACTION_STOP = "com.phoneserver.app.STOP";
+    public static final String ACTION_RESTART = "com.phoneserver.app.RESTART";
+    public static final String ACTION_TUNNEL_ON = "com.phoneserver.app.TUNNEL_ON";
+    public static final String ACTION_TUNNEL_OFF = "com.phoneserver.app.TUNNEL_OFF";
+    public static final String ACTION_TUNNEL_RESTART = "com.phoneserver.app.TUNNEL_RESTART";
+    public static final String ACTION_TUNNEL_SWITCH = "com.phoneserver.app.TUNNEL_SWITCH";
+    private static final int NOTIF_ID = Notify.ID_SERVER;
+    private static final int MAX_TUNNEL_RESTARTS = 3;
+
+    public enum TunnelState { OFF, CONNECTING, ON, FAILED }
+
+    private static volatile HttpServerCore core;
+    private static volatile String lastError = "";
+    private static volatile String runningSiteName = "";
+    private static volatile TunnelState tunnelState = TunnelState.OFF;
+    private static volatile String tunnelUrl = "";
+    private static volatile String tunnelError = "";
+    private static volatile boolean tunnelDesired = false;
+    private static volatile String tunnelProviderLabel = "";
+    private static volatile String tunnelProgress = "";
+    private static volatile String tunnelLimitNote = "";
+    private static volatile String tunnelProviderId = "";
+    /** v2.6.3: measured public-URL round trip (ms), -1 = not yet. */
+    private static volatile long tunnelLatencyMs = -1;
+    /** v2.6.4 health for the ongoing notification: -1 unknown,
+        0 last probe failed, 1 last probe ok. */
+    private static volatile int tunnelHealth = -1;
+    private static volatile int tunnelProbeFailures = 0;
+    /** Last public URL announced to the user; a different new URL
+        means an automatic switch/renewal worth a notification. */
+    private static volatile String lastAnnouncedUrl = "";
+    /** v2.10.8: automatic retry after every free channel failed.
+        Attempt count drives TunnelCore.retryDelayMs backoff;
+        tunnelRetryNote is the user-visible "正在自动重试" line
+        (empty when no retry is pending). Failure is announced
+        once per outage (tunnelFailureNotified), retries only
+        update the ongoing notification, success announces URL. */
+    private static volatile int tunnelRetryAttempt = 0;
+    private static volatile String tunnelRetryNote = "";
+    private static volatile boolean tunnelFailureNotified = false;
+    private Thread tunnelRetryThread;
+    private android.net.ConnectivityManager.NetworkCallback netCallback;
+    private volatile long lastNetRetryAt = 0;
+
+    private PowerManager.WakeLock wakeLock;
+    private Process tunnelProcess;
+    private Thread tunnelReader;
+    private SshTunnel sshTunnel;
+    private BoreTunnel boreTunnel;
+    private volatile int tunnelGen = 0;
+    /** All start/stop/tunnel work runs here, never on the main thread. */
+    private final java.util.concurrent.ExecutorService worker =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "server-worker");
+                t.setDaemon(true);
+                return t;
+            });
+    /** Max wait for a public URL before giving up with a clear reason. */
+    static final long TUNNEL_CONNECT_TIMEOUT_MS = 40_000;
+    private int tunnelRestarts = 0;
+    private volatile long tunnelConnectedAt = 0;
+    private volatile boolean tunnelStopping = false;
+    // Scheduled PHP script (cron) state, valid while server runs.
+    private java.util.concurrent.ScheduledExecutorService cronExec;
+    private volatile long cronLastRunMs = 0;
+    private volatile SiteStore.Site cronSite;
+    private volatile SiteConfig cronCfg;
+    private volatile File cronPhpBin;
+    private volatile File cronPhpIni;
+    private volatile java.util.Map<String, String> cronEnv;
+    private volatile String cronToken;
+
+    public static boolean isRunning() {
+        HttpServerCore c = core;
+        return (c != null && c.isRunning()) || V2Manager.engineRunning();
+    }
+
+    public static long requestCount() {
+        HttpServerCore c = core;
+        return c != null ? c.getRequestCount() : 0;
+    }
+
+    public static long bytesServed() {
+        HttpServerCore c = core;
+        return c != null ? c.getBytesServed() : 0;
+    }
+
+    public static long uptimeMs() {
+        HttpServerCore c = core;
+        return Math.max(c != null ? c.getUptimeMs() : 0,
+                V2Manager.engineUptimeMs());
+    }
+
+    public static String lastError() { return lastError; }
+    public static String runningSiteName() { return runningSiteName; }
+    public static TunnelState tunnelState() { return tunnelState; }
+    public static String tunnelUrl() { return tunnelUrl; }
+    public static String tunnelError() { return tunnelError; }
+    public static String tunnelProviderLabel() { return tunnelProviderLabel; }
+    public static String tunnelProgress() { return tunnelProgress; }
+    /** "正在自动重试…" line, empty when no retry is pending. */
+    public static String tunnelRetryNote() { return tunnelRetryNote; }
+    public static boolean tunnelRetrying() {
+        return tunnelState == TunnelState.FAILED
+                && !tunnelRetryNote.isEmpty();
+    }
+    public static String tunnelLimitNote() { return tunnelLimitNote; }
+    public static String tunnelProviderId() { return tunnelProviderId; }
+    public static long tunnelLatencyMs() { return tunnelLatencyMs; }
+    /** One line: channel + latency rating + prompt-page or not. */
+    /** Plain latency for easy mode (no channel jargon). */
+    public static String tunnelLatencyNote() {
+        if (tunnelLatencyMs < 0) return "正在测速";
+        return "打开速度" + TunnelCore.ratingFor(tunnelLatencyMs)
+                + "（延迟约 " + tunnelLatencyMs + " 毫秒）";
+    }
+    public static String tunnelSpeedNote() {
+        if (tunnelState != TunnelState.ON) return "";
+        return TunnelCore.speedNote(tunnelProviderLabel, tunnelLatencyMs,
+                tunnelVisitorScreen());
+    }
+    /** True when visitors first see the provider warning page. */
+    public static boolean tunnelVisitorScreen() {
+        com.phoneserver.app.core.TunnelCore.Provider p =
+                com.phoneserver.app.core.TunnelCore.providerById(tunnelProviderId);
+        return p != null && p.visitorScreen;
+    }
+
+    public static void start(Context ctx) {
+        send(ctx, ACTION_START, true);
+    }
+
+    public static void stop(Context ctx) {
+        send(ctx, ACTION_STOP, false);
+    }
+
+    public static void restart(Context ctx) {
+        send(ctx, ACTION_RESTART, true);
+    }
+
+    /** Start the server if needed, then open the public tunnel. */
+    public static void tunnelOn(Context ctx) {
+        send(ctx, ACTION_TUNNEL_ON, true);
+    }
+
+    public static void tunnelOff(Context ctx) {
+        send(ctx, ACTION_TUNNEL_OFF, false);
+    }
+
+    /** Restart tunnel (e.g. after switching free/custom domain mode). */
+    public static void tunnelRestart(Context ctx) {
+        send(ctx, ACTION_TUNNEL_RESTART, true);
+    }
+
+    /** Switch to the next free channel (e.g. off Pinggy's warning page). */
+    public static void tunnelSwitch(Context ctx) {
+        send(ctx, ACTION_TUNNEL_SWITCH, true);
+    }
+
+    /** Effective tunnel mode: custom only when a valid domain AND token
+        are actually saved. Selecting 自有域名 without configuring it must
+        not break the free temporary URL or claim a fixed domain exists. */
+    public static boolean isCustomDomainMode(Context ctx) {
+        return DomainCore.isCustomConfigured(AppState.domainMode(ctx),
+                AppState.customDomain(ctx))
+                && DomainCore.validateToken(
+                        SecureStore.get(ctx, SecureStore.TUNNEL_TOKEN)) == null;
+    }
+
+    private static void send(Context ctx, String action, boolean foreground) {
+        // Android 12+ refuses foreground-service starts from the
+        // background (vivo small-window / recents / importance
+        // downgrade can make a visible tap count as background).
+        // That refusal must be a toast, never a crash.
+        if (!foreground && !isRunning()
+                && (ACTION_STOP.equals(action)
+                        || ACTION_TUNNEL_OFF.equals(action))) {
+            return; // nothing to stop; do not start a service to say so
+        }
+        try {
+            Intent i = new Intent(ctx, ServerService.class)
+                    .setAction(action);
+            if (foreground && Build.VERSION.SDK_INT >= 26) {
+                ctx.startForegroundService(i);
+            } else {
+                ctx.startService(i);
+            }
+        } catch (Throwable e) {
+            try {
+                AppState.appendLog(ctx, "启动服务器服务被系统拒绝："
+                        + e.getClass().getSimpleName());
+                android.widget.Toast.makeText(
+                        ctx.getApplicationContext(),
+                        "系统没让服务器在后台启动。把 APP 切到前台，"
+                                + "再点一次启动。",
+                        android.widget.Toast.LENGTH_LONG).show();
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) { return null; }
+
+    private volatile int lastStartId = 0;
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        lastStartId = startId;
+        String action = intent != null ? intent.getAction() : ACTION_START;
+        boolean needsForeground = !ACTION_STOP.equals(action)
+                && !ACTION_TUNNEL_OFF.equals(action);
+        if (needsForeground) {
+            // Must happen promptly on the main thread; the heavy work
+            // (bind port, spawn cloudflared, file IO) goes to the worker.
+            try {
+                createChannel();
+                if (Build.VERSION.SDK_INT >= 34) {
+                    startForeground(NOTIF_ID, buildNotification("正在启动…"),
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                } else {
+                    startForeground(NOTIF_ID, buildNotification("正在启动…"));
+                }
+            } catch (Throwable e) {
+                // Without foreground status the system will kill us;
+                // abort cleanly instead of half-starting.
+                lastError = ErrorCore.plain("启动前台服务失败，服务器没有启动", e)
+                        + "。请打开 APP 重新点启动。";
+                AppState.appendLog(this, lastError);
+                Notify.system(this, "服务器没能启动", lastError);
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+        }
+        worker.execute(() -> {
+            try {
+                handleAction(action);
+            } catch (Throwable e) {
+                // A background-thread RuntimeException kills the
+                // whole process (site + tunnel with it). Log and
+                // keep the service alive instead.
+                try {
+                    AppState.appendLog(this, "服务器处理出错（已拦下，"
+                            + "网站继续运行）：" + e);
+                } catch (Throwable ignored) { }
+            }
+        });
+        return ACTION_STOP.equals(action) ? START_NOT_STICKY : START_STICKY;
+    }
+
+    private void handleAction(String action) {
+        if (ACTION_STOP.equals(action)) {
+            tunnelDesired = false;
+            stopTunnel("用户停止服务器");
+            stopServer();
+            AppState.setWasRunning(this, false);
+            AppState.setPublicAccess(this, false);
+            stopForeground(true);
+            stopSelf(lastStartId);
+            return;
+        }
+        if (ACTION_TUNNEL_RESTART.equals(action)) {
+            createChannel();
+            try {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    startForeground(NOTIF_ID, buildNotification("正在切换外网模式…"),
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                } else {
+                    startForeground(NOTIF_ID, buildNotification("正在切换外网模式…"));
+                }
+            } catch (Exception ignored) { }
+            tunnelDesired = true;
+            AppState.setPublicAccess(this, true);
+            resetTunnelRetry();
+            stopTunnel("切换域名模式");
+            if (!isRunning()) startServer();
+            if (isRunning()) {
+                tunnelRestarts = 0;
+                startTunnel();
+            }
+            return;
+        }
+        if (ACTION_TUNNEL_SWITCH.equals(action)) {
+            if (isCustomDomainMode(this)) {
+                AppState.appendLog(this,
+                        "固定域名模式没有提示页，不用换通道。");
+                updateNotification();
+                return;
+            }
+            String current = tunnelProviderId;
+            tunnelDesired = true;
+            AppState.setPublicAccess(this, true);
+            resetTunnelRetry();
+            stopTunnel("用户换一条通道");
+            if (!isRunning()) startServer();
+            if (isRunning()) {
+                tunnelRestarts = 0;
+                AppState.appendLog(this, "正在换一条外网通道"
+                        + "（优先无提示页的，网址会变）…");
+                startTunnel(current);
+            }
+            return;
+        }
+        if (ACTION_TUNNEL_OFF.equals(action)) {
+            tunnelDesired = false;
+            AppState.setPublicAccess(this, false);
+            stopTunnel("用户关闭外网访问");
+            updateNotification();
+            if (!isRunning()) {
+                stopForeground(true);
+                stopSelf(lastStartId);
+                return;
+            }
+            return;
+        }
+        createChannel();
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, buildNotification("正在启动…"),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTIF_ID, buildNotification("正在启动…"));
+            }
+        } catch (Exception e) {
+            lastError = ErrorCore.plain("启动前台服务失败", e);
+            AppState.appendLog(this, lastError);
+        }
+        if (ACTION_RESTART.equals(action)) {
+            boolean wantTunnel = tunnelDesired;
+            stopTunnel("重启服务器");
+            stopServer();
+            startServer();
+            if (wantTunnel && isRunning()) startTunnel();
+        } else if (ACTION_TUNNEL_ON.equals(action)) {
+            tunnelDesired = true;
+            AppState.setPublicAccess(this, true);
+            resetTunnelRetry();
+            if (!isRunning()) startServer();
+            if (isRunning()) startTunnel();
+            else {
+                tunnelState = TunnelState.FAILED;
+                tunnelError = "本地服务器没启动成功，外网访问开不了。先看上面的启动错误。";
+                AppState.appendLog(this, "外网访问开启失败：" + tunnelError);
+            }
+        } else {
+            startServer();
+            // Restore public access after boot / service restart if it was on.
+            if (isRunning() && AppState.publicAccess(this) && !tunnelDesired) {
+                tunnelDesired = true;
+                startTunnel();
+            }
+        }
+        return;
+    }
+
+    // ---- HTTP server ------------------------------------------------------
+
+    private void startServer() {
+        if (isRunning()) {
+            updateNotification();
+            return;
+        }
+        lastError = "";
+        try {
+            SiteStore store = new SiteStore(getFilesDir(), AppState.phpRuntimeAvailable(this),
+                    AppState.javaRuntimeAvailable(this));
+            String siteId = AppState.currentSiteId(this);
+            SiteStore.Site site = store.loadSite(siteId);
+            if (site == null) {
+                java.util.List<SiteStore.Site> sites = store.listSites();
+                if (!sites.isEmpty()) {
+                    site = sites.get(0);
+                    AppState.setCurrentSiteId(this, site.id);
+                }
+            }
+            if (site == null) {
+                throw new IllegalStateException("还没有站点。先上传源码 zip，或者使用示例站点。");
+            }
+            // MariaDB rides along once initialized (sites may need it).
+            if (V2Manager.mariaInitialized(this) && !V2Manager.mariaRunning()) {
+                String mariaErr = V2Manager.startMaria(this);
+                if (mariaErr != null) {
+                    AppState.appendLog(this, "MariaDB 自动启动失败：" + mariaErr);
+                }
+            }
+            // External engine (nginx/lighttpd/apache) when selected;
+            // any failure falls back to the builtin engine below.
+            String selectedEngine = V2Manager.engine(this);
+            if (!"JAVA".equals(site.type)
+                    && !com.phoneserver.app.core.EngineConfigCore.BUILTIN
+                    .equals(selectedEngine)) {
+                String engineErr = V2Manager.startEngine(this, selectedEngine,
+                        store, site, AppState.port(this));
+                if (engineErr == null) {
+                    runningSiteName = site.name;
+                    AppState.setWasRunning(this, true);
+                    acquireWakeLockIfNeeded();
+                    String extraErr = V2Manager.startExtraSites(this);
+                    if (extraErr != null) {
+                        AppState.appendLog(this, extraErr);
+                    }
+                    updateNotification();
+                    return;
+                }
+                AppState.appendLog(this, engineErr
+                        + " 已自动回退自研引擎启动。");
+            }
+            HttpServerCore.Config cfg = new HttpServerCore.Config();
+            cfg.visitObserver = VisitStats.observer(this);
+            cfg.rootDir = site.filesDir;
+            cfg.port = AppState.port(this);
+            cfg.localhostOnly = AppState.localhostOnly(this);
+            cfg.password = AppState.password(this);
+            cfg.directoryListing = AppState.directoryListing(this);
+            cfg.siteName = site.name;
+            cfg.siteTypeNote = site.note;
+            SiteConfig siteCfg = SiteConfig.load(store.siteDirOf(site));
+            cfg.indexFile = siteCfg.indexFile;
+            cfg.spaMode = siteCfg.spaMode;
+            cfg.custom404 = siteCfg.custom404;
+            cfg.cors = siteCfg.cors;
+            if (siteCfg.useSitePassword) {
+                String sp = SecureStore.get(this, SecureStore.sitePasswordKey(site.id));
+                if (sp.isEmpty()) {
+                    // Fail closed: the user turned the site password on,
+                    // so never silently serve without one.
+                    throw new IllegalStateException(
+                            "站点密码已开启但读不到保存的密码，服务器没有启动。"
+                            + "去「站点」页重新填一次站点密码再启动。");
+                }
+                cfg.password = sp;
+            }
+            cfg.rewriteTemplate = siteCfg.rewriteTemplate;
+            cfg.customRewrites = siteCfg.customRewrites;
+            // PHP runtime (bundled php-cgi as libphp.so in nativeLibraryDir).
+            File phpBin = V2Manager.phpBinary(this, siteCfg.phpVersion);
+            if (phpBin != null && phpBin.isFile()) {
+                cfg.phpBinary = phpBin;
+                cfg.phpDataDir = site.dataDir;
+                File ini = new File(store.siteDirOf(site), "php.ini");
+                PhpCgiCore.Options phpOpt = PhpCgiCore.Options
+                        .fromSiteConfig(siteCfg, AppState.phpDebug(this));
+                byte[] tokenBytes = new byte[24];
+                new java.security.SecureRandom().nextBytes(tokenBytes);
+                StringBuilder tokenHex = new StringBuilder();
+                for (byte b : tokenBytes) {
+                    tokenHex.append(String.format("%02x", b));
+                }
+                phpOpt.poolToken = tokenHex.toString();
+                cfg.phpToken = phpOpt.poolToken;
+                com.phoneserver.app.core.PhpVersionCore.Version phpVer =
+                        com.phoneserver.app.core.PhpVersionCore
+                                .byId(siteCfg.phpVersion);
+                if (phpVer.opcache != null) {
+                    File opcacheLib = new File(phpBin.getParentFile(),
+                            phpVer.opcache);
+                    if (opcacheLib.isFile()) {
+                        phpOpt.opcachePath = opcacheLib.getAbsolutePath();
+                    }
+                }
+                V2Manager.applyMailAndDb(this, phpOpt);
+                PhpCgiCore.writePhpIni(ini, site.filesDir, site.dataDir,
+                        phpOpt);
+                cfg.phpIni = ini;
+                cfg.phpEnv = DbCore.parseEnv(
+                        SecureStore.get(this, SecureStore.siteEnvKey(site.id)));
+                cfg.phpFallback = "PHP".equals(site.type)
+                        || new java.io.File(site.filesDir, "index.php").isFile();
+                cfg.phpTimeoutMs = Math.max(5000,
+                        siteCfg.phpTimeoutSec * 1000L + 5000);
+                cfg.phpMaxBodyMb = Math.max(64, siteCfg.phpUploadMb * 2);
+                if (siteCfg.phpPool) {
+                    android.app.ActivityManager am =
+                            (android.app.ActivityManager)
+                                    getSystemService(Context.ACTIVITY_SERVICE);
+                    long memClass = am != null ? am.getMemoryClass() : 0;
+                    cfg.phpPoolSize = PhpFastCgi.adaptivePoolSize(memClass,
+                            Runtime.getRuntime().availableProcessors());
+                }
+                cronSite = site;
+                cronCfg = siteCfg;
+                cronPhpBin = phpBin;
+                cronPhpIni = ini;
+                cronEnv = cfg.phpEnv;
+                cronToken = cfg.phpToken;
+                AppState.appendLog(this, "PHP 运行时已就绪（PHP "
+                        + siteCfg.phpVersion + "），PHP 页面可直接运行"
+                        + (cfg.phpPoolSize > 0
+                                ? "，常驻进程池 " + cfg.phpPoolSize + " 个进程"
+                                : "，每请求启动模式"));
+            } else if ("PHP".equals(site.type)) {
+                AppState.appendLog(this,
+                        "这台手机没有 PHP 运行组件（只支持 64 位 ARM），PHP 页面打不开");
+            }
+            if ("JAVA".equals(site.type)) {
+                cfg.javaProxy = true;
+                cfg.javaBackendPort = JavaManager::backendPort;
+                cfg.javaStatusText = JavaManager::statusSentence;
+                cfg.javaLandingHtml = JavaManager::landingHtml;
+                JavaManager.startAsync(this, store, site);
+                AppState.appendLog(this, "Java 网站启动中：自动构建、"
+                        + "配数据库和缓存，准备好后网址就能打开。");
+            }
+            final Context appCtx = getApplicationContext();
+            core = new HttpServerCore(cfg, line -> AppState.appendLog(appCtx, line));
+            core.start();
+            String extraErr = V2Manager.startExtraSites(this);
+            if (extraErr != null) AppState.appendLog(this, extraErr);
+            startCronIfConfigured();
+            prewarmHomepage();
+            runningSiteName = site.name;
+            AppState.setWasRunning(this, true);
+            acquireWakeLockIfNeeded();
+            updateNotification();
+        } catch (Exception e) {
+            String msg = e.getMessage() != null ? e.getMessage() : String.valueOf(e);
+            if (msg.contains("EADDRINUSE") || msg.contains("Address already in use")) {
+                msg = "端口 " + AppState.port(this) + " 已被占用。换一个端口（比如 8081）再启动。";
+            } else if (msg.contains("EACCES") || msg.contains("Permission denied")) {
+                msg = "端口 " + AppState.port(this) + " 不能用。1024 以下的端口需要系统权限，请用 8080 这样的端口。";
+            } else {
+                AppState.appendLog(this, "启动失败详情：" + e);
+                msg = ErrorCore.plain("网站启动失败", e);
+            }
+            lastError = msg;
+            AppState.appendLog(this, "启动失败：" + msg);
+            Notify.system(this, "服务器异常停止", msg);
+            core = null;
+            runningSiteName = "";
+            stopForeground(true);
+            stopSelf(lastStartId);
+        }
+    }
+
+    private void stopServer() {
+        lastNotifBig = "";
+        JavaManager.stop();
+        stopCron();
+        V2Manager.stopEngine(this);
+        V2Manager.stopExtraSites();
+        HttpServerCore c = core;
+        if (c != null) {
+            c.stop();
+            core = null;
+        }
+        runningSiteName = "";
+        releaseWakeLock();
+        // v2.10.7: final engine-log read + persist visit counts.
+        VisitStats.pollEngineLogs(this, true);
+        VisitStats.flushNow(this);
+    }
+
+    // ---- Public tunnel (cloudflared Quick Tunnel) -------------------------
+
+    // ---- Scheduled PHP script (cron) -----------------------------------
+    // Runs only while the server (foreground service) is running, which
+    // matches the service lifecycle: stopping the server stops the cron.
+
+    private synchronized void startCronIfConfigured() {
+        stopCron();
+        SiteConfig cfg = cronCfg;
+        if (cfg == null || cronSite == null || cronPhpBin == null) return;
+        if (CronCore.normalizeScript(cfg.cronScript).isEmpty()
+                || CronCore.sanitizeIntervalMin(cfg.cronIntervalMin) <= 0) {
+            return;
+        }
+        cronLastRunMs = 0;
+        cronExec = java.util.concurrent.Executors
+                .newSingleThreadScheduledExecutor(r -> {
+                    Thread t = new Thread(r, "php-cron");
+                    t.setDaemon(true);
+                    return t;
+                });
+        cronExec.scheduleWithFixedDelay(this::runCronTick,
+                20, 30, java.util.concurrent.TimeUnit.SECONDS);
+        AppState.appendLog(this, "定时任务已开启："
+                + CronCore.describe(cfg.cronScript, cfg.cronIntervalMin));
+    }
+
+    private synchronized void stopCron() {
+        if (cronExec != null) {
+            cronExec.shutdownNow();
+            cronExec = null;
+        }
+    }
+
+    private void runCronTick() {
+        try {
+            SiteConfig cfg = cronCfg;
+            SiteStore.Site site = cronSite;
+            if (cfg == null || site == null || cronPhpBin == null) return;
+            long now = System.currentTimeMillis();
+            if (!CronCore.isDue(cronLastRunMs, cfg.cronIntervalMin, now)) {
+                return;
+            }
+            File script = CronCore.resolveScript(site.filesDir,
+                    cfg.cronScript);
+            if (script == null) {
+                AppState.appendLog(this, "定时任务脚本不存在："
+                        + cfg.cronScript + "，已跳过本次");
+                cronLastRunMs = now;
+                return;
+            }
+            cronLastRunMs = now;
+            java.util.Map<String, String> env =
+                    new java.util.LinkedHashMap<>();
+            env.putAll(PhpCgiCore.sanitizeEnv(cronEnv));
+            env.put("GATEWAY_INTERFACE", "CGI/1.1");
+            env.put("SERVER_SOFTWARE", "PhoneServer/2.4.0");
+            env.put("REQUEST_METHOD", "GET");
+            env.put("REQUEST_URI", "/" + CronCore.normalizeScript(
+                    cfg.cronScript));
+            env.put("QUERY_STRING", "cron=1");
+            env.put("SCRIPT_NAME", "/" + CronCore.normalizeScript(
+                    cfg.cronScript));
+            env.put("SCRIPT_FILENAME", script.getAbsolutePath());
+            env.put("DOCUMENT_ROOT", site.filesDir.getAbsolutePath());
+            env.put("SERVER_NAME", "localhost");
+            env.put("SERVER_PORT", String.valueOf(AppState.port(this)));
+            env.put("REMOTE_ADDR", "127.0.0.1");
+            env.put("CONTENT_TYPE", "");
+            env.put("CONTENT_LENGTH", "0");
+            env.put("HOME", site.filesDir.getAbsolutePath());
+            env.put("PHONE_SERVER_DATA_DIR", site.dataDir.getAbsolutePath());
+            if (cronCfg != null && cronToken != null) {
+                env.put("PHONE_SERVER_TOKEN", cronToken);
+            }
+            long t0 = System.currentTimeMillis();
+            PhpCgiCore.Result r = PhpCgiCore.run(cronPhpBin, cronPhpIni,
+                    env, new byte[0],
+                    Math.max(10000, cfg.phpTimeoutSec * 1000L));
+            long ms = System.currentTimeMillis() - t0;
+            String out = new String(r.body,
+                    java.nio.charset.StandardCharsets.UTF_8).trim();
+            if (out.length() > 200) out = out.substring(0, 200) + "…";
+            AppState.appendLog(this, "定时任务 " + cfg.cronScript
+                    + (r.timedOut ? " 超时被停掉"
+                            : " 已运行（状态 " + r.status + "，"
+                                    + ms + "ms）")
+                    + (out.isEmpty() ? "" : " 输出：" + out.replace('\n', ' ')));
+        } catch (Exception e) {
+            AppState.appendLog(this, ErrorCore.plain("定时任务出错", e));
+        }
+    }
+
+    private File phpBinary() {
+        String dir = getApplicationInfo().nativeLibraryDir;
+        return dir == null ? null : new File(dir, "libphp.so");
+    }
+
+    private File tunnelBinary() {
+        String dir = getApplicationInfo().nativeLibraryDir;
+        return dir == null ? null : new File(dir, "libcloudflared.so");
+    }
+
+    /**
+     * Open public access. Custom-domain mode uses the Cloudflare named
+     * tunnel only. Free mode tries several account-less providers in
+     * order (localhost.run -> Cloudflare -> Pinggy -> Serveo -> bore; no-screen first)
+     * until one yields a URL: from mainland mobile networks any single
+     * provider can be unreachable, which is exactly how v1.4 failed.
+     * Runs on its own thread; generation checks make sure a superseded
+     * attempt can never resurrect a tunnel the user closed.
+     */
+    private synchronized void startTunnel() { startTunnel(null); }
+
+    /** startAfterId: when switching channels, try the next provider
+     *  after this one first (wrapping), still falling back to all. */
+    private synchronized void startTunnel(String startAfterId) {
+        registerNetworkRetry();
+        if (tunnelState == TunnelState.ON || tunnelState == TunnelState.CONNECTING) {
+            updateNotification();
+            return;
+        }
+        boolean custom = isCustomDomainMode(this);
+        tunnelStopping = false;
+        tunnelState = TunnelState.CONNECTING;
+        tunnelUrl = "";
+        tunnelError = "";
+        tunnelProviderLabel = "";
+        tunnelLimitNote = "";
+        tunnelProviderId = "";
+        tunnelLatencyMs = -1;
+        tunnelHealth = -1;
+        tunnelProbeFailures = 0;
+        final int gen = ++tunnelGen;
+        if (custom) {
+            String domain = DomainCore.normalizeDomain(AppState.customDomain(this));
+            String token = SecureStore.get(this, SecureStore.TUNNEL_TOKEN);
+            String domainErr = DomainCore.validateDomain(domain);
+            String tokenErr = DomainCore.validateToken(token);
+            if (domainErr != null || tokenErr != null) {
+                tunnelState = TunnelState.FAILED;
+                tunnelError = domainErr != null ? domainErr : tokenErr;
+                AppState.appendLog(this, "外网访问开启失败：" + tunnelError);
+                updateNotification();
+                return;
+            }
+            tunnelProgress = "正在用自有域名 " + domain + " 开启外网访问…";
+            AppState.appendLog(this,
+                    "正在开启外网访问（自有域名 " + domain + "，固定网址）…");
+            updateNotification();
+            Thread t = new Thread(() -> runCloudflareAttempt(gen, true, domain,
+                    token, TUNNEL_CONNECT_TIMEOUT_MS), "tunnel-custom");
+            t.setDaemon(true);
+            t.start();
+            return;
+        }
+        tunnelProgress = "正在开启外网访问，会依次尝试多个免费通道…";
+        AppState.appendLog(this,
+                "正在开启外网访问（先试无提示页的 localhost.run、"
+                + "Cloudflare，连不上再用 Pinggy、Serveo、bore，"
+                + "哪个通就用哪个）…");
+        updateNotification();
+        Thread t = new Thread(() -> runFreeTunnelChain(gen, startAfterId), "tunnel-chain");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private boolean tunnelGenCurrent(int gen) {
+        return gen == tunnelGen && tunnelDesired && !tunnelStopping;
+    }
+
+    private void runFreeTunnelChain(int gen, String startAfterId) {
+        // v2.6.3 channel race: probe every provider endpoint in
+        // parallel (TCP connect timing, IPv4 first), then attempt in
+        // measured-fastest order (no-screen channels preferred, the
+        // remembered fastest gets a bonus, a manually-excluded channel
+        // goes last). Sequential blind attempts wasted up to a minute
+        // on dead channels before reaching the one that works.
+        tunnelProgress = "正在给各条外网通道测速，选最快的…";
+        updateNotification();
+        java.util.Map<String, Long> latency = probeProviders();
+        if (!tunnelGenCurrent(gen)) return;
+        java.util.List<TunnelCore.Provider> providers = TunnelCore.raceOrder(
+                latency, AppState.preferredTunnel(this), startAfterId);
+        StringBuilder raceLog = new StringBuilder("外网通道测速：");
+        for (TunnelCore.Provider pr : providers) {
+            Long ms = latency.get(pr.id);
+            raceLog.append(" ").append(pr.label).append("=")
+                    .append(ms == null || ms < 0 ? "连不上" : ms + "毫秒");
+        }
+        AppState.appendLog(this, raceLog.toString());
+        java.util.List<String> reasons = new java.util.ArrayList<>();
+        for (int i = 0; i < providers.size(); i++) {
+            if (!tunnelGenCurrent(gen)) return;
+            TunnelCore.Provider provider = providers.get(i);
+            tunnelProgress = TunnelCore.attemptProgress(i, providers.size(), provider);
+            AppState.appendLog(this, tunnelProgress);
+            updateNotification();
+            String reason;
+            try {
+                reason = attemptProvider(gen, provider);
+            } catch (Exception e) {
+                reason = TunnelCore.friendlySshError(
+                        e.getMessage() != null ? e.getMessage() : String.valueOf(e))
+                        + "（原始错误：" + e.getClass().getSimpleName()
+                        + ": " + e.getMessage() + "）";
+            }
+            if (reason == null) return; // success; state already ON
+            if (!tunnelGenCurrent(gen)) return;
+            reasons.add(provider.label + "：" + reason);
+            AppState.appendLog(this, provider.label + " 没连上：" + reason
+                    + "，换下一个通道…");
+        }
+        if (!tunnelGenCurrent(gen)) return;
+        String summary = TunnelCore.failureSummary(reasons);
+        scheduleTunnelRetry(gen, summary,
+                "所有免费通道都连不上。本地服务器还在运行，"
+                        + "局域网/本机访问不受影响。");
+    }
+
+    /**
+     * v2.10.8: every channel failed - do not park in FAILED
+     * waiting for the user (their screenshot: failure notice sat
+     * for 2 hours). Keep the tunnel desired, back off
+     * 1/2/5/10 minutes and re-run the chain; a network change
+     * retries immediately (see registerNetworkRetry). The
+     * failure event notification fires once per outage; later
+     * failures only refresh the ongoing notification + log.
+     */
+    private void scheduleTunnelRetry(int gen, String error,
+                                     String shortReason) {
+        final int attempt;
+        final long delay;
+        final boolean announce;
+        synchronized (this) {
+            if (!tunnelGenCurrent(gen) || !isRunning()) return;
+            tunnelState = TunnelState.FAILED;
+            tunnelUrl = "";
+            tunnelProgress = "";
+            tunnelError = error;
+            // Desired stays true and publicAccess stays on, so a
+            // service restart also resumes trying.
+            tunnelRetryAttempt++;
+            attempt = tunnelRetryAttempt;
+            delay = TunnelCore.retryDelayMs(attempt);
+            tunnelRetryNote = TunnelCore.retryNote(attempt, delay);
+            announce = !tunnelFailureNotified;
+            tunnelFailureNotified = true;
+        }
+        AppState.appendLog(this, "外网访问暂时连不上：" + shortReason
+                + tunnelRetryNote);
+        if (announce) {
+            Notify.channel(this, "外网暂时连不上，正在自动重试",
+                    shortReason + tunnelRetryNote, null);
+        }
+        updateNotification();
+        Thread t = new Thread(() -> {
+            try { Thread.sleep(delay); }
+            catch (InterruptedException ignored) { return; }
+            retryTunnelNow(gen, "到自动重试时间了");
+        }, "tunnel-retry");
+        t.setDaemon(true);
+        synchronized (this) { tunnelRetryThread = t; }
+        t.start();
+    }
+
+    /** Fire a pending retry now (timer or network recovery). */
+    private void retryTunnelNow(int gen, String why) {
+        synchronized (this) {
+            if (!tunnelGenCurrent(gen) || !isRunning()) return;
+            if (tunnelState != TunnelState.FAILED
+                    || tunnelRetryNote.isEmpty()) return;
+            tunnelRetryNote = "";
+            tunnelState = TunnelState.OFF;
+            AppState.appendLog(this,
+                    "外网自动重试（" + why + "），重新尝试各条通道…");
+            startTunnel();
+        }
+    }
+
+    /** Manual start/switch/off: forget backoff + announced state. */
+    private void resetTunnelRetry() {
+        Thread t;
+        synchronized (this) {
+            tunnelRetryAttempt = 0;
+            tunnelRetryNote = "";
+            tunnelFailureNotified = false;
+            t = tunnelRetryThread;
+            tunnelRetryThread = null;
+        }
+        if (t != null) t.interrupt();
+    }
+
+    /**
+     * Network recovery (Wi-Fi/mobile/VPN toggle) retries a pending
+     * failure immediately instead of waiting out the backoff.
+     * Debounced: onAvailable fires per network, and the chain
+     * itself is the expensive part.
+     */
+    private void registerNetworkRetry() {
+        if (netCallback != null
+                || Build.VERSION.SDK_INT < 24) return;
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager)
+                            getSystemService(CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            netCallback = new android.net.ConnectivityManager
+                    .NetworkCallback() {
+                @Override public void onAvailable(
+                        android.net.Network network) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastNetRetryAt < 15000) return;
+                    if (!tunnelRetrying() || !tunnelDesired) return;
+                    lastNetRetryAt = now;
+                    Thread t = tunnelRetryThread;
+                    if (t != null) t.interrupt();
+                    // Small settle delay: the network that just
+                    // appeared may not route yet.
+                    Thread d = new Thread(() -> {
+                        try { Thread.sleep(3000); }
+                        catch (InterruptedException ignored) { }
+                        retryTunnelNow(tunnelGen, "网络恢复了");
+                    }, "tunnel-net-retry");
+                    d.setDaemon(true);
+                    d.start();
+                }
+            };
+            cm.registerDefaultNetworkCallback(netCallback);
+        } catch (Throwable ignored) {
+            netCallback = null;
+        }
+    }
+
+    private void unregisterNetworkRetry() {
+        if (netCallback == null) return;
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager)
+                            getSystemService(CONNECTIVITY_SERVICE);
+            if (cm != null) cm.unregisterNetworkCallback(netCallback);
+        } catch (Throwable ignored) { }
+        netCallback = null;
+    }
+
+
+    /** Parallel TCP-connect timing to each provider endpoint. */
+    private java.util.Map<String, Long> probeProviders() {
+        java.util.Map<String, Long> out =
+                new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.List<Thread> threads = new java.util.ArrayList<>();
+        for (TunnelCore.Provider pr : TunnelCore.freeProviders()) {
+            Thread t = new Thread(() -> {
+                long ms = probeTcp(TunnelCore.probeHost(pr.id),
+                        TunnelCore.probePort(pr.id), 4000);
+                out.put(pr.id, ms);
+            }, "tunnel-probe-" + pr.id);
+            t.setDaemon(true);
+            threads.add(t);
+            t.start();
+        }
+        long deadline = System.currentTimeMillis() + 5000;
+        for (Thread t : threads) {
+            long remain = deadline - System.currentTimeMillis();
+            if (remain <= 0) break;
+            try { t.join(remain); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        return out;
+    }
+
+    /** TCP connect time to host:port (IPv4 first), -1 if unreachable. */
+    static long probeTcp(String host, int port, int timeoutMs) {
+        if (host == null) return -1;
+        try {
+            java.net.InetAddress[] addrs =
+                    java.net.InetAddress.getAllByName(host);
+            java.util.List<java.net.InetAddress> ordered =
+                    new java.util.ArrayList<>();
+            for (java.net.InetAddress a : addrs) {
+                if (a instanceof java.net.Inet4Address) ordered.add(a);
+            }
+            for (java.net.InetAddress a : addrs) {
+                if (!(a instanceof java.net.Inet4Address)) ordered.add(a);
+            }
+            for (java.net.InetAddress a : ordered) {
+                long t0 = System.currentTimeMillis();
+                try (java.net.Socket sock = new java.net.Socket()) {
+                    sock.setTcpNoDelay(true);
+                    sock.connect(new java.net.InetSocketAddress(a, port),
+                            timeoutMs);
+                    return Math.max(1, System.currentTimeMillis() - t0);
+                } catch (Exception ignored) { }
+            }
+        } catch (Exception ignored) { }
+        return -1;
+    }
+
+    /**
+     * v2.6.3 health loop: probe the public URL every 45s, keep the
+     * latency rating fresh, auto-switch after 3 consecutive failures,
+     * and renew before a free channel expires (Pinggy ~60min,
+     * Serveo ~10min) so visitors are not cut off mid-visit; the log
+     * and notification announce the new URL.
+     */
+    private void startHealthLoop(int gen) {
+        Thread t = new Thread(() -> {
+            int failures = 0;
+            while (tunnelGenCurrent(gen)
+                    && tunnelState == TunnelState.ON) {
+                try { Thread.sleep(45000); }
+                catch (InterruptedException e) { return; }
+                if (!tunnelGenCurrent(gen)
+                        || tunnelState != TunnelState.ON) return;
+                try {
+                String id = tunnelProviderId;
+                long renew = TunnelCore.renewAfterMs(id);
+                if (renew > 0 && tunnelConnectedAt > 0
+                        && System.currentTimeMillis() - tunnelConnectedAt
+                                > renew) {
+                    AppState.appendLog(this, "免费外网网址快到期了，"
+                            + "正在提前换新网址（换好后记得重新发给别人）…");
+                    Notify.channel(this, "外网网址即将到期",
+                            "当前网址 " + tunnelUrl + " 快到期了，"
+                                    + "正在提前换新网址，换好后会再通知你，"
+                                    + "记得把新网址重新发给别人。",
+                            tunnelUrl);
+                    restartTunnelFromHealth(gen, null);
+                    return;
+                }
+                long ms = probePublicUrl(tunnelUrl);
+                if (ms >= 0) {
+                    failures = 0;
+                    tunnelHealth = 1;
+                    tunnelProbeFailures = 0;
+                    tunnelLatencyMs = tunnelLatencyMs < 0 ? ms
+                            : (tunnelLatencyMs * 2 + ms) / 3;
+                } else {
+                    failures++;
+                    tunnelHealth = 0;
+                    tunnelProbeFailures = failures;
+                    AppState.appendLog(this, "外网通道探活失败（第 "
+                            + failures + " 次）");
+                    if (TunnelCore.shouldAutoSwitch(failures)) {
+                        AppState.appendLog(this,
+                                "当前外网通道连续探活失败，自动换一条通道"
+                                + "（网址会变，记得重新发给别人）…");
+                        Notify.channel(this, "外网通道异常，正在自动切换",
+                                "当前通道（" + tunnelProviderLabel
+                                        + "）连续探活失败，正在自动换一条，"
+                                        + "网址会变，换好后会再通知你。",
+                                tunnelUrl);
+                        restartTunnelFromHealth(gen, id);
+                        return;
+                    }
+                }
+                // 45s cadence: refresh uptime/latency/counts in the
+                // ongoing notification (deduped inside).
+                updateNotification();
+                } catch (Throwable e) {
+                    try {
+                        AppState.appendLog(this, "外网探活出错"
+                                + "（已拦下）：" + e);
+                    } catch (Throwable ignored) { }
+                }
+            }
+        }, "tunnel-health");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void restartTunnelFromHealth(int gen, String excludeId) {
+        synchronized (this) {
+            if (!tunnelGenCurrent(gen)) return;
+            tunnelDesired = true;
+        }
+        stopTunnel("自动换通道/到期续约");
+        synchronized (this) {
+            tunnelDesired = true;
+            tunnelState = TunnelState.OFF;
+            startTunnel(excludeId);
+        }
+    }
+
+    /** GET the public URL once; round-trip ms or -1. Any HTTP status
+        counts as alive (incl. provider screening page / 401). */
+    static long probePublicUrl(String url) {
+        if (url == null || url.isEmpty()) return -1;
+        java.net.HttpURLConnection c = null;
+        try {
+            long t0 = System.currentTimeMillis();
+            c = (java.net.HttpURLConnection)
+                    new java.net.URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("User-Agent", "PhoneServer-Health/1.0");
+            int code = c.getResponseCode();
+            if (code <= 0) return -1;
+            try (java.io.InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[4096];
+                int total = 0, n;
+                while ((n = in.read(buf)) > 0 && total < 65536) total += n;
+            } catch (Exception ignored) { }
+            return Math.max(1, System.currentTimeMillis() - t0);
+        } catch (Exception e) {
+            return -1;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /** Warm the PHP pool / OPcache with one local homepage request so
+        the first outside visitor does not pay the cold-start cost. */
+    private void prewarmHomepage() {
+        Thread t = new Thread(() -> {
+            try {
+                Thread.sleep(800);
+                int port = AppState.port(this);
+                java.net.HttpURLConnection c =
+                        (java.net.HttpURLConnection) new java.net.URL(
+                                "http://127.0.0.1:" + port + "/")
+                                .openConnection();
+                c.setConnectTimeout(5000);
+                c.setReadTimeout(20000);
+                c.setRequestProperty("User-Agent",
+                        "PhoneServer-Prewarm/1.0");
+                int code = c.getResponseCode();
+                try (java.io.InputStream in = c.getInputStream()) {
+                    byte[] buf = new byte[8192];
+                    while (in.read(buf) > 0) { }
+                } catch (Exception ignored) { }
+                c.disconnect();
+                AppState.appendLog(this,
+                        "首页已预热（状态 " + code + "），访客打开更快");
+            } catch (Exception ignored) { }
+        }, "prewarm");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Returns null on success, otherwise the plain-Chinese reason. */
+    private String attemptProvider(int gen, TunnelCore.Provider provider) {
+        int port = AppState.port(this);
+        switch (provider.id) {
+            case "pinggy":
+                return attemptSsh(gen, provider, SshTunnel.pinggy(), port);
+            case "localhostrun":
+                return attemptSsh(gen, provider, SshTunnel.localhostRun(), port);
+            case "serveo":
+                return attemptSsh(gen, provider, SshTunnel.serveo(), port);
+            case "cloudflare": {
+                File bin = tunnelBinary();
+                if (bin == null || !bin.isFile()) {
+                    return "这台手机没有 Cloudflare 通道组件（只支持 64 位 ARM）";
+                }
+                return runCloudflareAttempt(gen, false, "", "",
+                        provider.timeoutMs);
+            }
+            case "bore": {
+                BoreTunnel bore = new BoreTunnel(port,
+                        reason -> onTunnelClosed(gen, reason));
+                synchronized (this) { boreTunnel = bore; }
+                try {
+                    bore.connect(provider.timeoutMs);
+                } catch (Exception e) {
+                    synchronized (this) { if (boreTunnel == bore) boreTunnel = null; }
+                    return TunnelCore.friendlySshError(e.getMessage())
+                            + "（原始错误：" + e.getClass().getSimpleName()
+                            + ": " + e.getMessage() + "）";
+                }
+                if (!tunnelGenCurrent(gen)) { bore.close(); return "已取消"; }
+                onTunnelOn(gen, provider, bore.url());
+                return null;
+            }
+            default:
+                return "未知通道";
+        }
+    }
+
+    private String attemptSsh(int gen, TunnelCore.Provider provider,
+                              SshTunnel.Spec spec, int port) {
+        SshTunnel ssh = new SshTunnel(spec, port, new SshTunnel.Listener() {
+            public void onLine(String line) {
+                String clean = line.length() > 200
+                        ? line.substring(0, 200) : line;
+                AppState.appendLog(ServerService.this,
+                        provider.label + "：" + clean);
+            }
+            public void onUrl(String url) {
+                if (tunnelGenCurrent(gen) && tunnelState == TunnelState.ON) {
+                    String prev = tunnelUrl;
+                    tunnelUrl = url;
+                    AppState.appendLog(ServerService.this,
+                            "外网网址已更新：" + url);
+                    if (!url.equals(prev)) {
+                        lastAnnouncedUrl = url;
+                        Notify.channel(ServerService.this,
+                                "外网网址已更新",
+                                "新网址：" + url
+                                        + "。旧网址已失效，记得重新发给别人。",
+                                url);
+                    }
+                    updateNotification();
+                }
+            }
+            public void onClosed(String reason) {
+                onTunnelClosed(gen, reason);
+            }
+        });
+        synchronized (this) { sshTunnel = ssh; }
+        try {
+            ssh.connect(provider.timeoutMs);
+        } catch (Exception e) {
+            synchronized (this) { if (sshTunnel == ssh) sshTunnel = null; }
+            ssh.close();
+            return TunnelCore.friendlySshError(e.getMessage())
+                    + "（原始错误：" + e.getClass().getSimpleName()
+                    + ": " + e.getMessage() + "）";
+        }
+        if (!tunnelGenCurrent(gen)) { ssh.close(); return "已取消"; }
+        onTunnelOn(gen, provider, ssh.url());
+        return null;
+    }
+
+    private void onTunnelOn(int gen, TunnelCore.Provider provider, String url) {
+        final boolean recovered;
+        synchronized (this) {
+            if (!tunnelGenCurrent(gen)) return;
+            recovered = tunnelRetryAttempt > 0;
+            tunnelRetryAttempt = 0;
+            tunnelRetryNote = "";
+            tunnelFailureNotified = false;
+            tunnelState = TunnelState.ON;
+            tunnelUrl = url;
+            tunnelProviderLabel = provider.label;
+            tunnelProviderId = provider.id;
+            tunnelLimitNote = provider.limitNote;
+            tunnelProgress = "";
+            tunnelConnectedAt = System.currentTimeMillis();
+        }
+        AppState.appendLog(this, "外网访问已开启（" + provider.label + "）："
+                + url + "（任何网络都能打开）。" + provider.limitNote + "。");
+        AppState.setPreferredTunnel(this, provider.id);
+        if (recovered) {
+            // v2.10.8: came back from an outage the user was told
+            // about - always announce, even if this is the first
+            // URL of the session (announceTunnelUrl stays silent
+            // then, which would leave the failure notice hanging).
+            lastAnnouncedUrl = url;
+            Notify.channel(this, "外网已自动恢复",
+                    "自动重试成功（" + provider.label + "），新网址："
+                            + url + "。记得把新网址发给别人。",
+                    url);
+        } else {
+            announceTunnelUrl(url, provider.label);
+        }
+        updateNotification();
+        // First latency reading right away, then the health loop.
+        Thread probe = new Thread(() -> {
+            long ms = probePublicUrl(url);
+            if (tunnelGenCurrent(gen)) {
+                tunnelHealth = ms >= 0 ? 1 : 0;
+                tunnelProbeFailures = ms >= 0 ? 0 : 1;
+            }
+            if (ms >= 0 && tunnelGenCurrent(gen)) {
+                tunnelLatencyMs = ms;
+                AppState.appendLog(this, "外网延迟约 " + ms + " 毫秒（"
+                        + TunnelCore.ratingFor(ms) + "）");
+                updateNotification();
+            }
+        }, "tunnel-first-probe");
+        probe.setDaemon(true);
+        probe.start();
+        startHealthLoop(gen);
+    }
+
+    /**
+     * The active tunnel dropped (expiry, network change, provider cut).
+     * Re-run the whole chain for a fresh URL, with a restart budget so
+     * rapid flapping ends in a clear failure instead of looping forever.
+     */
+    private void onTunnelClosed(int gen, String reason) {
+        synchronized (this) {
+            if (!tunnelGenCurrent(gen)) return;
+            if (tunnelState != TunnelState.ON) return;
+            if (tunnelConnectedAt > 0
+                    && System.currentTimeMillis() - tunnelConnectedAt > 60000) {
+                tunnelRestarts = 0;
+            }
+            tunnelConnectedAt = 0;
+            sshTunnel = null;
+            boreTunnel = null;
+            tunnelProcess = null;
+            if (tunnelRestarts >= MAX_TUNNEL_RESTARTS || !isRunning()) {
+                if (!isRunning()) {
+                    tunnelDesired = false;
+                    tunnelState = TunnelState.FAILED;
+                    tunnelUrl = "";
+                    tunnelProgress = "";
+                    tunnelError = reason + "。本地服务器没在运行，"
+                            + "外网先停了。";
+                    AppState.setPublicAccess(this, false);
+                    updateNotification();
+                    return;
+                }
+                // v2.10.8: rapid-flap budget spent - fall into the
+                // slow backoff retry instead of giving up for good.
+                tunnelRestarts = 0;
+                tunnelState = TunnelState.FAILED;
+                tunnelUrl = "";
+                String err = reason + "。已快速重试多次还是断开，"
+                        + "改成每隔几分钟自动重试，网络恢复立刻重试。"
+                        + "本地服务器不受影响。";
+                // scheduleTunnelRetry needs FAILED state set by it;
+                // run outside this synchronized block via thread to
+                // keep lock ordering simple.
+                Thread rt = new Thread(() ->
+                        scheduleTunnelRetry(gen, err,
+                                "外网通道断开，多次重连没成功。"),
+                        "tunnel-retry-schedule");
+                rt.setDaemon(true);
+                rt.start();
+                return;
+            }
+            tunnelRestarts++;
+            tunnelState = TunnelState.CONNECTING;
+            tunnelUrl = "";
+            tunnelProgress = "外网通道断开了，正在自动重新连接（第 "
+                    + tunnelRestarts + "/" + MAX_TUNNEL_RESTARTS
+                    + " 次），网址可能会变…";
+            AppState.appendLog(this, reason + "。正在自动重新连接外网（第 "
+                    + tunnelRestarts + "/" + MAX_TUNNEL_RESTARTS + " 次）…");
+            updateNotification();
+        }
+        Thread t = new Thread(() -> {
+            try { Thread.sleep(3000L * Math.max(1, tunnelRestarts)); }
+            catch (InterruptedException ignored) { return; }
+            synchronized (ServerService.this) {
+                if (!tunnelGenCurrent(gen)) return;
+                tunnelState = TunnelState.OFF;
+                startTunnel();
+            }
+        }, "tunnel-reconnect");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /**
+     * One cloudflared attempt (quick tunnel or named custom-domain).
+     * Returns null on success (reader thread keeps watching), otherwise
+     * the plain-Chinese failure reason. For custom mode a failure is
+     * terminal and reported directly.
+     */
+    private String runCloudflareAttempt(int gen, boolean customMode,
+                                        String customDomain, String token,
+                                        long timeoutMs) {
+        File bin = tunnelBinary();
+        if (bin == null || !bin.isFile()) {
+            String reason = "这台手机里没有外网通道组件（目前只支持 64 位 ARM 手机）";
+            if (customMode) failCustomTunnel(gen, reason);
+            return reason;
+        }
+        Process proc;
+        try {
+            ProcessBuilder pb = new ProcessBuilder(customMode
+                    ? TunnelCore.buildNamedCommand(bin.getAbsolutePath())
+                    : TunnelCore.buildCommand(bin.getAbsolutePath(),
+                            AppState.port(this)));
+            if (customMode) {
+                // Token via environment only: never argv, never logs.
+                pb.environment().put("TUNNEL_TOKEN", token);
+            }
+            pb.redirectErrorStream(true);
+            pb.environment().put("HOME", getFilesDir().getAbsolutePath());
+            pb.environment().put("TMPDIR", getCacheDir().getAbsolutePath());
+            // A stray proxy env must not hijack the tunnel dial.
+            pb.environment().remove("http_proxy");
+            pb.environment().remove("https_proxy");
+            pb.environment().remove("HTTP_PROXY");
+            pb.environment().remove("HTTPS_PROXY");
+            pb.environment().remove("all_proxy");
+            pb.environment().remove("ALL_PROXY");
+            proc = pb.start();
+        } catch (Exception e) {
+            String reason = ErrorCore.plain("Cloudflare 通道组件启动失败", e);
+            if (customMode) failCustomTunnel(gen, reason);
+            return reason;
+        }
+        synchronized (this) { tunnelProcess = proc; }
+        Deque<String> lastLines = new ArrayDeque<>();
+        String[] friendly = {null};
+        boolean[] gotUrl = {false};
+        String[] cfUrl = {null};
+        boolean[] cfConnected = {false};
+        Thread reader = new Thread(() -> {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(
+                    proc.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (lastLines.size() >= 12) lastLines.pollFirst();
+                    lastLines.addLast(line);
+                    String url = customMode ? null
+                            : TunnelCore.parsePublicUrl(line);
+                    if (url != null) cfUrl[0] = url;
+                    if (TunnelCore.isConnectedLine(line)) cfConnected[0] = true;
+                    // URL alone is NOT success: cloudflared prints it
+                    // before the edge connection (port 7844) is up, and
+                    // a blocked 7844 yields a URL that serves 530.
+                    if (!customMode && cfUrl[0] != null && cfConnected[0]
+                            && !gotUrl[0] && tunnelGenCurrent(gen)) {
+                        gotUrl[0] = true;
+                        TunnelCore.Provider cf = null;
+                        for (TunnelCore.Provider pr : TunnelCore.freeProviders()) {
+                            if (pr.id.equals("cloudflare")) cf = pr;
+                        }
+                        onTunnelOn(gen, cf, cfUrl[0]);
+                    }
+                    if (customMode && TunnelCore.isConnectedLine(line)
+                            && tunnelGenCurrent(gen)) {
+                        gotUrl[0] = true;
+                        synchronized (ServerService.this) {
+                            tunnelState = TunnelState.ON;
+                            tunnelUrl = DomainCore.httpsUrl(customDomain);
+                            tunnelProviderLabel = "自有域名";
+                            tunnelProviderId = "custom";
+                            tunnelLimitNote = "固定网址，重启不变；"
+                                    + "访客打开直接进网站，没有提示页";
+                            tunnelProgress = "";
+                            tunnelConnectedAt = System.currentTimeMillis();
+                        }
+                        AppState.appendLog(ServerService.this,
+                                "外网访问已开启（自有域名，固定网址）："
+                                + tunnelUrl);
+                        announceTunnelUrl(tunnelUrl, "自有域名");
+                        updateNotification();
+                    }
+                    String fe = TunnelCore.friendlyError(line);
+                    if (fe != null) friendly[0] = fe;
+                }
+            } catch (Exception ignored) { }
+            int code = -1;
+            try { code = proc.waitFor(); } catch (Exception ignored) { }
+            synchronized (ServerService.this) {
+                if (tunnelProcess == proc) tunnelProcess = null;
+            }
+            if (gotUrl[0]) {
+                onTunnelClosed(gen, "Cloudflare 通道已断开（代码 " + code + "）");
+            }
+        }, "cloudflare-reader");
+        reader.setDaemon(true);
+        reader.start();
+        tunnelReader = reader;
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (gotUrl[0]) return null;
+            if (!tunnelGenCurrent(gen)) {
+                killProcess(proc);
+                return "已取消";
+            }
+            if (!proc.isAlive()) break;
+            try { Thread.sleep(250); }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        if (gotUrl[0]) return null;
+        boolean timedOut = proc.isAlive();
+        killProcess(proc);
+        String reason = friendly[0] != null ? friendly[0]
+                : cfUrl[0] != null && !cfConnected[0]
+                ? "拿到了网址但连不上 Cloudflare 边缘节点（7844 端口可能被当前网络/VPN 拦截），网址会打不开"
+                : timedOut
+                ? "连接 Cloudflare 超时（等了 " + (timeoutMs / 1000)
+                        + " 秒没拿到网址），当前网络可能连不上 Cloudflare"
+                : "Cloudflare 通道意外退出";
+        for (String l : lastLines) {
+            AppState.appendLog(this, "Cloudflare 通道日志："
+                    + DomainCore.redact(l, token));
+        }
+        if (customMode) failCustomTunnel(gen, reason);
+        return reason;
+    }
+
+    private void failCustomTunnel(int gen, String reason) {
+        synchronized (this) {
+            if (!tunnelGenCurrent(gen)) return;
+            tunnelDesired = false;
+            tunnelState = TunnelState.FAILED;
+            tunnelUrl = "";
+            tunnelProgress = "";
+            tunnelError = reason + "。本地服务器不受影响。";
+            AppState.setPublicAccess(this, false);
+        }
+        AppState.appendLog(this, "外网访问开启失败：" + reason);
+        Notify.channel(this, "外网访问开启失败",
+                reason + "。本地服务器不受影响。", null);
+        updateNotification();
+    }
+
+    private static void killProcess(Process p) {
+        if (p == null) return;
+        try {
+            p.destroy();
+            Thread killer = new Thread(() -> {
+                try {
+                    if (!p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
+                        p.destroyForcibly();
+                    }
+                } catch (Exception ignored) { }
+            }, "tunnel-killer");
+            killer.setDaemon(true);
+            killer.start();
+        } catch (Exception ignored) { }
+    }
+
+    private synchronized void stopTunnel(String reason) {
+        tunnelGen++;
+        tunnelRetryNote = "";
+        Thread rt = tunnelRetryThread;
+        tunnelRetryThread = null;
+        if (rt != null) rt.interrupt();
+        tunnelStopping = true;
+        Process p = tunnelProcess;
+        tunnelProcess = null;
+        SshTunnel ssh = sshTunnel;
+        sshTunnel = null;
+        BoreTunnel bore = boreTunnel;
+        boreTunnel = null;
+        boolean wasActive = tunnelState == TunnelState.ON
+                || tunnelState == TunnelState.CONNECTING;
+        tunnelState = TunnelState.OFF;
+        tunnelUrl = "";
+        tunnelProgress = "";
+        tunnelProviderLabel = "";
+        tunnelLimitNote = "";
+        tunnelProviderId = "";
+        tunnelLatencyMs = -1;
+        tunnelHealth = -1;
+        tunnelProbeFailures = 0;
+        tunnelRestarts = 0;
+        killProcess(p);
+        if (ssh != null) ssh.close();
+        if (bore != null) bore.close();
+        if (wasActive) AppState.appendLog(this, "外网访问已关闭（" + reason + "）");
+    }
+
+    @Override
+    public void onDestroy() {
+        tunnelDesired = false;
+        unregisterNetworkRetry();
+        try { stopTunnel("服务停止"); } catch (Throwable ignored) { }
+        try { stopServer(); } catch (Throwable ignored) { }
+        try { worker.shutdownNow(); } catch (Throwable ignored) { }
+        super.onDestroy();
+    }
+
+    // ---- Wake lock / notification ------------------------------------------
+
+    private void acquireWakeLockIfNeeded() {
+        releaseWakeLock();
+        if (!AppState.keepAwake(this)) return;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                        "PhoneServer:server");
+                wakeLock.setReferenceCounted(false);
+                wakeLock.acquire();
+                AppState.appendLog(this, "已开启保持唤醒（会更耗电）");
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Exception ignored) { }
+        wakeLock = null;
+    }
+
+    private void createChannel() {
+        Notify.ensureChannels(this);
+    }
+
+    /**
+     * v2.6.4: a new public URL after a previous one means an
+     * automatic switch / renewal / reconnect - tell the user, the
+     * old URL they shared is dead. The very first URL of a session
+     * stays silent (the user just tapped 开启外网访问, or it is the
+     * fixed custom domain).
+     */
+    private void announceTunnelUrl(String url, String providerLabel) {
+        String prev = lastAnnouncedUrl;
+        lastAnnouncedUrl = url;
+        if (prev == null || prev.isEmpty() || prev.equals(url)) return;
+        Notify.channel(this, "外网网址已更新",
+                "已自动切换到「" + providerLabel + "」，新网址：" + url
+                        + "。旧网址已失效，记得重新发给别人。",
+                url);
+    }
+
+    /** Clean local URL (no parenthetical notes) for copy/open. */
+    private String localUrl() {
+        int port = AppState.port(this);
+        if (AppState.localhostOnly(this)) {
+            return "http://127.0.0.1:" + port + "/";
+        }
+        com.phoneserver.app.core.NetCore.LanPick pick = AppState.lanPick();
+        if (pick != null && !pick.vpnOnly) {
+            return "http://" + pick.ip + ":" + port + "/";
+        }
+        return "http://127.0.0.1:" + port + "/";
+    }
+
+    private String addressText() {
+        if (AppState.localhostOnly(this)) return localUrl();
+        com.phoneserver.app.core.NetCore.LanPick pick = AppState.lanPick();
+        if (pick != null && !pick.vpnOnly) return localUrl();
+        return localUrl() + (pick != null
+                ? "（只有 VPN 地址，局域网设备打不开）"
+                : "（未检测到局域网 IP）");
+    }
+
+    /** URL the 复制网址 / 打开网站 buttons act on. */
+    private String bestUrl() {
+        return tunnelState == TunnelState.ON && !tunnelUrl.isEmpty()
+                ? tunnelUrl : localUrl();
+    }
+
+    private static String formatUptime(long ms) {
+        long min = ms / 60000;
+        if (min < 1) return "不到 1 分钟";
+        if (min < 60) return min + " 分钟";
+        long h = min / 60;
+        if (h < 24) return h + " 小时 " + (min % 60) + " 分钟";
+        return (h / 24) + " 天 " + (h % 24) + " 小时";
+    }
+
+    private String healthText() {
+        if (tunnelState != TunnelState.ON) return null;
+        if (tunnelHealth > 0) {
+            return "探活正常" + (tunnelLatencyMs >= 0
+                    ? "（延迟约 " + tunnelLatencyMs + " 毫秒，"
+                            + TunnelCore.ratingFor(tunnelLatencyMs) + "）"
+                    : "");
+        }
+        if (tunnelHealth == 0) {
+            return "探活失败 " + Math.max(1, tunnelProbeFailures)
+                    + " 次，连续失败会自动换通道";
+        }
+        return "正在探活…";
+    }
+
+    /** 收款监听 heartbeat line for the ongoing notification. */
+    private String payWatchText() {
+        if (!PayWatch.enabled(this)) return "收款监听：未开启";
+        if (!PayWatch.notificationAccessGranted(this)) {
+            return "收款监听：已开启但没给通知读取权限，到账不会自动确认";
+        }
+        long last = PayWatch.lastConfirmedAt(this);
+        if (last <= 0) return "收款监听：已开启，今天还没到账";
+        String when = new java.text.SimpleDateFormat("HH:mm",
+                java.util.Locale.ROOT).format(new java.util.Date(last));
+        return "收款监听：已开启，最后到账 " + when;
+    }
+
+    /** One-line summary shown collapsed. */
+    private String notificationSummary() {
+        String site = runningSiteName.isEmpty()
+                ? "站点" : runningSiteName;
+        switch (tunnelState) {
+            case ON:
+                return site + " · 外网 " + tunnelUrl;
+            case CONNECTING:
+                return site + " · " + (tunnelProgress.isEmpty()
+                        ? "外网连接中…" : tunnelProgress);
+            case FAILED:
+                return tunnelRetryNote.isEmpty()
+                        ? site + " · 外网开启失败，打开 APP 看原因"
+                        : site + " · " + tunnelRetryNote;
+            default:
+                return site + " · " + addressText();
+        }
+    }
+
+    /** Multi-line BigText shown when the notification is expanded. */
+    private String notificationText() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("站点：").append(runningSiteName.isEmpty()
+                ? "（未命名）" : runningSiteName);
+        switch (tunnelState) {
+            case ON:
+                sb.append("\n外网：").append(tunnelUrl);
+                sb.append("\n通道：").append(tunnelProviderLabel);
+                String health = healthText();
+                if (health != null) sb.append(" · ").append(health);
+                break;
+            case CONNECTING:
+                sb.append("\n外网：").append(tunnelProgress.isEmpty()
+                        ? "连接中…" : tunnelProgress);
+                break;
+            case FAILED:
+                sb.append("\n外网：").append(tunnelRetryNote.isEmpty()
+                        ? "开启失败，打开 APP 看原因" : tunnelRetryNote);
+                break;
+            default:
+                sb.append("\n外网：未开启（打开 APP 可开启，"
+                        + "任何网络都能访问）");
+                break;
+        }
+        sb.append("\n本机：").append(addressText());
+        // v2.10.7: persistent 今日访问 / 总访问 (page visits, static
+        // assets and our own probes excluded; see VisitStatsCore).
+        com.phoneserver.app.core.PayQrCore.Today today =
+                PayWatch.todaySummary(this);
+        sb.append("\n运行 ").append(formatUptime(uptimeMs()))
+                .append(" · 今日访问 ").append(VisitStats.today(this))
+                .append(" 次 · 总共 ").append(VisitStats.total(this))
+                .append(" 次")
+                .append(" · 今日收款 ¥").append(today.amountYuan())
+                .append("（").append(today.count).append(" 笔）");
+        sb.append("\n").append(payWatchText());
+        return sb.toString();
+    }
+
+    private Notification buildNotification(String text) {
+        return buildNotification(text, text);
+    }
+
+    private Notification buildNotification(String summary, String big) {
+        Intent stop = new Intent(this, ServerService.class)
+                .setAction(ACTION_STOP);
+        PendingIntent stopPi = PendingIntent.getService(this, 1, stop,
+                PendingIntent.FLAG_UPDATE_CURRENT
+                        | PendingIntent.FLAG_IMMUTABLE);
+        String url = bestUrl();
+        Notification.Builder b = Notify.builder(this,
+                Notify.CHANNEL_SERVER)
+                .setContentTitle(tunnelState == TunnelState.ON
+                        ? "手机服务器运行中 · 外网已开启"
+                        : "手机服务器运行中")
+                .setContentText(summary)
+                .setStyle(new Notification.BigTextStyle()
+                        .bigText(big)
+                        .setSummaryText(runningSiteName))
+                .setContentIntent(Notify.openAppIntent(this, 0))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .addAction(Notify.action(this, "复制网址",
+                        NotifyActionReceiver.copyIntent(this, url,
+                                NOTIF_ID)))
+                .addAction(Notify.action(this, "打开网站",
+                        NotifyActionReceiver.openIntent(this, url,
+                                NOTIF_ID)))
+                .addAction(Notify.action(this, "停止", stopPi));
+        return b.build();
+    }
+
+    private volatile String lastNotifBig = "";
+
+    private void updateNotification() {
+        // Notification refresh runs on tunnel/health threads; a
+        // failure here must never kill the server process.
+        try {
+        if (!isRunning()) return;
+        String big = notificationText();
+        // Content-deduped: callers fire often, the shade only needs
+        // an update when something visible actually changed. Uptime
+        // / counts move at most once a minute / per request batch.
+        if (big.equals(lastNotifBig)) return;
+        lastNotifBig = big;
+        NotificationManager nm = getSystemService(
+                NotificationManager.class);
+        if (nm != null) {
+            nm.notify(NOTIF_ID,
+                    buildNotification(notificationSummary(), big));
+        }
+        } catch (Throwable ignored) { }
+    }
+}

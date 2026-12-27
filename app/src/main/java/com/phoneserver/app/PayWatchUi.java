@@ -1,0 +1,924 @@
+package com.phoneserver.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import com.phoneserver.app.core.PayQrCore;
+import com.phoneserver.app.core.PaySetupCore;
+import com.phoneserver.app.core.SiteStore;
+
+import java.io.File;
+import java.io.InputStream;
+import java.util.List;
+
+/**
+ * 「收款系统」settings dialog (v2.6.1; v2.5.8 V免签 listener):
+ * upload the WeChat / Alipay personal collection QR images right
+ * here (synced to the bound site for checkout/recharge display),
+ * payee name, notification access guide, on/off switch, bound
+ * site picker, shared secret (generate / copy), test callback,
+ * battery whitelist entry, today's confirmed totals and the
+ * latest receipt records. Reachable from the easy home card and
+ * from the advanced tools page.
+ */
+public final class PayWatchUi {
+
+    /** Activity-result codes, dispatched by MainActivity. */
+    public static final int REQ_PICK_WECHAT_QR = 51;
+    public static final int REQ_PICK_ALIPAY_QR = 52;
+
+    // Pending gallery pick: which channel, and how to repaint the
+    // dialog when the pick returns. Cleared on every result, so a
+    // cancelled pick has no side effects.
+    private static String pendingChannel = null;
+    private static Runnable pendingRefresh = null;
+
+    private PayWatchUi() { }
+
+    public static boolean isQrPickRequest(int requestCode) {
+        return requestCode == REQ_PICK_WECHAT_QR
+                || requestCode == REQ_PICK_ALIPAY_QR;
+    }
+
+    /**
+     * Gallery result forwarded from MainActivity.onActivityResult.
+     * Cancel / no image: nothing changes. A picked image is
+     * validated, saved to the APP-private folder and synced to the
+     * bound site on a background thread.
+     */
+    public static void onPickResult(Activity activity, int requestCode,
+                                    int resultCode, Intent data) {
+        String channel = requestCode == REQ_PICK_ALIPAY_QR
+                ? PayQrCore.CHANNEL_ALIPAY : PayQrCore.CHANNEL_WECHAT;
+        Runnable refresh = pendingRefresh;
+        pendingChannel = null;
+        pendingRefresh = null;
+        if (resultCode != Activity.RESULT_OK || data == null
+                || data.getData() == null) {
+            return; // cancelled: no side effects
+        }
+        Uri uri = data.getData();
+        String label = PayQrCore.channelLabel(channel);
+        new Thread(() -> {
+            String err;
+            try (InputStream in = activity.getContentResolver()
+                    .openInputStream(uri)) {
+                err = PayWatch.saveQrImage(activity, channel, in,
+                        activity.getContentResolver().getType(uri));
+            } catch (Throwable e) {
+                err = "读不到这张图，请重新从相册选一次。";
+            }
+            final String result = err;
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (activity.isFinishing()
+                        || activity.isDestroyed()) return;
+                UiKit.toast(activity, result == null
+                        ? label + "收款码已保存，" + PayWatch.syncStatus(activity)
+                        : result);
+                if (refresh != null) refresh.run();
+            });
+        }, "payqr-save").start();
+    }
+
+    /** One channel's upload block: preview + status + buttons. */
+    private static final class QrBlock {
+        final String channel;
+        ImageView preview;
+        TextView status;
+        Button pickBtn;
+        Button deleteBtn;
+
+        QrBlock(String channel) { this.channel = channel; }
+    }
+
+    public static void show(Activity activity) {
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiKit.dp(activity, 20);
+        root.setPadding(pad, UiKit.dp(activity, 8), pad, UiKit.dp(activity, 8));
+
+        TextView intro = UiKit.label(activity,
+                "在这里上传你的微信、支付宝收款码，顾客下单或充值时"
+                + "商城就会显示这个码；买家付款后这台手机收到到账"
+                + "通知，APP 自动告诉商城确认订单、自动发卡，"
+                + "不用你手动确认，也不用再去商城后台传收款码。",
+                13.5f, false, UiKit.textMuted(activity));
+        root.addView(intro);
+
+        // ---- v2.10 收款开通检查: uploading QR codes alone is not
+        // enough; every item below is read from real phone state.
+        root.addView(sectionTitle(activity, "收款开通检查"));
+        TextView checkTitle = UiKit.label(activity, "", 14, true,
+                UiKit.textPrimary(activity));
+        root.addView(checkTitle);
+        TextView checkHint = UiKit.label(activity,
+                "只上传收款码还不能自动确认，下面每一项都要开好。"
+                + "逐项点右边按钮去开，开完回来点「刷新检查」。",
+                13, false, UiKit.textMuted(activity));
+        checkHint.setPadding(0, UiKit.dp(activity, 4), 0, 0);
+        root.addView(checkHint);
+        LinearLayout checkList = new LinearLayout(activity);
+        checkList.setOrientation(LinearLayout.VERTICAL);
+        root.addView(checkList);
+        LinearLayout checkRow = UiKit.row(activity);
+        Button checkRefreshBtn = UiKit.smallButton(activity, "刷新检查");
+        Button testGuideBtn = UiKit.smallButton(activity, "测试一笔怎么做");
+        Button troubleBtn = UiKit.smallButton(activity, "付了没自动确认");
+        checkRow.addView(checkRefreshBtn);
+        checkRow.addView(testGuideBtn);
+        checkRow.addView(troubleBtn);
+        root.addView(checkRow);
+        testGuideBtn.setOnClickListener(v -> showTextDialog(activity,
+                "测试一笔怎么做", PaySetupCore.TEST_GUIDE));
+        troubleBtn.setOnClickListener(v -> showTextDialog(activity,
+                "付了没自动确认怎么办", PaySetupCore.TROUBLESHOOT));
+
+        // ---- 1. upload collection QR codes ----
+        root.addView(sectionTitle(activity, "第一步：上传收款码"));
+        QrBlock wechat = qrBlock(activity, root, PayQrCore.CHANNEL_WECHAT);
+        QrBlock alipay = qrBlock(activity, root, PayQrCore.CHANNEL_ALIPAY);
+
+        TextView payeeLabel = UiKit.label(activity,
+                "收款人姓名（显示在收款码下面，让顾客核对，可不填）",
+                13.5f, false, UiKit.textMuted(activity));
+        payeeLabel.setPadding(0, UiKit.dp(activity, 12), 0, 0);
+        root.addView(payeeLabel);
+        EditText payeeInput = new EditText(activity);
+        payeeInput.setHint("比如：张三");
+        payeeInput.setSingleLine(true);
+        payeeInput.setText(PayWatch.payee(activity));
+        UiKit.styleInput(activity, payeeInput);
+        root.addView(payeeInput);
+        LinearLayout payeeRow = UiKit.row(activity);
+        Button payeeBtn = UiKit.smallButton(activity, "保存收款人姓名");
+        payeeRow.addView(payeeBtn);
+        root.addView(payeeRow);
+
+        TextView syncLine = UiKit.label(activity, "", 13, false,
+                UiKit.textMuted(activity));
+        syncLine.setPadding(0, UiKit.dp(activity, 8), 0, 0);
+        root.addView(syncLine);
+
+        // ---- 2. auto-confirm listener ----
+        root.addView(sectionTitle(activity, "第二步：开启自动确认"));
+        TextView status = UiKit.label(activity, "", 14, true,
+                UiKit.textPrimary(activity));
+        root.addView(status);
+
+        Switch toggle = new Switch(activity);
+        toggle.setText("开启收款监听（到账自动确认订单）");
+        toggle.setTextSize(15);
+        toggle.setTextColor(UiKit.textPrimary(activity));
+        toggle.setPadding(0, UiKit.dp(activity, 10), 0, UiKit.dp(activity, 4));
+        root.addView(toggle);
+
+        TextView siteLine = UiKit.label(activity, "", 13.5f, false,
+                UiKit.textMuted(activity));
+        siteLine.setPadding(0, UiKit.dp(activity, 8), 0, 0);
+        root.addView(siteLine);
+
+        LinearLayout row1 = UiKit.row(activity);
+        Button accessBtn = UiKit.smallButton(activity, "开通知使用权");
+        Button siteBtn = UiKit.smallButton(activity, "选择绑定网站");
+        row1.addView(accessBtn);
+        row1.addView(siteBtn);
+        root.addView(row1);
+
+        TextView secretLine = UiKit.label(activity, "", 13, false,
+                UiKit.textMuted(activity));
+        secretLine.setTextIsSelectable(true);
+        secretLine.setPadding(0, UiKit.dp(activity, 10), 0, 0);
+        root.addView(secretLine);
+
+        LinearLayout row2 = UiKit.row(activity);
+        Button copyBtn = UiKit.smallButton(activity, "复制密钥");
+        Button regenBtn = UiKit.smallButton(activity, "重新生成密钥");
+        row2.addView(copyBtn);
+        row2.addView(regenBtn);
+        root.addView(row2);
+
+        LinearLayout row3 = UiKit.row(activity);
+        Button testBtn = UiKit.smallButton(activity, "测试回调");
+        Button batteryBtn = UiKit.smallButton(activity, "保活设置");
+        row3.addView(testBtn);
+        row3.addView(batteryBtn);
+        root.addView(row3);
+
+        TextView steps = UiKit.label(activity,
+                "开通步骤：\n"
+                + "1. 在上面上传微信、支付宝收款码（先在微信/支付宝里"
+                + "保存收款码图片到相册，再点「上传」选它），"
+                + "收款码不用再去商城后台上传\n"
+                + "2. 点「开通知使用权」，在系统设置里允许本 APP 读取通知，"
+                + "再打开上面的「开启收款监听」开关，绑定你的商城网站\n"
+                + "3. 复制密钥，到商城后台 → 支付设置 → V免签自动确认，"
+                + "打开开关并粘贴同一个密钥，保存（只需填这一次）\n"
+                + "4. 回到这里点「测试回调」，显示商城已收到就通了\n"
+                + "5. 自己下一单试：付款金额会带几分钱尾数，必须按"
+                + "页面显示的金额一分不差地付，付完自动发卡\n"
+                + "微信和支付宝要装在这台手机上，并打开收款到账通知。",
+                13, false, UiKit.textMuted(activity));
+        steps.setPadding(0, UiKit.dp(activity, 12), 0, 0);
+        root.addView(steps);
+
+        // ---- 3. today + recent receipts ----
+        root.addView(sectionTitle(activity, "收款记录"));
+        TextView todayLine = UiKit.label(activity, "", 14, true,
+                UiKit.textPrimary(activity));
+        root.addView(todayLine);
+        TextView recordsTitle = UiKit.label(activity, "最近到账记录",
+                14, true, UiKit.textPrimary(activity));
+        recordsTitle.setPadding(0, UiKit.dp(activity, 10), 0, 0);
+        root.addView(recordsTitle);
+        TextView records = UiKit.label(activity, "暂无记录", 12.5f,
+                false, UiKit.textMuted(activity));
+        records.setPadding(0, UiKit.dp(activity, 4), 0, 0);
+        root.addView(records);
+        // v2.9.2: grow with content — newest few first, expand
+        // for the rest, instead of all 30 lines up front.
+        final boolean[] recordsExpanded = {false};
+        Button recordsToggle = UiKit.smallButton(activity, "展开全部");
+        recordsToggle.setVisibility(View.GONE);
+        root.addView(recordsToggle);
+
+        final Runnable[] refreshRef = new Runnable[1];
+        Runnable refresh = () -> {
+          if (activity.isFinishing() || activity.isDestroyed()) return;
+          try {
+            buildChecklist(activity, checkTitle, checkList,
+                    refreshRef[0]);
+            refreshQrBlock(activity, wechat);
+            refreshQrBlock(activity, alipay);
+            String sync = PayWatch.syncStatus(activity);
+            syncLine.setText(sync.isEmpty()
+                    ? "上传收款码后会自动同步到绑定的网站。"
+                    : sync);
+            boolean access = PayWatch.notificationAccessGranted(activity);
+            boolean on = PayWatch.enabled(activity);
+            toggle.setChecked(on);
+            status.setText("监听状态：" + (on
+                    ? (access ? "监听中，收到到账通知会自动确认订单"
+                              : "开关已开，但还没开通知使用权，听不到到账")
+                    : "未开启")
+                    + "\n" + PayWatch.listenerHeartbeatLine());
+            SiteStore.Site site = PayWatch.boundSite(activity);
+            siteLine.setText("绑定网站：" + (site == null
+                    ? "还没有网站，先上传源码 zip"
+                    : site.name));
+            String secret = PayWatch.secret(activity);
+            secretLine.setText(secret.isEmpty()
+                    ? "密钥：还没生成，点「复制密钥」会自动生成"
+                    : "密钥（填到商城后台，要一模一样）：\n" + secret);
+            PayQrCore.Today today = PayWatch.todaySummary(activity);
+            todayLine.setText("今日收款：" + today.count + " 笔，共 ¥"
+                    + today.amountYuan() + "（自动确认成功的）");
+            List<String> rec = com.phoneserver.app.core
+                    .ListDisplayCore.nonBlank(
+                            PayWatch.records(activity));
+            records.setText(rec.isEmpty()
+                    ? "暂无记录"
+                    : String.join("\n",
+                            com.phoneserver.app.core.ListDisplayCore
+                                    .headVisible(rec,
+                                            recordsExpanded[0],
+                                            com.phoneserver.app.core
+                                                    .ListDisplayCore
+                                                    .RECORDS_COLLAPSED,
+                                            30)));
+            boolean showToggle = com.phoneserver.app.core
+                    .ListDisplayCore.needsToggle(rec.size(),
+                            com.phoneserver.app.core.ListDisplayCore
+                                    .RECORDS_COLLAPSED);
+            recordsToggle.setVisibility(
+                    showToggle ? View.VISIBLE : View.GONE);
+            if (showToggle) {
+                recordsToggle.setText(com.phoneserver.app.core
+                        .ListDisplayCore.toggleLabel(rec.size(),
+                                recordsExpanded[0],
+                                com.phoneserver.app.core.ListDisplayCore
+                                        .RECORDS_COLLAPSED));
+            }
+          } catch (Throwable e) {
+            try {
+                AppState.appendLog(activity,
+                        "收款页刷新出错（已拦下）：" + e);
+            } catch (Throwable ignored) { }
+            UiKit.toast(activity, "收款页刷新时出了点问题，"
+                    + "已记在工具→记录。关掉再打开试试。");
+          }
+        };
+        refreshRef[0] = refresh;
+        checkRefreshBtn.setOnClickListener(v -> {
+            syncAsync(activity, refresh);
+            refresh.run();
+            UiKit.toast(activity, "已重新检查，"
+                    + PaySetupCheck.summaryLine(activity));
+        });
+        recordsToggle.setOnClickListener(v -> {
+            recordsExpanded[0] = !recordsExpanded[0];
+            refresh.run();
+        });
+
+        wechat.pickBtn.setOnClickListener(v ->
+                pickQr(activity, PayQrCore.CHANNEL_WECHAT, refresh));
+        alipay.pickBtn.setOnClickListener(v ->
+                pickQr(activity, PayQrCore.CHANNEL_ALIPAY, refresh));
+        wechat.deleteBtn.setOnClickListener(v ->
+                confirmDeleteQr(activity, PayQrCore.CHANNEL_WECHAT, refresh));
+        alipay.deleteBtn.setOnClickListener(v ->
+                confirmDeleteQr(activity, PayQrCore.CHANNEL_ALIPAY, refresh));
+
+        payeeBtn.setOnClickListener(v -> {
+            String name = payeeInput.getText().toString().trim();
+            if (name.length() > 30) {
+                UiKit.toast(activity,
+                        "收款人姓名太长了，请填 30 个字以内的名字。");
+                return;
+            }
+            payeeBtn.setEnabled(false);
+            new Thread(() -> {
+                String err = null;
+                try {
+                    PayWatch.setPayee(activity, name);
+                } catch (Throwable e) {
+                    err = "保存没成功，再点一次试试。";
+                }
+                final String shownErr = err;
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    if (activity.isFinishing()
+                            || activity.isDestroyed()) return;
+                    payeeBtn.setEnabled(true);
+                    refresh.run();
+                    UiKit.toast(activity, shownErr != null ? shownErr
+                            : name.isEmpty()
+                            ? "收款人姓名已清空。"
+                            : "收款人姓名已保存，" + PayWatch.syncStatus(activity));
+                });
+            }, "payqr-payee").start();
+        });
+
+        toggle.setOnCheckedChangeListener((v, checked) -> {
+            PayWatch.setEnabled(activity, checked);
+            if (checked) PayWatch.ensureSecret(activity);
+            refresh.run();
+            if (checked && !PayWatch.notificationAccessGranted(activity)) {
+                UiKit.toast(activity,
+                        "还要点「开通知使用权」允许读取通知，才能听到到账。");
+            }
+        });
+
+        accessBtn.setOnClickListener(v -> {
+            try {
+                activity.startActivity(new Intent(
+                        Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            } catch (Exception e) {
+                UiKit.toast(activity,
+                        "打不开系统设置，请到手机设置里搜「通知使用权」。");
+            }
+        });
+
+        siteBtn.setOnClickListener(v -> pickSite(activity, refresh));
+
+        copyBtn.setOnClickListener(v -> {
+            String secret = PayWatch.ensureSecret(activity);
+            UiKit.toast(activity, UiKit.copyText(activity,
+                    "vmq_secret", secret)
+                    ? "密钥已复制，去商城后台支付设置里粘贴保存。"
+                    : "复制没成功，长按上面的密钥手动复制。");
+            refresh.run();
+        });
+
+        regenBtn.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                .setTitle("重新生成密钥？")
+                .setMessage("旧密钥立刻失效，商城后台也要换成新密钥，"
+                        + "否则自动确认会失败。")
+                .setPositiveButton("重新生成", (d, w) -> {
+                    PayWatch.regenerateSecret(activity);
+                    refresh.run();
+                    UiKit.toast(activity,
+                            "新密钥已生成，记得同步改商城后台。");
+                })
+                .setNegativeButton("取消", null)
+                .show());
+
+        testBtn.setOnClickListener(v ->
+                runTestCallback(activity, testBtn, refresh));
+
+        batteryBtn.setOnClickListener(v -> {
+            try {
+                Intent i = new Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + activity.getPackageName()));
+                activity.startActivity(i);
+            } catch (Exception e) {
+                UiKit.toast(activity, "请到手机设置里把本 APP "
+                        + "设为允许后台运行/不限制电池。");
+            }
+        });
+
+        refresh.run();
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(root, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("收款系统（上传收款码·自动确认）")
+                .setView(scroll)
+                .setPositiveButton("完成", null)
+                .create();
+        // Returning from system settings: refresh access state.
+        dialog.setOnShowListener(d -> refresh.run());
+        dialog.show();
+        // Self-heal the site copies (site re-uploaded, binding
+        // changed elsewhere, ...). No-op write when nothing was
+        // ever uploaded here, so shop-admin codes stay untouched.
+        syncAsync(activity, refresh);
+    }
+
+    private static TextView sectionTitle(Activity activity, String text) {
+        TextView tv = UiKit.label(activity, text, 15, true,
+                UiKit.textPrimary(activity));
+        tv.setPadding(0, UiKit.dp(activity, 16), 0, UiKit.dp(activity, 2));
+        return tv;
+    }
+
+    private static QrBlock qrBlock(Activity activity, LinearLayout root,
+                                   String channel) {
+        String label = PayQrCore.channelLabel(channel);
+        QrBlock block = new QrBlock(channel);
+        TextView title = UiKit.label(activity, label + "收款码",
+                14, true, UiKit.textPrimary(activity));
+        title.setPadding(0, UiKit.dp(activity, 10), 0, 0);
+        root.addView(title);
+        block.preview = new ImageView(activity);
+        block.preview.setAdjustViewBounds(true);
+        block.preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        // White backing: a QR code must stay scannable-looking in
+        // dark mode too.
+        block.preview.setBackgroundColor(Color.WHITE);
+        int p = UiKit.dp(activity, 8);
+        block.preview.setPadding(p, p, p, p);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                UiKit.dp(activity, 168), UiKit.dp(activity, 168));
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        lp.topMargin = UiKit.dp(activity, 8);
+        block.preview.setLayoutParams(lp);
+        block.preview.setVisibility(View.GONE);
+        root.addView(block.preview);
+        block.status = UiKit.label(activity, "", 13, false,
+                UiKit.textMuted(activity));
+        block.status.setPadding(0, UiKit.dp(activity, 6), 0, 0);
+        root.addView(block.status);
+        LinearLayout row = UiKit.row(activity);
+        block.pickBtn = UiKit.smallButton(activity, "上传" + label + "收款码");
+        block.deleteBtn = UiKit.smallButton(activity, "删除");
+        row.addView(block.pickBtn);
+        row.addView(block.deleteBtn);
+        root.addView(row);
+        return block;
+    }
+
+    private static void refreshQrBlock(Activity activity, QrBlock block) {
+        String label = PayQrCore.channelLabel(block.channel);
+        File f = PayWatch.qrFile(activity, block.channel);
+        if (f == null) {
+            block.preview.setImageBitmap(null);
+            block.preview.setVisibility(View.GONE);
+            block.status.setText("还没上传" + label + "收款码，"
+                    + "顾客用" + label + "付款时看不到码。");
+            block.pickBtn.setText("上传" + label + "收款码");
+            block.deleteBtn.setEnabled(false);
+            return;
+        }
+        Bitmap bmp = decodeSampled(f, 512);
+        if (bmp != null) {
+            block.preview.setImageBitmap(bmp);
+            block.preview.setVisibility(View.VISIBLE);
+        } else {
+            block.preview.setVisibility(View.GONE);
+        }
+        block.status.setText("已上传" + label + "收款码，"
+                + "顾客付款时会显示这张图。");
+        block.pickBtn.setText("更换" + label + "收款码");
+        block.deleteBtn.setEnabled(true);
+    }
+
+    /** Down-sampled preview decode; the stored original is untouched. */
+    private static Bitmap decodeSampled(File f, int maxPx) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getAbsolutePath(), bounds);
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= maxPx
+                    || bounds.outHeight / (sample * 2) >= maxPx) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opt = new BitmapFactory.Options();
+            opt.inSampleSize = sample;
+            return BitmapFactory.decodeFile(f.getAbsolutePath(), opt);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void pickQr(Activity activity, String channel,
+                               Runnable refresh) {
+        pendingChannel = channel;
+        pendingRefresh = refresh;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        int code = PayQrCore.CHANNEL_ALIPAY.equals(channel)
+                ? REQ_PICK_ALIPAY_QR : REQ_PICK_WECHAT_QR;
+        try {
+            activity.startActivityForResult(intent, code);
+        } catch (Throwable e) {
+            pendingChannel = null;
+            pendingRefresh = null;
+            UiKit.toast(activity,
+                    "打不开相册选择，请先把收款码图片存到相册再试。");
+        }
+    }
+
+    private static void confirmDeleteQr(Activity activity, String channel,
+                                        Runnable refresh) {
+        String label = PayQrCore.channelLabel(channel);
+        new AlertDialog.Builder(activity)
+                .setTitle("删除" + label + "收款码？")
+                .setMessage("删掉后顾客用" + label
+                        + "付款时就看不到这个码了，网站上同步的图也会删掉。")
+                .setPositiveButton("删除", (d, w) -> new Thread(() -> {
+                    String err = null;
+                    try {
+                        PayWatch.deleteQr(activity, channel);
+                    } catch (Throwable e) {
+                        err = "删除没成功，再点一次试试。";
+                    }
+                    final String shownErr = err;
+                    new Handler(Looper.getMainLooper()).post(() -> {
+                        if (activity.isFinishing()
+                                || activity.isDestroyed()) return;
+                        refresh.run();
+                        UiKit.toast(activity, shownErr != null ? shownErr
+                                : label + "收款码已删除，"
+                                + PayWatch.syncStatus(activity));
+                    });
+                }, "payqr-delete").start())
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** Re-sync QR copies to the bound site, then repaint. */
+    private static void syncAsync(Activity activity, Runnable refresh) {
+        new Thread(() -> {
+            try {
+                PayWatch.syncToBoundSite(activity);
+            } catch (Throwable e) {
+                try {
+                    AppState.appendLog(activity,
+                            "收款码同步出错（已拦下）：" + e);
+                } catch (Throwable ignored) { }
+            }
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (!activity.isFinishing()
+                        && !activity.isDestroyed()
+                        && refresh != null) refresh.run();
+            });
+        }, "payqr-sync").start();
+    }
+
+    private static void pickSite(Activity activity, Runnable refresh) {
+        List<SiteStore.Site> sites = PayWatch.store(activity).listSites();
+        if (sites.isEmpty()) {
+            UiKit.toast(activity, "还没有网站，先上传源码 zip。");
+            return;
+        }
+        String[] names = new String[sites.size()];
+        int checked = -1;
+        String boundId = PayWatch.boundSiteId(activity);
+        for (int i = 0; i < sites.size(); i++) {
+            names[i] = sites.get(i).name;
+            if (sites.get(i).id.equals(boundId)) checked = i;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("选择绑定网站（收款码同步到哪个商城、到账确认哪个商城的订单）")
+                .setSingleChoiceItems(names, checked, (d, which) -> {
+                    PayWatch.setBoundSiteId(activity, sites.get(which).id);
+                    d.dismiss();
+                    refresh.run();
+                    // Binding changed: push the QR codes to the new site.
+                    syncAsync(activity, refresh);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** One-line status for cards that link into this dialog.
+     *  v2.10: driven by the real setup checklist, so the workbench
+     *  says exactly how many items are still missing. */
+    public static String summary(Context ctx) {
+        boolean[] done = PaySetupCheck.doneStates(ctx);
+        boolean[] skipped = PaySetupCheck.skippedStates(ctx);
+        String line = PaySetupCore.summaryLine(done, skipped);
+        if (PaySetupCore.allDone(done, skipped)
+                && PaySetupCore.anyChannelReady(done, skipped)) {
+            PayQrCore.Today today = PayWatch.todaySummary(ctx);
+            line += "今日已确认 " + today.count + " 笔 ¥"
+                    + today.amountYuan() + "。";
+        }
+        return line;
+    }
+
+    // ---- v2.10 收款开通检查 rows ----
+
+    private static void showTextDialog(Activity activity, String title,
+                                       String body) {
+        new AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setMessage(body)
+                .setPositiveButton("知道了", null)
+                .show();
+    }
+
+    private static void buildChecklist(Activity activity,
+                                       TextView checkTitle,
+                                       LinearLayout checkList,
+                                       Runnable refresh) {
+        boolean[] done = PaySetupCheck.doneStates(activity);
+        boolean[] skipped = PaySetupCheck.skippedStates(activity);
+        checkTitle.setText(PaySetupCore.cardTitle(done, skipped)
+                + "（" + PaySetupCore.progressText(done, skipped) + "）");
+        checkList.removeAllViews();
+        for (PaySetupCore.Item item : PaySetupCore.Item.values()) {
+            boolean ok = done[item.ordinal()];
+            boolean skip = !ok && skipped[item.ordinal()];
+            String mark = ok ? "✓ " : skip ? "— " : "× ";
+            String suffix = ok ? "（已开好）"
+                    : skip ? "（已跳过：我不用这个）" : "";
+            TextView line = UiKit.label(activity,
+                    mark + item.title + suffix
+                            + (ok || skip ? "" : "\n" + item.why),
+                    13.5f, false,
+                    ok || skip ? UiKit.textMuted(activity)
+                            : UiKit.textPrimary(activity));
+            line.setPadding(0, UiKit.dp(activity, 8), 0, 0);
+            checkList.addView(line);
+            if (ok) continue;
+            LinearLayout row = UiKit.row(activity);
+            if (skip) {
+                Button undo = UiKit.smallButton(activity, "恢复使用");
+                undo.setOnClickListener(v -> {
+                    PayWatch.setSetupSkipped(activity, item.name(), false);
+                    if (refresh != null) refresh.run();
+                });
+                row.addView(undo);
+                checkList.addView(row);
+                continue;
+            }
+            Button go = UiKit.smallButton(activity, item.actionLabel);
+            go.setOnClickListener(v ->
+                    checkAction(activity, item, refresh));
+            row.addView(go);
+            if (item == PaySetupCore.Item.WECHAT_NOTICE
+                    || item == PaySetupCore.Item.ALIPAY_NOTICE) {
+                boolean wechat =
+                        item == PaySetupCore.Item.WECHAT_NOTICE;
+                Button stepsBtn = UiKit.smallButton(activity, "看步骤");
+                stepsBtn.setOnClickListener(v -> showTextDialog(activity,
+                        wechat ? "微信里打开收款到账通知"
+                                : "支付宝里打开收款到账通知",
+                        wechat ? PaySetupCore.WECHAT_STEPS
+                                : PaySetupCore.ALIPAY_STEPS));
+                row.addView(stepsBtn);
+                Button doneBtn = UiKit.smallButton(activity, "我开好了");
+                doneBtn.setOnClickListener(v -> {
+                    PayWatch.setSetupManualDone(activity,
+                            wechat ? "wechat_notice" : "alipay_notice",
+                            true);
+                    if (refresh != null) refresh.run();
+                });
+                row.addView(doneBtn);
+            }
+            if (item == PaySetupCore.Item.AUTOSTART) {
+                Button doneBtn = UiKit.smallButton(activity, "我开好了");
+                doneBtn.setOnClickListener(v -> {
+                    AppState.prefs(activity).edit()
+                            .putBoolean("setup_autostart_done", true)
+                            .apply();
+                    if (refresh != null) refresh.run();
+                });
+                row.addView(doneBtn);
+            }
+            if (item.skippable) {
+                Button skipBtn = UiKit.smallButton(activity, "我不用这个");
+                skipBtn.setOnClickListener(v -> {
+                    PayWatch.setSetupSkipped(activity, item.name(), true);
+                    if (refresh != null) refresh.run();
+                });
+                row.addView(skipBtn);
+            }
+            checkList.addView(row);
+        }
+    }
+
+    /** One tap on a checklist item goes straight to that setting. */
+    private static void checkAction(Activity activity,
+                                    PaySetupCore.Item item,
+                                    Runnable refresh) {
+        try {
+            switch (item) {
+                case QR_WECHAT:
+                    pickQr(activity, PayQrCore.CHANNEL_WECHAT, refresh);
+                    return;
+                case QR_ALIPAY:
+                    pickQr(activity, PayQrCore.CHANNEL_ALIPAY, refresh);
+                    return;
+                case LISTENER_ACCESS:
+                    activity.startActivity(new Intent(
+                            Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                    UiKit.toast(activity, "找到「手机服务器」，"
+                            + "打开它的通知使用权，回来点「刷新检查」。");
+                    return;
+                case LISTENER_ON:
+                    PayWatch.setEnabled(activity, true);
+                    PayWatch.ensureSecret(activity);
+                    UiKit.toast(activity, PayWatch
+                            .notificationAccessGranted(activity)
+                            ? "收款监听已打开。"
+                            : "开关已开，还要开上面的「通知使用权」"
+                                    + "才能听到到账。");
+                    if (refresh != null) refresh.run();
+                    return;
+                case BIND_SITE:
+                    pickSite(activity, refresh);
+                    return;
+                case SECRET_TESTED:
+                    runTestCallback(activity, null, refresh);
+                    return;
+                case WECHAT_NOTICE:
+                    openExternalApp(activity, "com.tencent.mm", "微信",
+                            PaySetupCore.WECHAT_STEPS);
+                    return;
+                case ALIPAY_NOTICE:
+                    openExternalApp(activity,
+                            "com.eg.android.AlipayGphone", "支付宝",
+                            PaySetupCore.ALIPAY_STEPS);
+                    return;
+                case APP_NOTIFICATION:
+                    activity.startActivity(new Intent(
+                            Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE,
+                                    activity.getPackageName()));
+                    return;
+                case BATTERY:
+                    activity.startActivity(new Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:"
+                                    + activity.getPackageName())));
+                    return;
+                case AUTOSTART:
+                    openAutostartSettings(activity);
+                    return;
+                case SERVER_RUNNING:
+                    if (PayWatch.boundSite(activity) == null) {
+                        UiKit.toast(activity,
+                                "还没有网站，先上传商城源码 zip。");
+                        return;
+                    }
+                    ServerService.start(activity);
+                    UiKit.toast(activity, "正在启动网站，稍等几秒"
+                            + "再点「刷新检查」。");
+                    return;
+                case PUBLIC_URL:
+                    if (!ServerService.isRunning()) {
+                        ServerService.start(activity);
+                        UiKit.toast(activity, "先启动网站，"
+                                + "再点一次「去生成」开别人能打开的网址。");
+                        return;
+                    }
+                    ServerService.tunnelOn(activity);
+                    UiKit.toast(activity, "正在生成别人能打开的网址，"
+                            + "稍等几秒再点「刷新检查」。");
+                    return;
+                default:
+                    return;
+            }
+        } catch (Exception e) {
+            AppState.appendLog(activity, "收款开通跳转失败：" + e);
+            UiKit.toast(activity,
+                    "打不开这个设置，请到手机设置里手动找，"
+                            + "开好后回来点「刷新检查」。");
+        }
+    }
+
+    private static void openExternalApp(Activity activity, String pkg,
+                                        String label, String steps) {
+        Intent launch = activity.getPackageManager()
+                .getLaunchIntentForPackage(pkg);
+        if (launch == null) {
+            new AlertDialog.Builder(activity)
+                    .setTitle("这台手机没装" + label)
+                    .setMessage("收款监听要靠这台手机收到" + label
+                            + "到账通知，所以" + label
+                            + "要装在这台手机上并登录收款账号。\n\n"
+                            + steps)
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+        activity.startActivity(launch);
+        UiKit.toast(activity, "按步骤打开" + label
+                + "收款到账通知，开好回来点「我开好了」。");
+    }
+
+    private static void openAutostartSettings(Activity activity) {
+        String[][] targets = {
+                {"com.vivo.permissionmanager",
+                 "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+                {"com.iqoo.secure",
+                 "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"},
+                {"com.miui.securitycenter",
+                 "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+                {"com.huawei.systemmanager",
+                 "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                {"com.coloros.safecenter",
+                 "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+        };
+        for (String[] t : targets) {
+            try {
+                Intent i = new Intent();
+                i.setClassName(t[0], t[1]);
+                activity.startActivity(i);
+                UiKit.toast(activity, "找到「手机服务器」，"
+                        + "打开自启动和后台弹出，开好回来点「我开好了」。");
+                return;
+            } catch (Exception ignored) { }
+        }
+        activity.startActivity(new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + activity.getPackageName())));
+        UiKit.toast(activity, "在应用信息里打开自启动、后台弹出，"
+                + "开好回来点「我开好了」。");
+    }
+
+    /** Shared by the checklist item and the test button below. */
+    private static void runTestCallback(Activity activity, Button btn,
+                                        Runnable refresh) {
+        if (btn != null) {
+            btn.setEnabled(false);
+            btn.setText("测试中…");
+        } else {
+            UiKit.toast(activity, "正在测试，商城收到会告诉你…");
+        }
+        new Thread(() -> {
+            String result;
+            try {
+                result = PayWatch.testCallback(activity);
+            } catch (Throwable e) {
+                result = "测试没完成：网络或商城没响应。"
+                        + "确认网站正在运行，再点一次测试。";
+                try {
+                    AppState.appendLog(activity,
+                            "测试回调出错（已拦下）：" + e);
+                } catch (Throwable ignored) { }
+            }
+            final String shown = result;
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (activity.isFinishing()
+                        || activity.isDestroyed()) return;
+                if (btn != null) {
+                    btn.setEnabled(true);
+                    btn.setText("测试回调");
+                }
+                if (refresh != null) refresh.run();
+                if (activity.isFinishing()
+                        || activity.isDestroyed()) return;
+                new AlertDialog.Builder(activity)
+                        .setTitle("测试回调结果")
+                        .setMessage(shown)
+                        .setPositiveButton("知道了", null)
+                        .show();
+            });
+        }, "paywatch-test").start();
+    }
+}

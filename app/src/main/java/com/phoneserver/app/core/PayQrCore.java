@@ -1,0 +1,309 @@
+package com.phoneserver.app.core;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.regex.Pattern;
+
+/**
+ * 「收款系统」pure logic (v2.6.1): the user uploads their own
+ * WeChat / Alipay personal collection QR images inside the APP
+ * instead of in the shop admin. The APP keeps the originals in its
+ * private files/payqr/ folder and syncs copies into the bound
+ * site's data/qrpay/ folder under fixed names, plus one JSON
+ * manifest the shop side reads:
+ *
+ *   data/qrpay/app_wechat.png   (or .jpg/.webp/.gif)
+ *   data/qrpay/app_alipay.jpg
+ *   data/qrpay/app_qrpay.json
+ *     {"wechat":"app_wechat.png"|"","alipay":"app_alipay.jpg"|"",
+ *      "payee":"收款人姓名","updated_at":epoch秒,"source":"app"}
+ *
+ * An empty string means that channel has no APP-uploaded code.
+ * This class only decides names / validation / JSON / the daily
+ * totals; Android file IO lives in PayWatch.
+ */
+public final class PayQrCore {
+
+    public static final String CHANNEL_WECHAT = PayWatchCore.CHANNEL_WECHAT;
+    public static final String CHANNEL_ALIPAY = PayWatchCore.CHANNEL_ALIPAY;
+
+    /** APP-private folder (under files/) holding the originals. */
+    public static final String PRIVATE_DIR_NAME = "payqr";
+    /** Folder under the bound site's dataDir receiving the copies. */
+    public static final String SITE_DIR_NAME = "qrpay";
+    /** Manifest file name inside SITE_DIR_NAME. */
+    public static final String SITE_JSON_NAME = "app_qrpay.json";
+
+    /** 5 MB cap: a QR screenshot is far smaller; bigger is a mistake. */
+    public static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
+
+    /** Extensions the shop can serve in a browser, normalized. */
+    public static final String[] ALLOWED_EXTS = {"png", "jpg", "webp", "gif"};
+
+    private PayQrCore() { }
+
+    public static boolean isChannel(String channel) {
+        return CHANNEL_WECHAT.equals(channel)
+                || CHANNEL_ALIPAY.equals(channel);
+    }
+
+    public static String channelLabel(String channel) {
+        return CHANNEL_ALIPAY.equals(channel) ? "支付宝" : "微信";
+    }
+
+    /**
+     * Normalize an extension: lower-case, strip a leading dot, fold
+     * jpeg to jpg. Returns "" for anything not servable.
+     */
+    public static String normalizeExt(String ext) {
+        if (ext == null) return "";
+        String e = ext.trim().toLowerCase(Locale.ROOT);
+        if (e.startsWith(".")) e = e.substring(1);
+        if (e.equals("jpeg")) e = "jpg";
+        for (String ok : ALLOWED_EXTS) {
+            if (ok.equals(e)) return e;
+        }
+        return "";
+    }
+
+    /** Extension implied by a MIME type, or "" when unsupported. */
+    public static String extForMime(String mime) {
+        if (mime == null) return "";
+        String m = mime.trim().toLowerCase(Locale.ROOT);
+        int semi = m.indexOf(';');
+        if (semi >= 0) m = m.substring(0, semi).trim();
+        switch (m) {
+            case "image/png": return "png";
+            case "image/jpeg": return "jpg";
+            case "image/webp": return "webp";
+            case "image/gif": return "gif";
+            default: return "";
+        }
+    }
+
+    /** Extension implied by a file name, or "" when unsupported. */
+    public static String extForFileName(String name) {
+        if (name == null) return "";
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot == name.length() - 1) return "";
+        return normalizeExt(name.substring(dot + 1));
+    }
+
+    /**
+     * Sniff the real image type from magic bytes. Gallery picks can
+     * carry a lying MIME type / file name; the bytes decide what the
+     * shop will actually serve. Returns "" when not a supported
+     * image (HEIC, BMP, a renamed zip, ...).
+     */
+    public static String sniffExt(byte[] head) {
+        if (head == null) return "";
+        if (head.length >= 8
+                && (head[0] & 0xFF) == 0x89 && head[1] == 'P'
+                && head[2] == 'N' && head[3] == 'G'
+                && head[4] == 0x0D && head[5] == 0x0A
+                && head[6] == 0x1A && head[7] == 0x0A) {
+            return "png";
+        }
+        if (head.length >= 3
+                && (head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xD8
+                && (head[2] & 0xFF) == 0xFF) {
+            return "jpg";
+        }
+        if (head.length >= 6
+                && head[0] == 'G' && head[1] == 'I' && head[2] == 'F'
+                && head[3] == '8' && (head[4] == '7' || head[4] == '9')
+                && head[5] == 'a') {
+            return "gif";
+        }
+        if (head.length >= 12
+                && head[0] == 'R' && head[1] == 'I' && head[2] == 'F'
+                && head[3] == 'F' && head[8] == 'W' && head[9] == 'E'
+                && head[10] == 'B' && head[11] == 'P') {
+            return "webp";
+        }
+        return "";
+    }
+
+    /**
+     * Human-readable rejection, or null when the image may be saved.
+     * ext must already be the sniffed/normalized extension.
+     */
+    public static String validateImage(String channel, String ext,
+                                       long sizeBytes) {
+        if (!isChannel(channel)) {
+            return "不知道这是哪个收款码，请重新选一次。";
+        }
+        if (sizeBytes <= 0) {
+            return "这张图是空的，读不到内容，请换一张收款码图片。";
+        }
+        if (sizeBytes > MAX_IMAGE_BYTES) {
+            return "这张图太大了（超过 5MB），收款码截图一般不到 1MB，"
+                    + "请换一张小一点的图，或者先截图再选截图。";
+        }
+        if (normalizeExt(ext).isEmpty()) {
+            return "这张图不是常见的图片格式，顾客的浏览器打不开。"
+                    + "请选 PNG 或 JPG 的收款码图片，"
+                    + "也可以先打开收款码截图，再选那张截图。";
+        }
+        return null;
+    }
+
+    /** Private original name, e.g. wechat.png. "" when invalid. */
+    public static String privateFileName(String channel, String ext) {
+        String e = normalizeExt(ext);
+        if (!isChannel(channel) || e.isEmpty()) return "";
+        return channel + "." + e;
+    }
+
+    /** Synced site copy name, e.g. app_wechat.png. "" when invalid. */
+    public static String siteFileName(String channel, String ext) {
+        String e = normalizeExt(ext);
+        if (!isChannel(channel) || e.isEmpty()) return "";
+        return "app_" + channel + "." + e;
+    }
+
+    /** True only for the exact fixed names this APP writes. */
+    public static boolean isValidSiteFileName(String channel, String name) {
+        if (name == null || name.isEmpty()) return false;
+        for (String e : ALLOWED_EXTS) {
+            if (siteFileName(channel, e).equals(name)) return true;
+        }
+        return false;
+    }
+
+    /** Keep a manifest value only when it is a name we would write. */
+    private static String manifestValue(String channel, String name) {
+        return isValidSiteFileName(channel, name) ? name : "";
+    }
+
+    /** JSON string escaping (quotes, backslash, control chars). */
+    public static String jsonEscape(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder(s.length() + 8);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"': sb.append("\\\""); break;
+                case '\\': sb.append("\\\\"); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                case '\b': sb.append("\\b"); break;
+                case '\f': sb.append("\\f"); break;
+                default:
+                    if (c < 0x20) {
+                        sb.append(String.format(Locale.US, "\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * The app_qrpay.json manifest. wechatFile / alipayFile are site
+     * file names (app_wechat.png) or ""/null for "not uploaded";
+     * anything else is dropped to "" so a stray path can never leak
+     * into what the shop serves.
+     */
+    public static String manifestJson(String wechatFile, String alipayFile,
+                                      String payee, long updatedAtSec) {
+        return "{\"wechat\":\""
+                + manifestValue(CHANNEL_WECHAT, wechatFile)
+                + "\",\"alipay\":\""
+                + manifestValue(CHANNEL_ALIPAY, alipayFile)
+                + "\",\"payee\":\"" + jsonEscape(payee == null ? "" : payee.trim())
+                + "\",\"updated_at\":" + Math.max(0, updatedAtSec)
+                + ",\"source\":\"app\"}";
+    }
+
+    // ---- today's confirmed totals ----
+
+    /** Immutable per-day totals; date is yyyy-MM-dd in local time. */
+    public static final class Today {
+        public final String date;
+        public final int count;
+        public final long cents;
+
+        public Today(String date, int count, long cents) {
+            this.date = date == null ? "" : date;
+            this.count = Math.max(0, count);
+            this.cents = Math.max(0, cents);
+        }
+
+        public String amountYuan() {
+            return PayWatchCore.formatCents(cents);
+        }
+    }
+
+    public static String dayKey(long epochMs, TimeZone tz) {
+        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+        if (tz != null) f.setTimeZone(tz);
+        return f.format(new Date(epochMs));
+    }
+
+    /** Stored totals viewed on dayKey: a stale date reads as zero. */
+    public static Today forDay(Today stored, String dayKey) {
+        if (stored == null || dayKey == null
+                || !dayKey.equals(stored.date)) {
+            return new Today(dayKey == null ? "" : dayKey, 0, 0);
+        }
+        return stored;
+    }
+
+    /** Add one auto-confirmed receipt; crossing midnight resets. */
+    public static Today add(Today stored, String dayKey, long cents) {
+        Today base = forDay(stored, dayKey);
+        if (cents <= 0) return base;
+        return new Today(base.date, base.count + 1, base.cents + cents);
+    }
+
+    /** Compact SharedPreferences form: yyyy-MM-dd|count|cents. */
+    public static String encodeToday(Today t) {
+        if (t == null) return "";
+        return t.date + "|" + t.count + "|" + t.cents;
+    }
+
+    /** Tolerant decode: garbage / old / missing values read as zero. */
+    public static Today decodeToday(String raw) {
+        if (raw == null) return new Today("", 0, 0);
+        String[] parts = raw.trim().split("\\|", -1);
+        if (parts.length != 3 || !parts[0].matches("\\d{4}-\\d{2}-\\d{2}")) {
+            return new Today("", 0, 0);
+        }
+        try {
+            return new Today(parts[0], Integer.parseInt(parts[1]),
+                    Long.parseLong(parts[2]));
+        } catch (NumberFormatException e) {
+            return new Today("", 0, 0);
+        }
+    }
+
+    private static final Pattern MATCHED_TRUE =
+            Pattern.compile("\"matched\"\\s*:\\s*true");
+
+    /**
+     * Did the shop auto-confirm an order for this callback? Only a
+     * real match counts toward today's totals: a duplicate callback
+     * (already delivered) and a test callback must not double-count.
+     */
+    /**
+     * True only for a first-time match. A duplicate response also
+     * carries matched:true (the shop already processed this nonce);
+     * counting it again would double today's totals and re-notify.
+     */
+    public static boolean isAutoConfirmedResponse(String resp) {
+        return resp != null && MATCHED_TRUE.matcher(resp).find()
+                && !resp.contains("\"duplicate\":true")
+                && !resp.contains("\"duplicate\": true");
+    }
+
+    /** Shop already processed this callback (matched or not). */
+    public static boolean isDuplicateResponse(String resp) {
+        return resp != null && (resp.contains("\"duplicate\":true")
+                || resp.contains("\"duplicate\": true"));
+    }
+}

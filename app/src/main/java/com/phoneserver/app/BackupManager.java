@@ -1,0 +1,375 @@
+package com.phoneserver.app;
+
+import android.content.Context;
+
+import com.phoneserver.app.core.BackupCore;
+import com.phoneserver.app.core.ErrorCore;
+import com.phoneserver.app.core.DbCore;
+import com.phoneserver.app.core.EasyCore;
+import com.phoneserver.app.core.MariaDbCore;
+import com.phoneserver.app.core.SiteStore;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Android side of whole-site backup (v2.6.0): prepares export options
+ * (checkpoint live SQLite, dump MariaDB when the site uses it, count
+ * table rows for the preview), writes snapshots, and restores with a
+ * pre-restore snapshot + start-and-verify. All methods block; call
+ * off the UI thread.
+ *
+ * Sites live in getFilesDir()/sites/<id>/ (files/ + data/), snapshots
+ * in getFilesDir()/backups/<id>/. Overlay-installing a new APK keeps
+ * getFilesDir(), so data survives upgrades; uninstalling or clearing
+ * app data deletes it, which is why the UI pushes exported backups.
+ */
+public final class BackupManager {
+
+    private BackupManager() { }
+
+    private static final AtomicBoolean SNAPSHOT_BUSY = new AtomicBoolean(false);
+
+    public static String appVersion(Context ctx) {
+        try {
+            return ctx.getPackageManager()
+                    .getPackageInfo(ctx.getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public static String siteDbName(Context ctx, String siteId) {
+        try {
+            String raw = SecureStore.get(ctx, SecureStore.siteEnvKey(siteId));
+            if (raw == null) return null;
+            String name = DbCore.parseEnv(raw).get("DB_NAME");
+            return name == null || name.trim().isEmpty() ? null : name.trim();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static List<DbCore.DbFile> liveDatabases(SiteStore store,
+                                                    SiteStore.Site site) {
+        return DbCore.preferLiveDatabases(DbCore.discover(
+                store.siteDirOf(site), site.filesDir, site.dataDir));
+    }
+
+    /**
+     * Build export options for a site. Checkpoints every live SQLite
+     * file first so the copy inside the zip is consistent, and when
+     * the site has a MariaDB database, starts MariaDB and dumps it to
+     * a cache file the caller must delete via {@link #cleanup}.
+     */
+    public static BackupCore.ExportOptions prepareOptions(
+            Context ctx, SiteStore store, SiteStore.Site site, String reason)
+            throws Exception {
+        BackupCore.ExportOptions opt = new BackupCore.ExportOptions();
+        opt.createdAt = System.currentTimeMillis();
+        opt.appVersion = appVersion(ctx);
+        opt.reason = reason;
+
+        List<DbCore.DbFile> dbs = liveDatabases(store, site);
+        for (DbCore.DbFile d : dbs) {
+            DatabaseManager.checkpoint(d.file);
+            try {
+                for (DatabaseManager.TableInfo t
+                        : DatabaseManager.listTables(d.file)) {
+                    opt.tableCounts.merge(t.name, t.rowCount, Long::sum);
+                }
+            } catch (Exception ignored) { }
+        }
+        boolean hasSqlite = !dbs.isEmpty();
+
+        String dbName = siteDbName(ctx, site.id);
+        // Only dump the phone's own MariaDB. A site wired to an
+        // external database server keeps its data over there; the
+        // backup still carries files/settings and says so via dbName.
+        String dbHost = DbCore.parseEnv(SecureStore.get(ctx,
+                SecureStore.siteEnvKey(site.id))).getOrDefault(
+                        "DB_HOST", "");
+        boolean localMaria = dbName != null && (dbHost.isEmpty()
+                || dbHost.equals("127.0.0.1") || dbHost.equals("localhost"));
+        boolean hasMaria = false;
+        if (localMaria) {
+            String err = V2Manager.startMaria(ctx);
+            if (err != null) {
+                throw new IOException("网站的数据库没能启动，备份先停下，"
+                        + "免得备出一份缺数据的备份：" + err);
+            }
+            File dump = new File(ctx.getCacheDir(),
+                    "backup-mariadb-" + System.nanoTime() + ".sql");
+            V2Manager.mariaDump(ctx, dbName, dump);
+            opt.extraFiles.put(BackupCore.MARIA_SQL_ENTRY, dump);
+            opt.dbName = dbName;
+            hasMaria = true;
+            try {
+                String out = V2Manager.mariaQuery(ctx,
+                        "SELECT TABLE_NAME, TABLE_ROWS FROM "
+                                + "information_schema.TABLES WHERE "
+                                + "TABLE_SCHEMA = '"
+                                + dbName.replace("'", "''")
+                                + "' ORDER BY TABLE_NAME");
+                for (String line : out.split("\\r?\\n")) {
+                    String[] parts = line.split("\\t", -1);
+                    if (parts.length >= 2 && !parts[0].trim().isEmpty()) {
+                        long rows = 0;
+                        try {
+                            rows = Long.parseLong(parts[1].trim());
+                        } catch (Exception ignored) { }
+                        opt.tableCounts.merge(parts[0].trim(), rows,
+                                Long::sum);
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+        if (!hasMaria && dbName != null) opt.dbName = dbName;
+        opt.dbType = hasSqlite && hasMaria ? "sqlite+mariadb"
+                : hasMaria ? "mariadb" : hasSqlite ? "sqlite" : "none";
+        return opt;
+    }
+
+    public static void cleanup(BackupCore.ExportOptions opt) {
+        if (opt == null) return;
+        for (File f : opt.extraFiles.values()) {
+            try { if (f != null) f.delete(); } catch (Exception ignored) { }
+        }
+    }
+
+    /** Export the whole site to a stream (SAF save / share file). */
+    public static void exportSite(Context ctx, SiteStore store,
+                                  SiteStore.Site site, OutputStream out,
+                                  String reason) throws Exception {
+        BackupCore.ExportOptions opt = prepareOptions(ctx, store, site, reason);
+        try {
+            store.exportSiteZip(site, out, opt);
+        } finally {
+            cleanup(opt);
+        }
+    }
+
+    /** One in-app snapshot, pruned to the newest five. */
+    public static File createSnapshot(Context ctx, SiteStore store,
+                                      SiteStore.Site site, String reason)
+            throws Exception {
+        BackupCore.ExportOptions opt = prepareOptions(ctx, store, site, reason);
+        try {
+            File snap = store.createSnapshot(site, opt);
+            AppState.appendLog(ctx, "已留整站自动备份：「" + site.name
+                    + "」（" + reason + "）");
+            return snap;
+        } finally {
+            cleanup(opt);
+        }
+    }
+
+    /**
+     * Daily auto-backup, fire-and-forget from server start: snapshot
+     * the current real site when the newest snapshot is a day old.
+     * Never blocks or fails the start.
+     */
+    public static void maybeDailySnapshot(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        if (!SNAPSHOT_BUSY.compareAndSet(false, true)) return;
+        new Thread(() -> {
+            try {
+                SiteStore store = new SiteStore(app.getFilesDir(),
+                        AppState.phpRuntimeAvailable(app),
+                        AppState.javaRuntimeAvailable(app));
+                SiteStore.Site site = store.loadSite(
+                        AppState.currentSiteId(app));
+                if (site == null || "示例站点".equals(site.name)) return;
+                File latest = store.latestSnapshot(site.id);
+                if (!BackupCore.snapshotDue(latest,
+                        System.currentTimeMillis())) return;
+                File snap = createSnapshot(app, store, site,
+                        "每天自动备份");
+                // v2.6.4: system_event notification (switch
+                // notify_system, default on). Manual / pre-restore
+                // snapshots stay silent: the user is in the app.
+                long kb = snap != null && snap.isFile()
+                        ? Math.max(1, snap.length() / 1024) : 0;
+                Notify.system(app, "自动备份完成",
+                        "「" + site.name + "」已留整站自动备份"
+                                + (kb > 0 ? "（约 " + kb + " KB）" : "")
+                                + "，在「备份 / 恢复」里能看到。");
+            } catch (Exception e) {
+                AppState.appendLog(app, ErrorCore.plain("每天自动备份没成功", e));
+            } finally {
+                SNAPSHOT_BUSY.set(false);
+            }
+        }, "daily-snapshot").start();
+    }
+
+    public static final class RestoreOutcome {
+        public SiteStore.Site site;
+        public BackupCore.Preview preview;
+        /** Pre-restore snapshot of the replaced site, or null. */
+        public File rollbackSnapshot;
+        public String verifyText = "";
+        public String mariaNote = "";
+    }
+
+    /**
+     * Restore a backup file over targetSite (or as a new site when
+     * null): snapshot the current site first for rollback, stop the
+     * server while files swap, import the MariaDB dump when present,
+     * then start the restored site and verify it answers.
+     */
+    public static RestoreOutcome restore(Context ctx, SiteStore store,
+                                         File backupZip,
+                                         SiteStore.Site targetSite)
+            throws Exception {
+        RestoreOutcome outcome = new RestoreOutcome();
+        outcome.preview = BackupCore.inspect(backupZip);
+        if (targetSite != null) {
+            outcome.rollbackSnapshot = createSnapshot(
+                    ctx, store, targetSite, "恢复前自动备份");
+        }
+        boolean wasRunning = ServerService.isRunning();
+        if (wasRunning) {
+            ServerService.stop(ctx);
+            long deadline = System.currentTimeMillis() + 8000;
+            while (ServerService.isRunning()
+                    && System.currentTimeMillis() < deadline) {
+                Thread.sleep(200);
+            }
+        }
+        SiteStore.RestoreResult r = store.restoreBackupZip(backupZip,
+                targetSite == null ? null : targetSite.id);
+        outcome.site = r.site;
+        AppState.setCurrentSiteId(ctx, r.site.id);
+        AppState.prefs(ctx).edit().putBoolean("easyHasSite", true).apply();
+
+        if (r.mariaSqlFile != null) {
+            outcome.mariaNote = importMariaDump(ctx, r.site,
+                    outcome.preview, r.mariaSqlFile);
+        }
+        outcome.verifyText = startAndVerify(ctx, r.site);
+        AppState.appendLog(ctx, "已恢复整站备份：「" + r.site.name + "」"
+                + (outcome.rollbackSnapshot != null
+                        ? "（恢复前的样子已自动备份，可回滚）" : ""));
+        return outcome;
+    }
+
+    private static String importMariaDump(Context ctx, SiteStore.Site site,
+                                          BackupCore.Preview preview,
+                                          File sqlFile) throws Exception {
+        String dbName = siteDbName(ctx, site.id);
+        if (dbName == null || dbName.isEmpty()) {
+            dbName = preview.dbName != null && !preview.dbName.isEmpty()
+                    ? preview.dbName
+                    : EasyCore.autoDbName(site.id, site.name);
+            // Fresh site (or secrets not yet re-filled): create the
+            // database + user and wire the connection for the site.
+            String err = V2Manager.startMaria(ctx);
+            if (err != null) {
+                return "网站文件已恢复，但数据库没能启动，数据还没导进去："
+                        + err + "。数据文件留在了网站数据区，"
+                        + "修好后在「备份 / 恢复」里重新恢复一次即可。";
+            }
+            String pw = MariaDbCore.generatePassword(20);
+            V2Manager.mariaQuery(ctx,
+                    MariaDbCore.createDatabaseSql(dbName, dbName, pw));
+            LinkedHashMap<String, String> env = DbCore.parseEnv(
+                    SecureStore.get(ctx, SecureStore.siteEnvKey(site.id)));
+            env.put("DB_HOST", "127.0.0.1");
+            env.put("DB_PORT", "3306");
+            env.put("DB_NAME", dbName);
+            env.put("DB_USER", dbName);
+            env.put("DB_PASS", pw);
+            SecureStore.put(ctx, SecureStore.siteEnvKey(site.id),
+                    DbCore.serializeEnv(env));
+        } else {
+            String err = V2Manager.startMaria(ctx);
+            if (err != null) {
+                return "网站文件已恢复，但数据库没能启动，数据还没导进去："
+                        + err;
+            }
+            // Make sure the database exists before importing into it.
+            V2Manager.mariaQuery(ctx, "CREATE DATABASE IF NOT EXISTS `"
+                    + dbName.replace("`", "``")
+                    + "` CHARACTER SET utf8mb4");
+        }
+        V2Manager.mariaImport(ctx, dbName, sqlFile);
+        sqlFile.delete();
+        return "数据库数据已导回「" + dbName + "」。";
+    }
+
+    /** Start the restored site and check the homepage answers. */
+    public static String startAndVerify(Context ctx, SiteStore.Site site) {
+        try {
+            ServerService.start(ctx);
+            long deadline = System.currentTimeMillis() + 15000;
+            while (!ServerService.isRunning()
+                    && System.currentTimeMillis() < deadline) {
+                Thread.sleep(250);
+            }
+            if (!ServerService.isRunning()) {
+                return "网站已恢复，但启动没成功。回首页点「启动」"
+                        + "再试，还不行点「打不开？检查一下」。";
+            }
+            int port = AppState.port(ctx);
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
+                    new java.net.URL("http://127.0.0.1:" + port + "/")
+                            .openConnection();
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(10000);
+            conn.setInstanceFollowRedirects(false);
+            int code = conn.getResponseCode();
+            conn.disconnect();
+            if (code >= 200 && code < 500) {
+                return "已启动并验证：首页能打开（状态 " + code + "）。";
+            }
+            return "网站已恢复并启动，但首页返回状态 " + code
+                    + "。打开网址看看，还不行点「打不开？检查一下」。";
+        } catch (Exception e) {
+            return ErrorCore.plain("网站已恢复，启动验证没完成", e)
+                    + "。回首页点「启动」再试。";
+        }
+    }
+
+    /** Read a picked file into cache with a size cap. */
+    public static File copyToCache(Context ctx, android.net.Uri uri,
+                                   String prefix, long maxBytes)
+            throws Exception {
+        File tmp = new File(ctx.getCacheDir(),
+                prefix + "-" + System.nanoTime() + ".tmp");
+        try (java.io.InputStream in =
+                     ctx.getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(tmp)) {
+            if (in == null) throw new IOException("读不到这个文件。");
+            byte[] buf = new byte[32768];
+            int n;
+            long total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > maxBytes) {
+                    tmp.delete();
+                    throw new IOException("这个文件太大了（超过 "
+                            + (maxBytes / 1024 / 1024)
+                            + "MB），已取消，原数据没有动。");
+                }
+                out.write(buf, 0, n);
+            }
+        }
+        return tmp;
+    }
+
+    public static String readTextFile(File f, long maxBytes) throws Exception {
+        if (f.length() > maxBytes) {
+            throw new IOException("这个数据文件太大了，已取消，原数据没有动。");
+        }
+        return new String(Files.readAllBytes(f.toPath()),
+                StandardCharsets.UTF_8);
+    }
+}

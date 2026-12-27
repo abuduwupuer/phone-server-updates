@@ -1,0 +1,6 @@
+327303953280756fb25fd7cc843991a004eda81982563c5c64b9f1eef6500e53  README-OPEN-SOURCE.md
+55e7a3ffeed96505908cadc2b2bd6c2fc83bc66de52b928963401a66498914b6  app/src/main/java/com/phoneserver/app/core/PayWatchCore.java
+6b0a4aabbd58f104aec36535a265371417bb2bd9f1a4c065bf0e2e067f77409b  docs/UPGRADE-3.0-CHANGELOG.md
+179feb67f03f1a0f74bc3dc43839a70738728e0099f9b0eee0a28c66a872dd30  scripts/test-core.sh
+b382d0cd642358bbb08fef5e07f5df923b0396d8722138f793f524fcb3fa0112  scripts/test-hardening.sh
+14b23f46391e3c13af6c9eefa103ed0c3c3a25b044c50a356ee504d664e60c43  tests/TestHardening.java

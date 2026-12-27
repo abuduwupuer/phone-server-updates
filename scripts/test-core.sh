@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Compile the pure-Java core + tests and run them on the desktop JVM.
+set -euo pipefail
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+TOOLCHAINS="${TOOLCHAINS:-$HOME/workspace/toolchains}"
+export JAVA_HOME="${JAVA_HOME:-$TOOLCHAINS/jdk}"
+export PATH="$JAVA_HOME/bin:$PATH"
+OUT="$PROJECT_DIR/build/test-classes"
+# Always run dependency-free payment parsing hardening tests first. This gives
+# useful coverage even when the optional ZXing JAR is not present in a source-only checkout.
+bash "$PROJECT_DIR/scripts/test-hardening.sh"
+mkdir -p "$OUT"
+ZXING="$PROJECT_DIR/third_party/zxing/core-3.5.3.jar"
+javac -encoding UTF-8 -cp "$ZXING" -d "$OUT" \
+  "$PROJECT_DIR"/app/src/main/java/com/phoneserver/app/core/*.java \
+  "$PROJECT_DIR/tests/TestMain.java" \
+  "$PROJECT_DIR/tests/TestV2Features.java" \
+  "$PROJECT_DIR/tests/TestV2Integration.java" \
+  "$PROJECT_DIR/tests/TestJavaProject.java" \
+  "$PROJECT_DIR/tests/TestHttpSecurity.java"
+cd "$PROJECT_DIR"
+env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY \
+  LANG=C.UTF-8 java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 \
+  -Dhttp.proxyHost= -Dhttps.proxyHost= -Dhttp.nonProxyHosts='*' -cp "$OUT:$ZXING" TestMain
+env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY \
+  LANG=C.UTF-8 java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 \
+  -Dhttp.proxyHost= -Dhttps.proxyHost= -Dhttp.nonProxyHosts='*' -cp "$OUT:$ZXING" TestV2Features
+env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY \
+  LANG=C.UTF-8 java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 \
+  -cp "$OUT:$ZXING" TestV2Integration
+env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY \
+  LANG=C.UTF-8 java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 \
+  -cp "$OUT:$ZXING" TestJavaProject
+java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestHttpSecurity

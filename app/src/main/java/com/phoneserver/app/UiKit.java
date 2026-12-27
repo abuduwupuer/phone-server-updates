@@ -1,0 +1,1216 @@
+package com.phoneserver.app;
+
+import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.phoneserver.app.core.HelpCore;
+import com.phoneserver.app.core.QrCore;
+import com.phoneserver.app.core.TextCore;
+import com.phoneserver.app.core.UiPalette;
+
+/**
+ * Design system v2.5 — restrained professional tool look.
+ * Neutral gray base, ONE low-saturation primary for primary
+ * buttons / selected states, semantic colors only as small status
+ * dots. No gradients, no glow, no glass, no colored display text,
+ * no breathing/rolling/overshoot animation. Cards are flat with a
+ * hairline border; type follows UiPalette's strict scale. Long
+ * explanations still fold behind each card header's 「说明」toggle
+ * (HelpCore); status, addresses and errors stay visible. Icons are
+ * single-color line vectors; transitions 150-200ms, never blocking
+ * scrolling (v2.1 frame optimizations retained).
+ */
+public final class UiKit {
+
+    private UiKit() { }
+
+    // ---- palette ----------------------------------------------------------
+
+    public static boolean isDark(Activity a) {
+        int mode = a.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    public static int bgTop(Activity a) {
+        return isDark(a) ? UiPalette.DARK_BG_TOP : UiPalette.LIGHT_BG_TOP;
+    }
+
+    public static int bgBottom(Activity a) {
+        return isDark(a) ? UiPalette.DARK_BG_BOTTOM : UiPalette.LIGHT_BG_BOTTOM;
+    }
+
+    public static int surface(Activity a) {
+        return isDark(a) ? UiPalette.DARK_CARD : UiPalette.LIGHT_CARD;
+    }
+
+    public static int surfaceStrong(Activity a) {
+        return surface(a);
+    }
+
+    /** Slightly recessed solid fill for help boxes / address rows. */
+    public static int surfaceMuted(Activity a) {
+        return isDark(a) ? UiPalette.DARK_INPUT_BG : UiPalette.LIGHT_INPUT_BG;
+    }
+
+    public static int stroke(Activity a) {
+        return isDark(a) ? Color.argb(38, 255, 255, 255)
+                : Color.argb(30, 0, 0, 0);
+    }
+
+    /** Filled primary color (white text on it in both modes). */
+    public static int primaryFill(Activity a) {
+        return UiPalette.PRIMARY_FILL;
+    }
+
+    public static int textPrimary(Activity a) {
+        return isDark(a) ? UiPalette.DARK_TEXT : UiPalette.LIGHT_TEXT;
+    }
+
+    public static int textMuted(Activity a) {
+        return isDark(a) ? UiPalette.DARK_MUTED : UiPalette.LIGHT_MUTED;
+    }
+
+    public static int accent(Activity a) {
+        return isDark(a) ? UiPalette.DARK_ACCENT : UiPalette.LIGHT_ACCENT;
+    }
+
+    public static int accentBlue(Activity a) {
+        return isDark(a) ? UiPalette.DARK_ACCENT_BLUE : UiPalette.LIGHT_ACCENT_BLUE;
+    }
+
+    public static int accentViolet(Activity a) {
+        return isDark(a) ? UiPalette.DARK_ACCENT_VIOLET : UiPalette.LIGHT_ACCENT_VIOLET;
+    }
+
+    public static int success(Activity a) {
+        return isDark(a) ? UiPalette.DARK_SUCCESS : UiPalette.LIGHT_SUCCESS;
+    }
+
+    public static int warning(Activity a) {
+        return isDark(a) ? UiPalette.DARK_WARNING : UiPalette.LIGHT_WARNING;
+    }
+
+    public static int danger(Activity a) {
+        return isDark(a) ? UiPalette.DARK_DANGER : UiPalette.LIGHT_DANGER;
+    }
+
+    /** Map legacy v1.2 colors onto the new palette so old call sites restyle. */
+    public static int mapColor(Activity a, int color) {
+        switch (color) {
+            case 0xFF1B5E20: case 0xFF2E7D32: return success(a);
+            case 0xFF1565C0: return accentBlue(a);
+            case 0xFFB71C1C: return danger(a);
+            case 0xFFEF6C00: return warning(a);
+            case 0xFF6A1B9A: return accentViolet(a);
+            case 0xFF333333: case 0xFF444444: return textPrimary(a);
+            case 0xFF555555: case 0xFF666666: case 0xFF777777:
+            case 0xFF888888: return textMuted(a);
+            default:
+                if (color == Color.DKGRAY || color == Color.GRAY) return textMuted(a);
+                if (color == Color.BLACK) return textPrimary(a);
+                return color;
+        }
+    }
+
+    // ---- basics -----------------------------------------------------------
+
+    public static int dp(Activity a, int v) {
+        return (int) (v * a.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    public static float dpF(Activity a, float v) {
+        return v * a.getResources().getDisplayMetrics().density;
+    }
+
+    /** Strip leading emoji / symbols from legacy labels. Delegates to
+        TextCore: v1.3 stripped every code point > 0x2500 and deleted all
+        Chinese button/nav/card text on real phones. */
+    public static String clean(String text) {
+        return TextCore.cleanLabel(text);
+    }
+
+    public static TextView label(Activity a, String text, float size,
+                                 boolean bold, int color) {
+        TextView tv = new TextView(a);
+        tv.setText(clean(text));
+        // v2.5: strict type scale + neutral letters. Semantic/legacy
+        // hues never render as text; status color lives in dots.
+        tv.setTextSize(UiPalette.normalizeTextSize(size));
+        tv.setTextColor(neutralTextColor(a, color));
+        tv.setLineSpacing(0, 1.3f);
+        tv.setLetterSpacing(0f);
+        if (bold) {
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        }
+        return tv;
+    }
+
+    /** Map any requested text color to neutral primary/muted/white. */
+    public static int neutralTextColor(Activity a, int color) {
+        int c = mapColor(a, color);
+        if (c == textMuted(a)) return c;
+        if (c == Color.WHITE || Color.alpha(c) < 255
+                && Color.red(c) > 200 && Color.green(c) > 200
+                && Color.blue(c) > 200) {
+            // Legacy white-on-hero text: hero is a plain card now.
+            return textPrimary(a);
+        }
+        return textPrimary(a);
+    }
+
+    /** Only touch the TextView when text actually changed: setText with the
+        same value still triggers a full relayout of the scrolling page. */
+    public static void setTextIfChanged(TextView tv, String text) {
+        if (tv == null) return;
+        CharSequence cur = tv.getText();
+        if (cur == null ? text != null : !cur.toString().equals(text)) {
+            tv.setText(text);
+        }
+    }
+
+    public static TextView hint(Activity a, String text) {
+        TextView tv = label(a, text, 13f, false, textMuted(a));
+        tv.setPadding(0, dp(a, 6), 0, 0);
+        tv.setLineSpacing(0, 1.4f);
+        return tv;
+    }
+
+    /** setTextColor also invalidates; skip when unchanged (ticker). */
+    public static void setTextColorIfChanged(TextView tv, int color) {
+        if (tv != null && tv.getCurrentTextColor() != color) {
+            tv.setTextColor(color);
+        }
+    }
+
+    // ---- surfaces ---------------------------------------------------------
+
+    /** Solid card/button surface. Name kept for call sites; the v1.3
+        translucent gradient forced alpha blending of every card over
+        the animated canvas on each scroll frame. */
+    public static GradientDrawable glass(Activity a, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(surface(a));
+        g.setCornerRadius(dp(a, radiusDp));
+        g.setStroke(Math.max(1, dp(a, 1) / 2), stroke(a));
+        return g;
+    }
+
+    public static GradientDrawable solid(int color, float radiusPx) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radiusPx);
+        return g;
+    }
+
+    /** Legacy name: renders flat solid (first stop), never a gradient. */
+    public static GradientDrawable gradient(int[] colors, float radiusPx) {
+        return solid(colors.length > 0 ? colors[0] : Color.GRAY, radiusPx);
+    }
+
+    public static int[] accentGradient(Activity a) {
+        return UiPalette.GRADIENT_SIGNATURE.clone();
+    }
+
+    /** Full-screen canvas: one flat neutral color. No gradient,
+        no glow — also the cheapest possible frame. */
+    public static View backgroundView(final Activity a) {
+        View v = new View(a);
+        v.setBackgroundColor(bgTop(a));
+        v.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        return v;
+    }
+
+    /** Per-card header state for the folded-help system. */
+    private static final class CardMeta {
+        LinearLayout head;
+        LinearLayout helpBox;
+        TextView arrow;
+        ValueAnimator animator;
+        boolean expanded;
+    }
+
+    public static LinearLayout card(Activity a, LinearLayout parent, String title) {
+        LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(a, 18), dp(a, 16), dp(a, 18), dp(a, 18));
+        card.setBackground(glass(a, 16));
+        card.setElevation(0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(a, 14);
+        card.setLayoutParams(lp);
+        CardMeta meta = new CardMeta();
+        card.setTag(meta);
+        String t = clean(title);
+        if (!t.isEmpty()) {
+            LinearLayout head = new LinearLayout(a);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            TextView titleTv = label(a, t, UiPalette.TEXT_CARD_TITLE,
+                    true, textPrimary(a));
+            titleTv.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            head.addView(titleTv);
+            meta.head = head;
+            card.addView(head);
+        }
+        parent.addView(card);
+        return card;
+    }
+
+    /**
+     * Fold a long explanation behind the card header's 「说明」toggle.
+     * Default collapsed; expanded state remembered per id. The card
+     * keeps only title + status + key buttons until the user asks.
+     */
+    public static void help(Activity a, LinearLayout card, String id,
+                            String text) {
+        attachHelp(a, card, id, null, text);
+    }
+
+    /** Risk text: one short reminder stays visible, detail folds. */
+    public static void riskHelp(Activity a, LinearLayout card, String id,
+                                String shortLine, String detail) {
+        attachHelp(a, card, id, shortLine, detail);
+    }
+
+    private static void attachHelp(final Activity a, final LinearLayout card,
+                                   final String id, String shortLine,
+                                   String text) {
+        CardMeta meta = card.getTag() instanceof CardMeta
+                ? (CardMeta) card.getTag() : null;
+        if (meta == null || meta.head == null) {
+            // No header to hang the toggle on: show it rather than
+            // silently dropping information.
+            card.addView(hint(a, text));
+            return;
+        }
+        if (meta.helpBox != null) {
+            // Second explanation on the same card joins the same box:
+            // one toggle per card, always.
+            TextView more = hint(a, text);
+            more.setPadding(0, dp(a, 10), 0, 0);
+            meta.helpBox.addView(more);
+            return;
+        }
+        meta.expanded = AppState.safeBoolean(a, HelpCore.prefKey(id),
+                HelpCore.defaultExpanded(id));
+
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(a, 14), dp(a, 10), dp(a, 14), dp(a, 12));
+        GradientDrawable boxBg = solid(surfaceMuted(a), dp(a, 10));
+        boxBg.setStroke(Math.max(1, dp(a, 1) / 2), stroke(a));
+        box.setBackground(boxBg);
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        boxLp.topMargin = dp(a, 10);
+        box.setLayoutParams(boxLp);
+        TextView body = hint(a, text);
+        body.setPadding(0, 0, 0, 0);
+        box.addView(body);
+        box.setVisibility(meta.expanded ? View.VISIBLE : View.GONE);
+        meta.helpBox = box;
+
+        int insertAt = 1; // right under the header
+        if (shortLine != null && !shortLine.isEmpty()) {
+            TextView warn = label(a, shortLine, 13f, false, textMuted(a));
+            warn.setPadding(0, dp(a, 8), 0, 0);
+            card.addView(warn, insertAt);
+            insertAt++;
+        }
+        card.addView(box, insertAt);
+
+        // 「说明 ⌄」pill in the header, arrow rotates on toggle.
+        LinearLayout toggle = new LinearLayout(a);
+        toggle.setOrientation(LinearLayout.HORIZONTAL);
+        toggle.setGravity(Gravity.CENTER);
+        toggle.setPadding(dp(a, 10), dp(a, 4), dp(a, 8), dp(a, 4));
+        toggle.setMinimumHeight(dp(a, 36));
+        GradientDrawable pill = solid(surface(a), dp(a, 8));
+        pill.setStroke(Math.max(1, dp(a, 1) / 2), stroke(a));
+        if (Build.VERSION.SDK_INT >= 23) {
+            toggle.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(Color.argb(isDark(a) ? 50 : 30, 128, 128, 128)),
+                    pill, null));
+        } else {
+            toggle.setBackground(pill);
+        }
+        toggle.setClickable(true);
+        toggle.setFocusable(true);
+        TextView toggleLabel = label(a, "说明", 12.5f, false, textMuted(a));
+        toggle.addView(toggleLabel);
+        TextView arrow = label(a, "⌄", 13f, false, textMuted(a));
+        LinearLayout.LayoutParams arrowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        arrowLp.leftMargin = dp(a, 3);
+        arrow.setLayoutParams(arrowLp);
+        arrow.setRotation(meta.expanded ? 180f : 0f);
+        toggle.addView(arrow);
+        meta.arrow = arrow;
+        toggle.setContentDescription(meta.expanded ? "收起说明" : "展开说明");
+        toggle.setOnClickListener(v -> {
+            boolean target = !meta.expanded;
+            meta.expanded = target;
+            AppState.prefs(a).edit()
+                    .putBoolean(HelpCore.prefKey(id), target).apply();
+            toggle.setContentDescription(target ? "收起说明" : "展开说明");
+            animateHelp(a, card, meta, target);
+        });
+        meta.head.addView(toggle);
+    }
+
+    /** 180ms height+alpha, interruptible from the current position,
+        hardware layer only while animating. Scrolling stays live:
+        the animator never consumes touches. */
+    private static void animateHelp(Activity a, LinearLayout card,
+                                    CardMeta meta, boolean expand) {
+        LinearLayout box = meta.helpBox;
+        if (meta.animator != null) meta.animator.cancel();
+        if (meta.arrow != null) {
+            meta.arrow.animate().cancel();
+            meta.arrow.animate().rotation(expand ? 180f : 0f)
+                    .setDuration(180)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        }
+        int width = card.getWidth() - card.getPaddingLeft()
+                - card.getPaddingRight();
+        if (width <= 0) {
+            box.setVisibility(expand ? View.VISIBLE : View.GONE);
+            box.setAlpha(1f);
+            return;
+        }
+        int fromH = box.getVisibility() == View.VISIBLE ? box.getHeight() : 0;
+        float fromA = box.getVisibility() == View.VISIBLE ? box.getAlpha() : 0f;
+        box.setVisibility(View.VISIBLE);
+        box.measure(View.MeasureSpec.makeMeasureSpec(width,
+                        View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,
+                        View.MeasureSpec.UNSPECIFIED));
+        int fullH = box.getMeasuredHeight();
+        final int toH = expand ? fullH : 0;
+        final float toA = expand ? 1f : 0f;
+        box.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(180);
+        anim.setInterpolator(new DecelerateInterpolator(1.4f));
+        anim.addUpdateListener(an -> {
+            float f = (Float) an.getAnimatedValue();
+            ViewGroup.LayoutParams lp = box.getLayoutParams();
+            lp.height = Math.round(fromH + (toH - fromH) * f);
+            box.setLayoutParams(lp);
+            box.setAlpha(fromA + (toA - fromA) * f);
+        });
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(
+                    android.animation.Animator animation) {
+                if (meta.animator == anim) meta.animator = null;
+                ViewGroup.LayoutParams lp = box.getLayoutParams();
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                box.setLayoutParams(lp);
+                box.setAlpha(1f);
+                box.setLayerType(View.LAYER_TYPE_NONE, null);
+                if (!expand && !meta.expanded) box.setVisibility(View.GONE);
+            }
+
+            @Override public void onAnimationCancel(
+                    android.animation.Animator animation) {
+                box.setLayerType(View.LAYER_TYPE_NONE, null);
+            }
+        });
+        meta.animator = anim;
+        anim.start();
+    }
+
+    /** Status pill badge (未开启 / 运行中 / 已开启 …). */
+    public static TextView statusBadge(Activity a, String text, int color) {
+        TextView tv = chip(a, text, color);
+        tv.setTextSize(12.5f);
+        return tv;
+    }
+
+    public static void setBadge(Activity a, TextView badge, String text,
+                                int color) {
+        if (badge == null) return;
+        setTextIfChanged(badge, text);
+        // Neutral badge; status color is carried by the dot beside it.
+        badge.setTextColor(textPrimary(a));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(surfaceMuted(a));
+        g.setCornerRadius(dp(a, 999));
+        g.setStroke(1, stroke(a));
+        badge.setBackground(g);
+    }
+
+    /** Address row styling: monospace, recessed solid fill, selectable. */
+    public static void styleAddress(Activity a, TextView tv) {
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextSize(13.5f);
+        tv.setTextColor(textPrimary(a));
+        tv.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+        GradientDrawable g = solid(surfaceMuted(a), dp(a, 10));
+        g.setStroke(Math.max(1, dp(a, 1) / 2), stroke(a));
+        tv.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(a, 6);
+        tv.setLayoutParams(lp);
+    }
+
+    /** Horizontal row. Buttons added to it share the width equally
+        (weight 1 each) so 2–5 Chinese labels fit without clipping —
+        with wrap-content widths the last button fell off the screen
+        once button text became visible again in v1.3.2. */
+    public static LinearLayout row(final Activity a) {
+        LinearLayout r = new LinearLayout(a) {
+            @Override public void addView(View child, int index,
+                                          ViewGroup.LayoutParams params) {
+                super.addView(child, index, params);
+                equalizeButtons(a, this);
+            }
+        };
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(a, 8);
+        r.setLayoutParams(lp);
+        return r;
+    }
+
+    private static void equalizeButtons(Activity a, LinearLayout row) {
+        int buttons = 0;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            if (row.getChildAt(i) instanceof Button) buttons++;
+        }
+        if (buttons == 0) return;
+        int seen = 0;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View child = row.getChildAt(i);
+            if (!(child instanceof Button)) continue;
+            seen++;
+            Button b = (Button) child;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.topMargin = dp(a, 4);
+            lp.bottomMargin = dp(a, 4);
+            lp.rightMargin = seen < buttons ? dp(a, 8) : 0;
+            b.setLayoutParams(lp);
+            if (buttons >= 4) {
+                b.setTextSize(12.5f);
+                b.setPadding(dp(a, 4), dp(a, 8), dp(a, 4), dp(a, 8));
+            } else if (buttons == 3) {
+                b.setTextSize(13.5f);
+                b.setPadding(dp(a, 6), dp(a, 8), dp(a, 6), dp(a, 8));
+            }
+        }
+    }
+
+    // ---- buttons ----------------------------------------------------------
+
+    /** Press feedback is the platform ripple only (v2.5 removed the
+        scale/overshoot animation). Kept as a no-op for call sites. */
+    public static void pressable(final View v) { }
+
+    /** Text color that stays readable when a button is disabled. */
+    private static ColorStateList buttonTextColors(int enabled, int disabled) {
+        return new ColorStateList(
+                new int[][]{{-android.R.attr.state_enabled}, {}},
+                new int[]{disabled, enabled});
+    }
+
+    /** Primary action: flat solid primary, white 15sp semibold text,
+        12dp radius, no shadow. Legacy bgColor is ignored — every
+        primary action shares the one primary color. */
+    public static Button bigButton(Activity a, String text, int bgColor) {
+        Button b = new Button(a);
+        b.setText(clean(text));
+        b.setTextSize(15f);
+        b.setTextColor(buttonTextColors(Color.WHITE,
+                Color.argb(220, 255, 255, 255)));
+        b.setAllCaps(false);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        b.setLetterSpacing(0f);
+        b.setStateListAnimator(null);
+        GradientDrawable bg = solid(primaryFill(a), dp(a, 14));
+        if (Build.VERSION.SDK_INT >= 23) {
+            b.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(Color.argb(50, 255, 255, 255)),
+                    bg, null));
+        } else {
+            b.setBackground(bg);
+        }
+        b.setElevation(0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 52));
+        lp.topMargin = dp(a, 14);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** Full-width secondary action: flat card surface, hairline
+        stroke, neutral semibold text. Used for the persistent
+        easy-mode upload entry so it stays prominent without
+        competing with the one primary button (v2.5 palette). */
+    public static Button secondaryBigButton(Activity a, String text) {
+        Button b = new Button(a);
+        b.setText(clean(text));
+        b.setTextSize(15f);
+        b.setTextColor(buttonTextColors(textPrimary(a), textMuted(a)));
+        b.setAllCaps(false);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        b.setLetterSpacing(0f);
+        b.setStateListAnimator(null);
+        GradientDrawable bg = glass(a, 14);
+        if (Build.VERSION.SDK_INT >= 23) {
+            b.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(Color.argb(
+                            isDark(a) ? 50 : 30, 128, 128, 128)), bg, null));
+        } else {
+            b.setBackground(bg);
+        }
+        b.setElevation(0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 52));
+        lp.topMargin = dp(a, 10);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** Ghost / chip button: glass pill, hairline stroke, ripple, press
+        scale. Text is textPrimary on a near-white (light) / translucent
+        dark (dark) pill; disabled falls back to textMuted — both pairs
+        are contrast-tested in UiPalette. */
+    public static Button smallButton(Activity a, String text) {
+        Button b = new Button(a);
+        b.setText(clean(text));
+        b.setTextSize(14f);
+        b.setTextColor(buttonTextColors(textPrimary(a), textMuted(a)));
+        b.setAllCaps(false);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setStateListAnimator(null);
+        b.setMinHeight(dp(a, 44));
+        b.setPadding(dp(a, 12), dp(a, 8), dp(a, 12), dp(a, 8));
+        GradientDrawable bg = glass(a, 12);
+        if (Build.VERSION.SDK_INT >= 23) {
+            b.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(Color.argb(
+                            isDark(a) ? 50 : 30, 128, 128, 128)), bg, null));
+        } else {
+            b.setBackground(bg);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(a, 8);
+        lp.topMargin = dp(a, 4);
+        lp.bottomMargin = dp(a, 4);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** Mark a chip button as the selected option (segmented control). */
+    public static void setChipSelected(Activity a, Button b, boolean selected) {
+        if (Boolean.valueOf(selected).equals(b.getTag())) return;
+        b.setTag(Boolean.valueOf(selected));
+        if (selected) {
+            b.setBackground(solid(primaryFill(a), dp(a, 10)));
+            b.setTextColor(buttonTextColors(Color.WHITE,
+                    Color.argb(235, 255, 255, 255)));
+            b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        } else {
+            b.setBackground(glass(a, 10));
+            b.setTextColor(buttonTextColors(textPrimary(a), textMuted(a)));
+            b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        }
+    }
+
+    /** Small neutral badge. The color argument is accepted for call
+        sites but no longer tints text or fill (status dots carry it). */
+    public static TextView chip(Activity a, String text, int color) {
+        TextView tv = label(a, text, 12, false, textPrimary(a));
+        tv.setPadding(dp(a, 8), dp(a, 3), dp(a, 8), dp(a, 3));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(surfaceMuted(a));
+        g.setCornerRadius(dp(a, 999));
+        g.setStroke(1, stroke(a));
+        tv.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(a, 8);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    // ---- inputs & switches --------------------------------------------------
+
+    public static void styleInput(final Activity a, final EditText et) {
+        et.setTextColor(textPrimary(a));
+        et.setHintTextColor(textMuted(a));
+        et.setTextSize(14.5f);
+        et.setPadding(dp(a, 12), dp(a, 11), dp(a, 12), dp(a, 11));
+        et.setBackground(inputBg(a, false));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(a, 8);
+        lp.bottomMargin = dp(a, 12);
+        et.setLayoutParams(lp);
+        et.setOnFocusChangeListener((v, hasFocus) ->
+                et.setBackground(inputBg(a, hasFocus)));
+    }
+
+    private static GradientDrawable inputBg(Activity a, boolean focused) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(isDark(a) ? UiPalette.DARK_INPUT_BG
+                : UiPalette.LIGHT_INPUT_BG);
+        g.setCornerRadius(dp(a, 10));
+        g.setStroke(Math.max(1, dp(a, focused ? 2 : 1) / (focused ? 1 : 2)),
+                focused ? accent(a) : stroke(a));
+        return g;
+    }
+
+    public static void styleSwitch(Activity a, Switch sw) {
+        sw.setTextColor(buttonTextColors(textPrimary(a), textMuted(a)));
+        sw.setTextSize(14.5f);
+        sw.setPadding(0, dp(a, 10), 0, dp(a, 10));
+        sw.setMinHeight(dp(a, 48));
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new ColorStateList(states,
+                new int[]{Color.WHITE,
+                        isDark(a) ? Color.parseColor("#C9C9CC")
+                                : Color.parseColor("#8E8E93")}));
+        sw.setTrackTintList(new ColorStateList(states,
+                new int[]{primaryFill(a),
+                        isDark(a) ? Color.argb(70, 255, 255, 255)
+                                : Color.argb(50, 0, 0, 0)}));
+    }
+
+    /** Restyle every EditText / Switch in a built tree (legacy pages). */
+    public static void styleTree(Activity a, View root) {
+        if (root instanceof EditText) styleInput(a, (EditText) root);
+        else if (root instanceof Switch) styleSwitch(a, (Switch) root);
+        if (root instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) root;
+            for (int i = 0; i < g.getChildCount(); i++) styleTree(a, g.getChildAt(i));
+        }
+    }
+
+    // ---- animation ----------------------------------------------------------
+
+    /** Page switch: 120ms alpha only, no child walk, no translation.
+        Scroll position is reset by the caller before this runs, so
+        content is already in place on the first frame. */
+    public static void animateIn(ViewGroup container) {
+        container.animate().cancel();
+        container.setTranslationY(0f);
+        container.setAlpha(0.85f);
+        container.animate().alpha(1f).setStartDelay(0).setDuration(150)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> container.setAlpha(1f)).start();
+    }
+
+    public static void fadeSwap(final View v) {
+        v.animate().cancel();
+        v.setAlpha(0f);
+        v.animate().alpha(1f).setDuration(150)
+                .setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    // ---- icons (hand-drawn vectors, stroke style) ---------------------------
+
+    public static final int ICON_SERVER = 0;
+    public static final int ICON_GLOBE = 1;
+    public static final int ICON_DATABASE = 2;
+    public static final int ICON_LINK = 3;
+    public static final int ICON_LOGS = 4;
+    public static final int ICON_UPLOAD = 5;
+    public static final int ICON_PLAY = 6;
+    public static final int ICON_STOP = 7;
+    public static final int ICON_COPY = 8;
+    public static final int ICON_SHARE = 9;
+    public static final int ICON_QR = 10;
+    public static final int ICON_CHECK = 11;
+    public static final int ICON_SHIELD = 12;
+    public static final int ICON_WIFI = 13;
+    public static final int ICON_BOLT = 14;
+    public static final int ICON_FOLDER = 15;
+    public static final int ICON_REFRESH = 16;
+    public static final int ICON_PHONE_SERVER = 17; // v2.5.7 launcher glyph
+    public static final int ICON_BACK = 18; // v2.5.9 admin toolbar
+    public static final int ICON_EXTERNAL = 19; // v2.5.9 open in browser
+
+    /**
+     * Compact 48dp toolbar icon button (v2.5.9): the admin WebView
+     * bar used full text smallButtons, which squeezed the title and,
+     * with no status-bar inset, overlapped the clock/battery on the
+     * user's phone. Icon + contentDescription keeps it accessible
+     * without eating horizontal space.
+     */
+    public static FrameLayout iconButton(Activity a, int iconType,
+                                         String description) {
+        FrameLayout btn = new FrameLayout(a);
+        btn.setLayoutParams(new LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)));
+        btn.setContentDescription(description);
+        btn.setClickable(true);
+        btn.setFocusable(true);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadius(dp(a, 24));
+        if (Build.VERSION.SDK_INT >= 23) {
+            btn.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(Color.argb(
+                            isDark(a) ? 60 : 36, 128, 128, 128)),
+                    null, mask));
+        }
+        IconView iv = icon(a, iconType, 24, textPrimary(a));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                dp(a, 24), dp(a, 24), Gravity.CENTER);
+        iv.setLayoutParams(lp);
+        btn.addView(iv);
+        return btn;
+    }
+
+    /**
+     * Edge-to-edge with stable-inset padding (targetSdk 35 enforces
+     * edge-to-edge; every full-screen Activity must pad content or
+     * it draws under the status/navigation bars). Same approach as
+     * MainActivity: stable insets for top/sides, max(nav, IME) for
+     * the bottom so inputs are not hidden behind the keyboard.
+     */
+    public static void applyEdgeToEdge(Activity a, View root) {
+        a.getWindow().setStatusBarColor(Color.TRANSPARENT);
+        a.getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 30) {
+            a.getWindow().setDecorFitsSystemWindows(false);
+        } else {
+            a.getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        int barFlags = isDark(a) ? 0
+                : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        a.getWindow().getDecorView().setSystemUiVisibility(
+                a.getWindow().getDecorView().getSystemUiVisibility()
+                        | barFlags);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int bottom = Math.max(insets.getStableInsetBottom(),
+                    insets.getSystemWindowInsetBottom());
+            v.setPadding(insets.getStableInsetLeft(),
+                    insets.getStableInsetTop(),
+                    insets.getStableInsetRight(), bottom);
+            return insets;
+        });
+        root.requestApplyInsets();
+    }
+
+    public static IconView icon(Activity a, int type, int sizeDp, int color) {
+        IconView iv = new IconView(a, type, color);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(a, sizeDp), dp(a, sizeDp)));
+        return iv;
+    }
+
+    public static final class IconView extends View {
+        private int type;
+        private int color;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        IconView(Activity a, int type, int color) {
+            super(a);
+            this.type = type;
+            this.color = color;
+        }
+
+        public void setIcon(int type, int color) {
+            this.type = type;
+            this.color = color;
+            invalidate();
+        }
+
+        public void setColor(int color) {
+            this.color = color;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float s = Math.min(getWidth(), getHeight());
+            if (s <= 0) return;
+            float u = s / 24f; // design grid 24
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.7f * u);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            Path p = new Path();
+            switch (type) {
+                case ICON_SERVER:
+                    rr(c, 3.5f, 4f, 20.5f, 10f, 2f, u);
+                    rr(c, 3.5f, 14f, 20.5f, 20f, 2f, u);
+                    dot(c, 7f, 7f, u); dot(c, 7f, 17f, u);
+                    line(c, 11f, 7f, 17f, 7f, u); line(c, 11f, 17f, 17f, 17f, u);
+                    break;
+                case ICON_GLOBE:
+                    c.drawCircle(12 * u, 12 * u, 8.5f * u, paint);
+                    c.drawOval(new RectF(8f * u, 3.5f * u, 16f * u, 20.5f * u), paint);
+                    line(c, 3.8f, 9f, 20.2f, 9f, u);
+                    line(c, 3.8f, 15f, 20.2f, 15f, u);
+                    break;
+                case ICON_DATABASE:
+                    c.drawOval(new RectF(4f * u, 3.5f * u, 20f * u, 8.5f * u), paint);
+                    p.moveTo(4f * u, 6f * u); p.lineTo(4f * u, 18f * u);
+                    p.arcTo(new RectF(4f * u, 15.5f * u, 20f * u, 20.5f * u), 180, -180);
+                    p.lineTo(20f * u, 6f * u);
+                    c.drawPath(p, paint);
+                    p.reset();
+                    p.moveTo(4f * u, 12f * u);
+                    p.arcTo(new RectF(4f * u, 9.5f * u, 20f * u, 14.5f * u), 180, -180);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_LINK:
+                    p.moveTo(10f * u, 14f * u); p.lineTo(14f * u, 10f * u);
+                    c.drawPath(p, paint); p.reset();
+                    p.moveTo(11.5f * u, 6.5f * u); p.lineTo(13.5f * u, 4.5f * u);
+                    p.arcTo(new RectF(11f * u, 2.5f * u, 21.5f * u, 13f * u), -135, 180);
+                    p.lineTo(17.5f * u, 12.5f * u);
+                    c.drawPath(p, paint); p.reset();
+                    p.moveTo(12.5f * u, 17.5f * u); p.lineTo(10.5f * u, 19.5f * u);
+                    p.arcTo(new RectF(2.5f * u, 11f * u, 13f * u, 21.5f * u), 45, 180);
+                    p.lineTo(6.5f * u, 11.5f * u);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_LOGS:
+                    p.moveTo(6f * u, 3.5f * u); p.lineTo(15f * u, 3.5f * u);
+                    p.lineTo(18.5f * u, 7f * u); p.lineTo(18.5f * u, 20.5f * u);
+                    p.lineTo(6f * u, 20.5f * u); p.close();
+                    c.drawPath(p, paint);
+                    line(c, 9f, 11f, 15.5f, 11f, u);
+                    line(c, 9f, 14.5f, 15.5f, 14.5f, u);
+                    line(c, 9f, 18f, 13f, 18f, u);
+                    break;
+                case ICON_UPLOAD:
+                    line(c, 12f, 16f, 12f, 5f, u);
+                    p.moveTo(6.5f * u, 10f * u); p.lineTo(12f * u, 4.5f * u);
+                    p.lineTo(17.5f * u, 10f * u);
+                    c.drawPath(p, paint);
+                    p.reset();
+                    p.moveTo(4.5f * u, 16f * u); p.lineTo(4.5f * u, 19f * u);
+                    p.quadTo(4.5f * u, 20.5f * u, 6f * u, 20.5f * u);
+                    p.lineTo(18f * u, 20.5f * u);
+                    p.quadTo(19.5f * u, 20.5f * u, 19.5f * u, 19f * u);
+                    p.lineTo(19.5f * u, 16f * u);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_PLAY:
+                    paint.setStyle(Paint.Style.FILL);
+                    p.moveTo(8f * u, 5.5f * u); p.lineTo(19f * u, 12f * u);
+                    p.lineTo(8f * u, 18.5f * u); p.close();
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_STOP:
+                    paint.setStyle(Paint.Style.FILL);
+                    c.drawRoundRect(new RectF(6.5f * u, 6.5f * u, 17.5f * u, 17.5f * u),
+                            2.5f * u, 2.5f * u, paint);
+                    break;
+                case ICON_COPY:
+                    rr(c, 8.5f, 8.5f, 20f, 20f, 2.5f, u);
+                    p.moveTo(15.5f * u, 5.5f * u); p.lineTo(15.5f * u, 4.5f * u);
+                    p.quadTo(15.5f * u, 4f * u, 15f * u, 4f * u);
+                    p.lineTo(6.5f * u, 4f * u);
+                    p.quadTo(4f * u, 4f * u, 4f * u, 6.5f * u);
+                    p.lineTo(4f * u, 15f * u);
+                    p.quadTo(4f * u, 15.5f * u, 4.5f * u, 15.5f * u);
+                    p.lineTo(5.5f * u, 15.5f * u);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_SHARE:
+                    c.drawCircle(6f * u, 12f * u, 2.6f * u, paint);
+                    c.drawCircle(17.5f * u, 5.5f * u, 2.6f * u, paint);
+                    c.drawCircle(17.5f * u, 18.5f * u, 2.6f * u, paint);
+                    line(c, 8.3f, 10.8f, 15.2f, 6.7f, u);
+                    line(c, 8.3f, 13.2f, 15.2f, 17.3f, u);
+                    break;
+                case ICON_QR:
+                    rr(c, 4f, 4f, 10f, 10f, 1.5f, u);
+                    rr(c, 14f, 4f, 20f, 10f, 1.5f, u);
+                    rr(c, 4f, 14f, 10f, 20f, 1.5f, u);
+                    dot(c, 7f, 7f, u); dot(c, 17f, 7f, u); dot(c, 7f, 17f, u);
+                    line(c, 14f, 14f, 20f, 14f, u);
+                    line(c, 14f, 17.5f, 17f, 17.5f, u);
+                    line(c, 20f, 17.5f, 20f, 20f, u);
+                    line(c, 14f, 20f, 17f, 20f, u);
+                    break;
+                case ICON_CHECK:
+                    p.moveTo(5f * u, 12.5f * u); p.lineTo(10f * u, 17.5f * u);
+                    p.lineTo(19f * u, 7f * u);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_SHIELD:
+                    p.moveTo(12f * u, 3.5f * u);
+                    p.lineTo(19f * u, 6f * u); p.lineTo(19f * u, 11.5f * u);
+                    p.quadTo(19f * u, 17.5f * u, 12f * u, 20.5f * u);
+                    p.quadTo(5f * u, 17.5f * u, 5f * u, 11.5f * u);
+                    p.lineTo(5f * u, 6f * u); p.close();
+                    c.drawPath(p, paint);
+                    p.reset();
+                    p.moveTo(9f * u, 11.8f * u); p.lineTo(11.2f * u, 14f * u);
+                    p.lineTo(15.2f * u, 9.6f * u);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_WIFI:
+                    p.arcTo(new RectF(3f * u, 5f * u, 21f * u, 23f * u), 215, 110);
+                    c.drawPath(p, paint); p.reset();
+                    p.arcTo(new RectF(6.5f * u, 8.5f * u, 17.5f * u, 19.5f * u), 215, 110);
+                    c.drawPath(p, paint); p.reset();
+                    p.arcTo(new RectF(9.5f * u, 11.5f * u, 14.5f * u, 16.5f * u), 215, 110);
+                    c.drawPath(p, paint);
+                    dot(c, 12f, 18.8f, u);
+                    break;
+                case ICON_BOLT:
+                    paint.setStyle(Paint.Style.FILL);
+                    p.moveTo(13f * u, 2.8f * u); p.lineTo(5.5f * u, 13.5f * u);
+                    p.lineTo(11f * u, 13.5f * u); p.lineTo(10f * u, 21.2f * u);
+                    p.lineTo(18.5f * u, 10.2f * u); p.lineTo(12.8f * u, 10.2f * u);
+                    p.close();
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_FOLDER:
+                    p.moveTo(3.5f * u, 7f * u);
+                    p.quadTo(3.5f * u, 5.5f * u, 5f * u, 5.5f * u);
+                    p.lineTo(9.5f * u, 5.5f * u); p.lineTo(12f * u, 8.5f * u);
+                    p.lineTo(19f * u, 8.5f * u);
+                    p.quadTo(20.5f * u, 8.5f * u, 20.5f * u, 10f * u);
+                    p.lineTo(20.5f * u, 17f * u);
+                    p.quadTo(20.5f * u, 18.5f * u, 19f * u, 18.5f * u);
+                    p.lineTo(5f * u, 18.5f * u);
+                    p.quadTo(3.5f * u, 18.5f * u, 3.5f * u, 17f * u);
+                    p.close();
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_REFRESH:
+                    p.arcTo(new RectF(4.5f * u, 4.5f * u, 19.5f * u, 19.5f * u), -40, 290);
+                    c.drawPath(p, paint);
+                    p.reset();
+                    p.moveTo(19.8f * u, 4.2f * u); p.lineTo(19.6f * u, 9.4f * u);
+                    p.lineTo(14.6f * u, 8.6f * u);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_PHONE_SERVER:
+                    // Same glyph as the launcher icon: three stacked
+                    // server slabs with an orbit arc (v2.5.7).
+                    rr(c, 5.5f, 4.5f, 18.5f, 8.5f, 2f, u);
+                    rr(c, 4.5f, 10f, 19.5f, 14f, 2f, u);
+                    rr(c, 5.5f, 15.5f, 18.5f, 19.5f, 2f, u);
+                    dot(c, 8f, 6.5f, u); dot(c, 7f, 12f, u);
+                    dot(c, 8f, 17.5f, u);
+                    p.arcTo(new RectF(1.5f * u, 8f * u, 22.5f * u, 16f * u),
+                            160, 150);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_BACK:
+                    p.moveTo(15f * u, 4.5f * u); p.lineTo(7.5f * u, 12f * u);
+                    p.lineTo(15f * u, 19.5f * u);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_EXTERNAL:
+                    p.moveTo(14f * u, 4.5f * u); p.lineTo(19.5f * u, 4.5f * u);
+                    p.lineTo(19.5f * u, 10f * u);
+                    c.drawPath(p, paint); p.reset();
+                    line(c, 19.5f, 4.5f, 11f, 13f, u);
+                    p.moveTo(19.5f * u, 14f * u); p.lineTo(19.5f * u, 18f * u);
+                    p.quadTo(19.5f * u, 19.5f * u, 18f * u, 19.5f * u);
+                    p.lineTo(6f * u, 19.5f * u);
+                    p.quadTo(4.5f * u, 19.5f * u, 4.5f * u, 18f * u);
+                    p.lineTo(4.5f * u, 6f * u);
+                    p.quadTo(4.5f * u, 4.5f * u, 6f * u, 4.5f * u);
+                    p.lineTo(10f * u, 4.5f * u);
+                    c.drawPath(p, paint);
+                    break;
+                default:
+                    c.drawCircle(12 * u, 12 * u, 8 * u, paint);
+                    break;
+            }
+        }
+
+        private void rr(Canvas c, float l, float t, float r, float b,
+                        float rad, float u) {
+            c.drawRoundRect(new RectF(l * u, t * u, r * u, b * u),
+                    rad * u, rad * u, paint);
+        }
+
+        private void line(Canvas c, float x1, float y1, float x2, float y2, float u) {
+            c.drawLine(x1 * u, y1 * u, x2 * u, y2 * u, paint);
+        }
+
+        private void dot(Canvas c, float x, float y, float u) {
+            Paint.Style old = paint.getStyle();
+            paint.setStyle(Paint.Style.FILL);
+            c.drawCircle(x * u, y * u, 1.15f * u, paint);
+            paint.setStyle(old);
+        }
+    }
+
+    /** Static status dot (v2.5 removed the breathing halo). Color is
+        the only semantic color on screen besides the primary. */
+    public static final class PulseDot extends View {
+        private int color = Color.GRAY;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        public PulseDot(Activity a) {
+            super(a);
+            int s = dp(a, 18);
+            setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        }
+
+        public void setState(int color, boolean active) {
+            if (this.color == color) return;
+            this.color = color;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            paint.setColor(color);
+            c.drawCircle(cx, cy, dp((Activity) getContext(), 4), paint);
+        }
+    }
+
+    /** Empty-state block: quiet neutral medallion + title + text. */
+    public static LinearLayout emptyState(Activity a, int iconType,
+                                          String title, String desc) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(a, 16), dp(a, 12), dp(a, 16), dp(a, 8));
+        LinearLayout medallion = new LinearLayout(a);
+        medallion.setGravity(Gravity.CENTER);
+        medallion.setBackground(solid(surfaceMuted(a), dp(a, 999)));
+        medallion.setElevation(0);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                dp(a, 40), dp(a, 40));
+        medallion.setLayoutParams(mlp);
+        medallion.addView(icon(a, iconType, 20, textMuted(a)));
+        box.addView(medallion);
+        TextView t = label(a, title, 15, true, textPrimary(a));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(a, 8), 0, 0);
+        box.addView(t);
+        TextView d = hint(a, desc);
+        d.setGravity(Gravity.CENTER);
+        box.addView(d);
+        return box;
+    }
+
+    public static void toast(Activity a, String msg) {
+        // Async callbacks often toast after the user backed out;
+        // a dead Activity token can BadToken-crash on some OEMs.
+        try {
+            if (a == null) return;
+            android.content.Context ctx =
+                    (a.isFinishing() || a.isDestroyed())
+                            ? a.getApplicationContext() : a;
+            Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show();
+        } catch (Throwable ignored) { }
+    }
+
+    /**
+     * Copy to the clipboard, never crash. Some OEM builds throw
+     * SecurityException / IllegalStateException from setPrimaryClip
+     * (background clipboard restrictions, clipboard service down);
+     * a copy button must degrade to a Chinese hint, not a crash.
+     * Returns true only when the text really landed.
+     */
+    public static boolean copyText(Context ctx, String label, String text) {
+        try {
+            if (ctx == null || text == null) return false;
+            ClipboardManager cm = (ClipboardManager)
+                    ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) return false;
+            cm.setPrimaryClip(ClipData.newPlainText(
+                    label == null ? "手机服务器" : label, text));
+            return true;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** QR bitmap only — safe to call on a background thread so the
+        encode + scale never runs on the UI thread during refresh. */
+    public static Bitmap qrBitmap(Activity a, String text, int sizeDp) {
+        try {
+            boolean[][] modules = QrCore.encode(text, 64);
+            int n = modules.length;
+            Bitmap bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+            for (int y = 0; y < n; y++) {
+                for (int x = 0; x < n; x++) {
+                    bmp.setPixel(x, y, modules[y][x]
+                            ? Color.BLACK : Color.WHITE);
+                }
+            }
+            return Bitmap.createScaledBitmap(
+                    bmp, dp(a, sizeDp), dp(a, sizeDp), false);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** QR code in a clean white rounded frame (bitmap pre-made). */
+    public static ImageView qrImageView(Activity a, Bitmap bmp, int sizeDp) {
+        if (bmp == null) return null;
+        ImageView iv = new ImageView(a);
+        iv.setImageBitmap(bmp);
+        GradientDrawable frame = new GradientDrawable();
+        frame.setColor(Color.WHITE);
+        frame.setCornerRadius(dp(a, 12));
+        iv.setBackground(frame);
+        iv.setClipToOutline(true);
+        iv.setPadding(dp(a, 10), dp(a, 10), dp(a, 10), dp(a, 10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                dp(a, sizeDp), dp(a, sizeDp));
+        lp.topMargin = dp(a, 12);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        iv.setLayoutParams(lp);
+        return iv;
+    }
+
+    public static ImageView qrImage(Activity a, String text, int sizeDp) {
+        return qrImageView(a, qrBitmap(a, text, sizeDp), sizeDp);
+    }
+}

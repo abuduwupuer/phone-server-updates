@@ -1,0 +1,7399 @@
+package com.phoneserver.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.ProgressBar;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import com.phoneserver.app.core.AdminCore;
+import com.phoneserver.app.core.ErrorCore;
+import com.phoneserver.app.core.DashboardCore;
+import com.phoneserver.app.core.BackupCore;
+import com.phoneserver.app.core.DbCore;
+import com.phoneserver.app.core.EasyCore;
+import com.phoneserver.app.core.GuideCore;
+import com.phoneserver.app.core.MariaDbCore;
+import com.phoneserver.app.core.SiteDiagCore;
+import com.phoneserver.app.core.DomainCore;
+import com.phoneserver.app.core.NetCore;
+import com.phoneserver.app.core.PhpCgiCore;
+import com.phoneserver.app.core.UiPalette;
+import com.phoneserver.app.core.HttpServerCore;
+import com.phoneserver.app.core.SiteConfig;
+import com.phoneserver.app.core.SiteStore;
+import com.phoneserver.app.core.SelfCheckCore;
+import com.phoneserver.app.core.SetupCore;
+import com.phoneserver.app.core.UpdateCore;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Tabbed Chinese UI. v2.2: easy mode by default (首页 / 我的网站 /
+ * 帮助, three-step wizard for beginners); advanced mode keeps the six
+ * full tabs (服务器 / 站点 / 数据库 / 域名 / 日志 / 工具).
+ * Programmatic views (no third-party UI dependencies).
+ */
+public class MainActivity extends Activity {
+
+    private static final int REQ_PICK_ZIP = 42;
+    private static final int REQ_NOTIF = 43;
+    private static final int REQ_IMPORT_DB = 44;
+    private static final int REQ_EXPORT_DB = 45;
+    private static final int REQ_EXPORT_SITE = 46;
+    private static final int REQ_IMPORT_BACKUP = 47;
+    private static final int REQ_IMPORT_SQL = 48;
+    private static final int REQ_EXPORT_DB_SQL = 49;
+    private static final int REQ_IMPORT_DB_EASY = 50;
+    private static final int REQ_EXPORT_MOVE = 51;
+    private static final int REQ_IMPORT_MOVE = 52;
+    private String pendingMovePassword = "";
+    private String pendingSqlDatabase = null;
+    // v2.6.0 backup flow state
+    private String pendingExportSiteId = null;
+    private String pendingRestoreTargetId = null;
+    private boolean pendingRestoreHasTarget = false;
+    private File pendingExportDbSql = null;
+    private String pendingExportMariaDb = null;
+    private SiteStore.Site pendingDbImportSite = null;
+    private File pendingDbImportDbFile = null;
+    private String pendingDbImportMariaDb = null;
+    private String lastRedeploySnapshotSiteId = null;
+    private long lastRedeploySnapshotAt = 0;
+    private ToolsUi toolsUi;
+
+    private SiteStore store;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private String redeploySiteId = null;
+    private final java.util.concurrent.atomic.AtomicBoolean importBusy =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicBoolean importCancelled =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile Thread importThread;
+    private volatile InputStream importStream;
+    private volatile AlertDialog importProgressDialog;
+    private volatile Runnable importTimeoutRunnable;
+    private volatile EasyCore.UploadPhase uploadPhase =
+            EasyCore.UploadPhase.IDLE;
+
+    private boolean alive() { return !isDestroyed() && !isFinishing(); }
+
+    @Override
+    protected void onSaveInstanceState(android.os.Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("tab", currentTab);
+        out.putString("redeploySiteId", redeploySiteId);
+    }
+    private File pendingExportDb = null;
+    private DatabaseUi databaseUi;
+    private DomainUi domainUi;
+    private PhpUi phpUi;
+
+    private final LinearLayout[] panels = new LinearLayout[9];
+    private final boolean[] panelBuilt = new boolean[9];
+    private String lastStatusSig;
+    private final LinearLayout[] tabItems = new LinearLayout[9];
+    private final UiKit.IconView[] tabIcons = new UiKit.IconView[9];
+    private final TextView[] tabLabels = new TextView[9];
+    private LinearLayout navItemsRow;
+    private Button modeBtn;
+    private boolean easyMode = true;
+    private View navIndicator;
+    private FrameLayout navBar;
+    private ScrollView mainScroll;
+    private SiteStore.Site cachedSite;
+    private String cachedSiteId;
+    private long cachedSiteAt;
+    private int currentTab = 0;
+    private UiKit.PulseDot statusDot;
+    private UiKit.PulseDot publicDot;
+    private TextView uptimeVal;
+    private TextView requestsVal;
+    private TextView bytesVal;
+    private long shownRequests = -1;
+
+    private TextView statusText;
+    private TextView localAddressText;
+    private TextView lanAddressText;
+    private TextView statsText;
+    private TextView currentSiteText;
+    private Button startStopBtn;
+    private TextView publicStatusText;
+    private TextView publicUrlText;
+    private Button publicToggleBtn;
+    private Button publicSwitchBtn;
+    private Button easySwitchBtn;
+    private LinearLayout siteListLayout;
+    private TextView logText;
+    private Button logToggleBtn;
+    private boolean logExpanded = false;
+    private EditText portEdit;
+    private EditText passwordEdit;
+    private Switch localhostSwitch;
+    private Switch listingSwitch;
+    private Switch autostartSwitch;
+    private Switch keepAwakeSwitch;
+
+    // Easy-mode home views (built lazily with panel 6)
+    private UiKit.PulseDot easyDot;
+    private TextView easyStatusText;
+    private TextView easyStepText;
+    private Button easyPrimaryBtn;
+    private Button easyUploadBtn;
+    private Button easySitesUploadBtn;
+    private TextView easyDbSummaryText;
+    private TextView easyBackupText;
+    private String easyBackupSiteId = "";
+    private long easyBackupLoadAt = 0;
+    private TextView easyPayWatchText;
+    private TextView homeSetupText;
+    private TextView mineBackupText;
+    // v2.8 server workbench dashboard + house ad slots.
+    private TextView dashSiteText;
+    private TextView dashSummaryText;
+    private final TextView[] dashValues = new TextView[8];
+    private TextView dashStartStopLabel;
+    private long dashSlowAt;
+    private String dashDbText = "";
+    private String dashBackupText = "";
+    private long dashStorageFree = -1;
+    private long dashMemUsed = -1;
+    private long dashMemTotal = -1;
+    private View mineBadgeDot;
+    // v2.9.1 optional app lock overlay (default off, UI only).
+    private FrameLayout rootFrame;
+    // v2.9.1: small tabs at the top of each bottom page.
+    private final java.util.Map<Integer, LinearLayout> subTabBars =
+            new java.util.HashMap<>();
+    private final java.util.Map<Integer, java.util.List<TextView>>
+            subTabChips = new java.util.HashMap<>();
+    private final java.util.Map<Integer,
+            java.util.List<java.util.List<View>>> subTabGroups =
+            new java.util.HashMap<>();
+    private final java.util.Map<Integer, Integer> subTabSel =
+            new java.util.HashMap<>();
+    private View accountOverlay;
+    private TextView accountCardText;
+    // v2.6.4: must-enable settings checklist + heartbeat line.
+    private LinearLayout setupCard;
+    private TextView setupTitleText;
+    private LinearLayout setupListLayout;
+    private TextView setupHeartbeatText;
+    private boolean setupExpanded = true;
+    // v2.6.5 in-app update card + flow state.
+    private TextView updateStatusText;
+    private TextView helpUpdateStatusText;
+    private UpdateCore.Manifest pendingUpdateManifest;
+    private java.io.File downloadedUpdateApk;
+    private boolean awaitingInstallPermission;
+    private AlertDialog updateProgressDialog;
+    private ProgressBar updateProgressBar;
+    private TextView updateProgressText;
+    private String lastSetupSig = "";
+    // v2.6.6 beginner shop-opening guide.
+    private AlertDialog guideDialog;
+    private GuideCore.State guideState;
+    private TextView guideEntryText;
+    private long easyDbLoadAt;
+    private String easyDbSiteId = "";
+    private TextView easyHintText;
+    private LinearLayout easyAddressCard;
+    private TextView easyAddressText;
+    private TextView easyAddressCaption;
+    private android.widget.ImageView easyQrView;
+    private String easyQrUrl = "";
+    private LinearLayout easySiteListLayout;
+    private String lastEasySig;
+
+    // Site settings
+    private EditText siteNameEdit;
+    private EditText indexFileEdit;
+    private EditText custom404Edit;
+    private EditText sitePasswordEdit;
+    private Switch spaSwitch;
+    private Switch corsSwitch;
+    private Switch sitePasswordSwitch;
+
+    private int tickCount = 0;
+
+    private final Runnable ticker = new Runnable() {
+        @Override public void run() {
+            // Only the visible tab gets per-second work. Other tabs
+            // refresh on entry (showTab), so scrolling a long page
+            // never competes with invisible status updates.
+            // v2.10.1: staying on a page must not freeze its numbers
+            // (dashboard visits/payments, tools runtimes, update
+            // state) — refresh the visible page, throttled where
+            // the refresh does file checks.
+            tickCount++;
+            try {
+            if (currentTab == 0 || currentTab == EasyCore.TAB_HOME) {
+                refreshStatus();
+                // refreshStatus signature-gates the full path; the
+                // dashboard numbers still move every second.
+                refreshDashboard(currentSiteCached());
+                if (tickCount % 15 == 0) {
+                    loadEasyDbSummary(currentSiteCached());
+                    refreshSetupCard();
+                }
+            } else if (currentTab == EasyCore.TAB_MY_SITES
+                    && domainUi != null) {
+                domainUi.refresh();
+            } else if (currentTab == EasyCore.TAB_TOOLS
+                    && toolsUi != null && tickCount % 5 == 0) {
+                toolsUi.refresh();
+            } else if (currentTab == EasyCore.TAB_MINE
+                    && tickCount % 5 == 0) {
+                refreshUpdateCards();
+                refreshSetupCard();
+            }
+            } catch (Throwable e) {
+                // A refresh bug must not crash the app every
+                // second; log once in a while and keep ticking.
+                if (tickCount % 60 == 1) {
+                    try {
+                        AppState.appendLog(MainActivity.this,
+                                "界面刷新出错（已拦下）：" + e);
+                    } catch (Throwable ignored) { }
+                }
+            }
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    /**
+     * v2.10.1: record uncaught crashes into 工具→记录 before the
+     * system kills the process, so a crash leaves evidence the
+     * user can screenshot instead of vanishing silently. The
+     * previous handler still runs (we do not swallow crashes).
+     */
+    private void installCrashLogger() {
+        // Also installed by PhoneServerApplication for
+        // no-Activity process starts; idempotent.
+        PhoneServerApplication.installCrashLogger(this);
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        installCrashLogger();
+        store = new SiteStore(getFilesDir(), AppState.phpRuntimeAvailable(this),
+                    AppState.javaRuntimeAvailable(this));
+        easyMode = AppState.easyMode(this);
+        if (savedInstanceState != null) {
+            redeploySiteId = savedInstanceState.getString("redeploySiteId");
+        }
+        ensureSampleSite();
+        buildUi();
+        if (savedInstanceState != null) {
+            int tab = savedInstanceState.getInt("tab", -1);
+            if (tab >= 0) showTab(EasyCore.migrateTab(tab));
+        }
+        requestNotificationPermission();
+        refreshAll();
+        // v2.9.1: no forced login. A single-device account cannot
+        // sync to a new phone, so the app opens straight into the
+        // workbench; only users who turned the optional app lock
+        // on themselves see the unlock page. Upgrading v2.9.0
+        // accounts default to unlocked, data untouched.
+        if (AccountManager.needsUnlock(this)) {
+            showAccountGate();
+        } else {
+            postLoginInit();
+        }
+    }
+
+    private void postLoginInit() {
+        if (!AppState.onboardingSeen(this)) {
+            handler.postDelayed(() -> {
+                if (alive() && accountOverlay == null) showOnboarding();
+            }, 400);
+        } else {
+            handler.postDelayed(() -> {
+                if (alive() && accountOverlay == null) maybePromptGuide();
+            }, 900);
+        }
+        // v2.6.5: update deep link / notification tap.
+        handler.postDelayed(() -> {
+            if (alive() && accountOverlay == null) {
+                handleUpdateIntent(getIntent());
+            }
+        }, 600);
+    }
+
+    private void showAccountGate() {
+        if (rootFrame == null || accountOverlay != null) return;
+        AccountUi ui = new AccountUi(this, () -> {
+            if (accountOverlay != null && rootFrame != null) {
+                rootFrame.removeView(accountOverlay);
+            }
+            accountOverlay = null;
+            refreshAccountCard();
+            refreshAll();
+            postLoginInit();
+        });
+        accountOverlay = ui.build();
+        rootFrame.addView(accountOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** Back from another tab returns to 首页 instead of leaving the app. */
+    @Override
+    public void onBackPressed() {
+        if (accountOverlay == null && currentTab != EasyCore.TAB_HOME) {
+            showTab(EasyCore.TAB_HOME);
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (accountOverlay == null) handleUpdateIntent(intent);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        handler.removeCallbacks(ticker);
+        handler.post(ticker);
+        refreshAll();
+        // v2.6.5: daily silent update check (notifies only),
+        // and coming back from the install-permission page
+        // reopens the update dialog so the user just taps download.
+        UpdateManager.maybeAutoCheck(this);
+        refreshUpdateCards();
+        if (guideDialog != null && guideDialog.isShowing()) {
+            handler.postDelayed(() -> {
+                if (alive() && guideDialog != null
+                        && guideDialog.isShowing()) {
+                    guideAdvanceIfSettled();
+                }
+            }, 350);
+        }
+        if (awaitingInstallPermission
+                && pendingUpdateManifest != null
+                && UpdateManager.canInstall(this)) {
+            awaitingInstallPermission = false;
+            handler.postDelayed(() -> {
+                if (alive()) {
+                    showUpdateAvailableDialog(pendingUpdateManifest,
+                            UpdateCore.Decision.UPDATE_AVAILABLE);
+                }
+            }, 400);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(ticker);
+        // v2.10.7: persist visit counts when leaving the app.
+        VisitStats.flushAsync(this);
+    }
+
+    private void ensureSampleSite() {
+        try {
+            List<SiteStore.Site> sites = store.listSites();
+            if (sites.isEmpty()) {
+                SiteStore.Site sample = store.createSampleSite();
+                AppState.setCurrentSiteId(this, sample.id);
+            } else if (store.loadSite(AppState.currentSiteId(this)) == null) {
+                AppState.setCurrentSiteId(this, sites.get(0).id);
+            }
+            // Existing sample sites from older versions get the demo DB too.
+            for (SiteStore.Site s : sites) {
+                if ("示例站点".equals(s.name)) {
+                    SiteStore.ensureSampleDatabase(s.dataDir);
+                }
+            }
+        } catch (Exception e) {
+            AppState.appendLog(this, ErrorCore.plain("创建示例站点失败", e));
+        }
+    }
+
+    // ---- UI construction -------------------------------------------------
+
+    private int dp(int v) { return UiKit.dp(this, v); }
+
+    private void buildUi() {
+        // Edge-to-edge (enforced at targetSdk 35): draw the flat canvas
+        // behind transparent system bars, but pad the content by the
+        // STABLE insets so the header never hides under the status bar
+        // (v1.3.1 screenshot: logo/title overlapped status icons).
+        // Stable insets exclude the keyboard, so v1.3's "content pushed
+        // far away" keyboard-inset bug cannot come back.
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        int barFlags = UiKit.isDark(this) ? 0
+                : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(
+                getWindow().getDecorView().getSystemUiVisibility() | barFlags);
+
+        FrameLayout frame = new FrameLayout(this);
+        rootFrame = frame;
+        frame.addView(UiKit.backgroundView(this));
+
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        frame.addView(outer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        outer.setOnApplyWindowInsetsListener((v, insets) -> {
+            // Bottom: max of nav bar and keyboard so inputs are not
+            // hidden behind the IME (edge-to-edge disables auto-resize).
+            int bottom = Math.max(insets.getStableInsetBottom(),
+                    insets.getSystemWindowInsetBottom());
+            v.setPadding(insets.getStableInsetLeft(),
+                    insets.getStableInsetTop(),
+                    insets.getStableInsetRight(), bottom);
+            return insets;
+        });
+        outer.requestApplyInsets();
+
+        // Header: small primary logo + title + version (v2.5 quiet)
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(10), dp(16), dp(2));
+        LinearLayout logo = new LinearLayout(this);
+        logo.setGravity(Gravity.CENTER);
+        // v2.5.7: header tile matches the aurora launcher icon
+        // (indigo-violet to cyan silk gradient, white stack glyph).
+        android.graphics.drawable.GradientDrawable logoBg =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable
+                                .Orientation.TL_BR,
+                        new int[]{0xFF5B4BD6, 0xFF2E6BF0, 0xFF0FB5C9});
+        logoBg.setCornerRadius(dp(10));
+        logo.setBackground(logoBg);
+        logo.setElevation(0);
+        logo.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        logo.addView(UiKit.icon(this, UiKit.ICON_PHONE_SERVER, 26, Color.WHITE));
+        header.addView(logo);
+        LinearLayout titleBox = new LinearLayout(this);
+        titleBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tbLp.leftMargin = dp(12);
+        titleBox.setLayoutParams(tbLp);
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(UiKit.label(this, "手机服务器", 20, true,
+                UiKit.textPrimary(this)));
+        String verName = "";
+        try {
+            verName = "v" + getPackageManager()
+                    .getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) { }
+        TextView ver = UiKit.chip(this, verName, UiKit.accentBlue(this));
+        LinearLayout.LayoutParams verLp = (LinearLayout.LayoutParams)
+                ver.getLayoutParams();
+        verLp.leftMargin = dp(8);
+        titleRow.addView(ver);
+        titleBox.addView(titleRow);
+        TextView sub = UiKit.label(this,
+                "三步把网站发给别人打开", 12.5f, false,
+                UiKit.textMuted(this));
+        sub.setPadding(0, dp(3), 0, 0);
+        titleBox.addView(sub);
+        header.addView(titleBox);
+        // v2.7: one four-tab navigation, no mode switch to get lost in.
+        modeBtn = UiKit.smallButton(this, "我的");
+        modeBtn.setMinWidth(0);
+        modeBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        ((LinearLayout.LayoutParams) modeBtn.getLayoutParams()).rightMargin = 0;
+        modeBtn.setOnClickListener(v -> showTab(EasyCore.TAB_MINE));
+        header.addView(modeBtn);
+        outer.addView(header);
+        buildSubTabBars(outer);
+
+        ScrollView scroll = new ScrollView(this);
+        mainScroll = scroll;
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setFillViewport(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(4), dp(16), dp(24));
+        scroll.addView(root);
+        outer.addView(scroll);
+
+        for (int i = 0; i < panels.length; i++) {
+            panels[i] = new LinearLayout(this);
+            panels[i].setOrientation(LinearLayout.VERTICAL);
+            root.addView(panels[i]);
+        }
+        // First frame builds only the home tab of the current mode.
+        // Every other panel builds on first entry via ensurePanel.
+        ensurePanel(EasyCore.homeTab(easyMode));
+
+        // Standard flat bottom navigation: hairline top border via
+        // card surface, selected = primary icon+label on a light tint.
+        LinearLayout navWrap = new LinearLayout(this);
+        navWrap.setOrientation(LinearLayout.VERTICAL);
+        navWrap.setPadding(0, 0, 0, 0);
+        navBar = new FrameLayout(this);
+        navBar.setBackground(UiKit.solid(UiKit.surface(this), 0));
+        navBar.setElevation(0);
+        navBar.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
+        navIndicator = new View(this);
+        navIndicator.setBackground(UiKit.solid(
+                UiKit.surfaceMuted(this), dp(10)));
+        FrameLayout.LayoutParams indLp = new FrameLayout.LayoutParams(dp(56), dp(48));
+        indLp.gravity = Gravity.CENTER_VERTICAL;
+        indLp.leftMargin = dp(4);
+        navIndicator.setLayoutParams(indLp);
+        navBar.addView(navIndicator);
+        navItemsRow = new LinearLayout(this);
+        navItemsRow.setOrientation(LinearLayout.HORIZONTAL);
+        navItemsRow.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        rebuildNavItems();
+        navBar.addView(navItemsRow);
+        navWrap.addView(navBar);
+        outer.addView(navWrap);
+
+        setContentView(frame);
+        showTab(EasyCore.homeTab(easyMode));
+        navBar.post(() -> moveNavIndicator(currentTab, false));
+    }
+
+    private void moveNavIndicator(int idx, boolean animate) {
+        if (navBar == null || navBar.getWidth() == 0) return;
+        int[] visible = EasyCore.visibleTabs(easyMode);
+        int pos = 0;
+        for (int i = 0; i < visible.length; i++) {
+            if (visible[i] == idx) pos = i;
+        }
+        float itemW = navBar.getWidth() / (float) visible.length;
+        float targetX = itemW * pos + (itemW - navIndicator.getWidth()) / 2f
+                - dp(4);
+        if (animate) {
+            navIndicator.animate().cancel();
+            navIndicator.animate().translationX(targetX).setDuration(200)
+                    .setInterpolator(new android.view.animation
+                            .DecelerateInterpolator(1.4f)).start();
+        } else {
+            navIndicator.setTranslationX(targetX);
+        }
+    }
+
+    /** Build a tab's panel on first entry only. */
+    private void ensurePanel(int idx) {
+        if (idx < 0 || idx >= panels.length || panels[idx] == null) return;
+        if (panelBuilt[idx]) return;
+        panelBuilt[idx] = true;
+        try {
+        switch (idx) {
+            case 0: buildServerPanel(panels[0]); break;
+            case 1: buildSitesPanel(panels[1]); break;
+            case 2:
+                databaseUi = new DatabaseUi(this, store,
+                        new DatabaseUi.FileActions() {
+                    @Override public void pickImportDatabase(DatabaseUi ui) {
+                        pickFile(REQ_IMPORT_DB, "*/*");
+                    }
+                    @Override public void exportDatabase(File dbFile) {
+                        pendingExportDb = dbFile;
+                        createDocument(REQ_EXPORT_DB, dbFile.getName());
+                    }
+                    @Override public void exportDatabaseSql(File dbFile) {
+                        pendingExportDbSql = dbFile;
+                        pendingExportMariaDb = null;
+                        String base = dbFile.getName().replaceAll(
+                                "\\.(db|sqlite|sqlite3)$", "");
+                        createDocument(REQ_EXPORT_DB_SQL, base + ".sql");
+                    }
+                });
+                panels[2].addView(databaseUi.build());
+                break;
+            case 3:
+                domainUi = new DomainUi(this, this::refreshStatus);
+                panels[3].addView(domainUi.build());
+                break;
+            case 4: buildLogsPanel(panels[4]); break;
+            case 5:
+                toolsUi = new ToolsUi(this, store, (ui, database) -> {
+                    pendingSqlDatabase = database;
+                    pickFile(REQ_IMPORT_SQL, "*/*");
+                });
+                panels[5].addView(toolsUi.build());
+                break;
+            case EasyCore.TAB_HOME: buildEasyHomePanel(panels[idx]); break;
+            case EasyCore.TAB_MY_SITES: buildEasySitesPanel(panels[idx]); break;
+            case EasyCore.TAB_HELP: buildEasyHelpPanel(panels[idx]); break;
+            default: break;
+        }
+        registerPanelSubTabs(idx);
+        UiKit.styleTree(this, panels[idx]);
+        } catch (Throwable e) {
+            // A page-builder failure (damaged site config, OOM
+            // building a heavy page) must not crash the tap.
+            // Allow a retry on next entry instead of leaving a
+            // half-built page marked built.
+            panelBuilt[idx] = false;
+            try {
+                AppState.appendLog(this, "打开页面出错（已拦下）："
+                        + e);
+            } catch (Throwable ignored) { }
+            UiKit.toast(this, "这个页面打开时出了点问题，"
+                    + "已记在工具→记录。再点一次试试，"
+                    + "还不行把记录截图发我。");
+        }
+    }
+
+    // ---- v2.9.1 small tabs -------------------------------------------
+    // Each bottom page shows a row of small tabs at the top; only
+    // the selected group is visible, so no page is one long scroll.
+    // Groups are containers: inner views keep their own state-driven
+    // visibility (e.g. the address card) untouched.
+
+    private void buildSubTabBars(LinearLayout outer) {
+        for (int tab : EasyCore.NAV_TABS) {
+            LinearLayout bar = new LinearLayout(this);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setPadding(dp(16), dp(8), dp(16), dp(2));
+            String[] labels =
+                    com.phoneserver.app.core.SubTabCore.labels(tab);
+            java.util.List<TextView> chips = new java.util.ArrayList<>();
+            for (int i = 0; i < labels.length; i++) {
+                final int sub = i;
+                TextView chip = UiKit.label(this, labels[i], 14, true,
+                        UiKit.textMuted(this));
+                chip.setGravity(Gravity.CENTER);
+                chip.setSingleLine(true);
+                chip.setPadding(dp(6), dp(9), dp(6), dp(9));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (i > 0) lp.leftMargin = dp(8);
+                chip.setLayoutParams(lp);
+                chip.setClickable(true);
+                chip.setFocusable(true);
+                chip.setOnClickListener(v -> selectSubTab(tab, sub));
+                UiKit.pressable(chip);
+                chips.add(chip);
+                bar.addView(chip);
+            }
+            bar.setVisibility(View.GONE);
+            subTabBars.put(tab, bar);
+            subTabChips.put(tab, chips);
+            outer.addView(bar);
+            restyleSubTabBar(tab);
+        }
+    }
+
+    private int selectedSubTab(int tab) {
+        Integer sel = subTabSel.get(tab);
+        if (sel == null) {
+            sel = com.phoneserver.app.core.SubTabCore.clamp(tab,
+                    AppState.safeInt(this, 
+                            com.phoneserver.app.core.SubTabCore
+                                    .prefKey(tab), 0));
+            subTabSel.put(tab, sel);
+        }
+        return sel;
+    }
+
+    private void restyleSubTabBar(int tab) {
+        java.util.List<TextView> chips = subTabChips.get(tab);
+        if (chips == null) return;
+        int sel = selectedSubTab(tab);
+        for (int i = 0; i < chips.size(); i++) {
+            TextView chip = chips.get(i);
+            boolean on = i == sel;
+            chip.setBackground(UiKit.solid(on
+                    ? com.phoneserver.app.core.UiPalette.LIGHT_ACCENT
+                    : UiKit.surfaceMuted(this), dp(999)));
+            chip.setTextColor(on ? Color.WHITE
+                    : UiKit.textMuted(this));
+        }
+    }
+
+    private void selectSubTab(int tab, int sub) {
+        sub = com.phoneserver.app.core.SubTabCore.clamp(tab, sub);
+        subTabSel.put(tab, sub);
+        AppState.prefs(this).edit().putInt(
+                com.phoneserver.app.core.SubTabCore.prefKey(tab),
+                sub).apply();
+        restyleSubTabBar(tab);
+        applySubTabs(tab);
+        if (mainScroll != null) mainScroll.scrollTo(0, 0);
+    }
+
+    /** Jump to a bottom page and land on a specific small tab. */
+    private void showTabSub(int tab, int sub) {
+        subTabSel.put(tab,
+                com.phoneserver.app.core.SubTabCore.clamp(tab, sub));
+        AppState.prefs(this).edit().putInt(
+                com.phoneserver.app.core.SubTabCore.prefKey(tab),
+                subTabSel.get(tab)).apply();
+        showTab(tab);
+    }
+
+    private void applySubTabs(int tab) {
+        java.util.List<java.util.List<View>> groups =
+                subTabGroups.get(tab);
+        if (groups == null) return;
+        int sel = selectedSubTab(tab);
+        for (int i = 0; i < groups.size(); i++) {
+            for (View v : groups.get(i)) {
+                v.setVisibility(i == sel ? View.VISIBLE : View.GONE);
+            }
+        }
+    }
+
+    private void registerSubTabView(int tab, int sub, View v) {
+        java.util.List<java.util.List<View>> groups =
+                subTabGroups.get(tab);
+        if (groups == null) {
+            groups = new java.util.ArrayList<>();
+            for (int i = 0; i < com.phoneserver.app.core.SubTabCore
+                    .count(tab); i++) {
+                groups.add(new java.util.ArrayList<>());
+            }
+            subTabGroups.put(tab, groups);
+        }
+        if (sub >= 0 && sub < groups.size()) groups.get(sub).add(v);
+    }
+
+    /**
+     * Re-parent a panel's children into one container per small tab.
+     * assign[i] = small-tab index for child i; children beyond the
+     * array go to defaultGroup so nothing can be lost.
+     */
+    private void groupChildren(int tab, LinearLayout parent,
+                               int[] assign, int defaultGroup) {
+        int n = parent.getChildCount();
+        java.util.List<View> children = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) children.add(parent.getChildAt(i));
+        parent.removeAllViews();
+        int count = com.phoneserver.app.core.SubTabCore.count(tab);
+        LinearLayout[] boxes = new LinearLayout[count];
+        for (int g = 0; g < count; g++) {
+            boxes[g] = new LinearLayout(this);
+            boxes[g].setOrientation(LinearLayout.VERTICAL);
+            parent.addView(boxes[g]);
+            registerSubTabView(tab, g, boxes[g]);
+        }
+        for (int i = 0; i < n; i++) {
+            int g = i < assign.length ? assign[i] : defaultGroup;
+            if (g < 0 || g >= count) g = defaultGroup;
+            boxes[g].addView(children.get(i));
+        }
+    }
+
+    /** Assign a freshly built panel to its small tab(s). */
+    private void registerPanelSubTabs(int idx) {
+        switch (idx) {
+            case EasyCore.TAB_HOME:
+                // hero/dashboard/quick/primary/hint/upload |
+                // guide/setup/pay | address/more
+                groupChildren(idx, panels[idx], new int[]{
+                        0, 0, 0, 0, 0, 0, 2, 2, 2, 1, 1}, 2);
+                break;
+            case EasyCore.TAB_MY_SITES:
+                registerSubTabView(idx,
+                        com.phoneserver.app.core.SubTabCore.SITES_MINE,
+                        panels[idx]);
+                break;
+            case 1:
+                // section label/site settings/PHP | backup card
+                groupChildren(EasyCore.TAB_MY_SITES, panels[idx],
+                        new int[]{0, 0, 0, 3}, 0);
+                break;
+            case 2:
+                registerSubTabView(EasyCore.TAB_MY_SITES,
+                        com.phoneserver.app.core.SubTabCore.SITES_DB,
+                        panels[idx]);
+                break;
+            case 3:
+                registerSubTabView(EasyCore.TAB_MY_SITES,
+                        com.phoneserver.app.core.SubTabCore.SITES_DOMAIN,
+                        panels[idx]);
+                break;
+            case EasyCore.TAB_TOOLS:
+                if (panels[idx].getChildCount() > 0
+                        && panels[idx].getChildAt(0)
+                                instanceof LinearLayout) {
+                    // maria/php/java/engine -> runtime, ftp/editor/
+                    // composer/mail/web -> files, pay -> pay,
+                    // multi-site -> runtime
+                    groupChildren(idx,
+                            (LinearLayout) panels[idx].getChildAt(0),
+                            new int[]{1, 1, 1, 1, 2, 2, 2, 2, 2, 0, 1},
+                            2);
+                }
+                break;
+            case 4:
+                registerSubTabView(EasyCore.TAB_TOOLS,
+                        com.phoneserver.app.core.SubTabCore.TOOLS_LOGS,
+                        panels[idx]);
+                break;
+            case EasyCore.TAB_MINE:
+                // lock/move/update | setup/backup overview |
+                // help/FAQ | advanced/about
+                groupChildren(idx, panels[idx], new int[]{
+                        0, 0, 0, 1, 1, 2, 2, 3, 3}, 3);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void showTab(int idx) {
+        idx = EasyCore.migrateTab(idx);
+        int[] group = EasyCore.panelsForTab(idx);
+        for (int pi : group) ensurePanel(pi);
+        currentTab = idx;
+        if (mainScroll != null) mainScroll.scrollTo(0, 0);
+        java.util.Set<Integer> shown = new java.util.HashSet<>();
+        for (int pi : group) shown.add(pi);
+        for (int i = 0; i < panels.length; i++) {
+            panels[i].setVisibility(shown.contains(i)
+                    ? View.VISIBLE : View.GONE);
+        }
+        for (java.util.Map.Entry<Integer, LinearLayout> e
+                : subTabBars.entrySet()) {
+            e.getValue().setVisibility(e.getKey() == idx
+                    ? View.VISIBLE : View.GONE);
+        }
+        restyleSubTabBar(idx);
+        applySubTabs(idx);
+        for (int t : EasyCore.NAV_TABS) {
+            if (tabIcons[t] == null) continue;
+            boolean sel = t == idx;
+            tabIcons[t].setColor(sel ? UiKit.accent(this)
+                    : UiKit.textMuted(this));
+            UiKit.setTextColorIfChanged(tabLabels[t],
+                    sel ? UiKit.accent(this) : UiKit.textMuted(this));
+            tabLabels[t].setTypeface(sel
+                    ? Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    : Typeface.DEFAULT);
+        }
+        moveNavIndicator(idx, true);
+        refreshUpdateBadge();
+        UiKit.animateIn(panels[group[0]]);
+        if (idx == EasyCore.TAB_HOME) {
+            lastStatusSig = null;
+            refreshStatus();
+        } else if (idx == EasyCore.TAB_MY_SITES) {
+            refreshEasySiteList();
+            if (panelBuilt[1]) { refreshSiteList(); loadSiteSettingsIntoUi(); }
+            if (databaseUi != null) databaseUi.refresh();
+            if (domainUi != null) domainUi.refresh();
+        } else if (idx == EasyCore.TAB_TOOLS) {
+            if (toolsUi != null) toolsUi.refresh();
+            refreshLogs();
+        } else if (idx == EasyCore.TAB_MINE) {
+            refreshAccountCard();
+            refreshUpdateCards();
+            refreshSetupCard();
+            updateMineBackupText();
+        }
+    }
+
+    /** Advanced server settings live under 我的 as a sub-page. */
+    private void showAdvancedServer() {
+        ensurePanel(0);
+        currentTab = 0;
+        if (mainScroll != null) mainScroll.scrollTo(0, 0);
+        for (int i = 0; i < panels.length; i++) {
+            panels[i].setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+        }
+        for (LinearLayout bar : subTabBars.values()) {
+            bar.setVisibility(View.GONE);
+        }
+        lastStatusSig = null;
+        refreshStatus();
+    }
+
+    // v2.2 mode switching + easy panels. The marked block below is
+    // beginner copy: tests scan it for unexplained jargon.
+
+    private void goAdvanced(int tab) {
+        // v2.7: old advanced tabs now live inside the four pages.
+        if (tab == 0) { showAdvancedServer(); return; }
+        showTab(EasyCore.migrateTab(tab));
+    }
+
+    private void rebuildNavItems() {
+        if (navItemsRow == null) return;
+        navItemsRow.removeAllViews();
+        int[] icons = {UiKit.ICON_SERVER, UiKit.ICON_GLOBE,
+                UiKit.ICON_BOLT, UiKit.ICON_CHECK};
+        for (int i = 0; i < EasyCore.NAV_TABS.length; i++) {
+            int idx = EasyCore.NAV_TABS[i];
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            item.setClickable(true);
+            item.setFocusable(true);
+            UiKit.IconView iv = UiKit.icon(this, icons[i], 21,
+                    UiKit.textMuted(this));
+            TextView tv = UiKit.label(this, EasyCore.NAV_LABELS[i],
+                    12.5f, false, UiKit.textMuted(this));
+            tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(true);
+            tv.setPadding(0, dp(3), 0, 0);
+            FrameLayout iconWrap = new FrameLayout(this);
+            iconWrap.setLayoutParams(new LinearLayout.LayoutParams(
+                    dp(30), dp(26)));
+            UiKit.IconView iv2 = iv;
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(
+                    dp(21), dp(21), Gravity.CENTER);
+            iv2.setLayoutParams(ivLp);
+            iconWrap.addView(iv2);
+            if (idx == EasyCore.TAB_MINE) {
+                mineBadgeDot = new View(this);
+                mineBadgeDot.setBackground(UiKit.solid(
+                        UiKit.danger(this), dp(4)));
+                FrameLayout.LayoutParams dotLp =
+                        new FrameLayout.LayoutParams(dp(8), dp(8),
+                                Gravity.TOP | Gravity.END);
+                mineBadgeDot.setLayoutParams(dotLp);
+                mineBadgeDot.setVisibility(View.GONE);
+                iconWrap.addView(mineBadgeDot);
+            }
+            item.addView(iconWrap);
+            item.addView(tv);
+            final int target = idx;
+            item.setOnClickListener(v -> showTab(target));
+            UiKit.pressable(item);
+            tabItems[idx] = item;
+            tabIcons[idx] = iv;
+            tabLabels[idx] = tv;
+            navItemsRow.addView(item);
+        }
+    }
+
+    // EASY-UI-BEGIN
+    private boolean hasRealSite(SiteStore.Site site) {
+        if (site == null) return false;
+        if (!"示例站点".equals(site.name)) return true;
+        return AppState.safeBoolean(this, "easyHasSite", false);
+    }
+
+    private EasyCore.Step currentStep(SiteStore.Site site) {
+        return EasyCore.wizardStep(hasRealSite(site),
+                ServerService.isRunning(),
+                ServerService.tunnelState().name());
+    }
+
+    private void buildEasyHomePanel(LinearLayout root) {
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(dp(16), dp(16), dp(16), dp(16));
+        hero.setBackground(UiKit.glass(this, 14));
+        hero.setElevation(0);
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroLp.topMargin = dp(10);
+        hero.setLayoutParams(heroLp);
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        easyDot = new UiKit.PulseDot(this);
+        statusRow.addView(easyDot);
+        easyStatusText = UiKit.label(this, "", 17, true, UiKit.textPrimary(this));
+        LinearLayout.LayoutParams esLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        esLp.leftMargin = dp(10);
+        easyStatusText.setLayoutParams(esLp);
+        statusRow.addView(easyStatusText);
+        hero.addView(statusRow);
+        easyStepText = UiKit.label(this, "", 13, false,
+                UiKit.textMuted(this));
+        easyStepText.setPadding(0, dp(10), 0, 0);
+        hero.addView(easyStepText);
+        dashSiteText = UiKit.label(this, "", 13.5f, false,
+                UiKit.textMuted(this));
+        dashSiteText.setPadding(0, dp(8), 0, 0);
+        hero.addView(dashSiteText);
+        dashSummaryText = UiKit.label(this, "", 13.5f, false,
+                UiKit.textPrimary(this));
+        dashSummaryText.setPadding(0, dp(4), 0, 0);
+        hero.addView(dashSummaryText);
+        root.addView(hero);
+        buildDashboard(root);
+        buildQuickGrid(root);
+
+        easyPrimaryBtn = UiKit.bigButton(this, "第 1 步：选择源码 zip",
+                Color.parseColor("#1565C0"));
+        easyPrimaryBtn.setOnClickListener(v -> easyPrimaryAction());
+        root.addView(easyPrimaryBtn);
+        easyHintText = UiKit.label(this, "", 14, false,
+                UiKit.textMuted(this));
+        easyHintText.setPadding(dp(6), dp(10), dp(6), 0);
+        root.addView(easyHintText);
+
+        // v2.5.1: persistent upload entry. It must NOT depend on the
+        // wizard step: with a site present the big button above turns
+        // into start / public / copy, and users reported the easy
+        // mode had no way to upload source at all.
+        easyUploadBtn = UiKit.secondaryBigButton(this, "上传源码 zip");
+        easyUploadBtn.setOnClickListener(v -> pickZip(null));
+        root.addView(easyUploadBtn);
+
+        buildGuideCard(root);
+        // v2.7 home keeps only daily things. Setup shows as one
+        // reminder line here; the full checklist lives in 我的.
+        LinearLayout setupLine = UiKit.card(this, root, "稳定运行检查");
+        homeSetupText = UiKit.label(this, "", 14, false,
+                UiKit.textMuted(this));
+        homeSetupText.setPadding(0, dp(8), 0, 0);
+        setupLine.addView(homeSetupText);
+        Button setupGoBtn = UiKit.smallButton(this, "去「我的」里开好");
+        setupGoBtn.setOnClickListener(v -> showTabSub(EasyCore.TAB_MINE,
+                    com.phoneserver.app.core.SubTabCore.MINE_CHECK));
+        setupLine.addView(setupGoBtn);
+        // Payment: one status line, main entry is in 工具.
+        LinearLayout payLine = UiKit.card(this, root, "收款");
+        easyPayWatchText = UiKit.label(this, PayWatchUi.summary(this),
+                13, false, UiKit.textMuted(this));
+        easyPayWatchText.setPadding(0, dp(8), 0, 0);
+        payLine.addView(easyPayWatchText);
+        Button payGoBtn = UiKit.smallButton(this, "打开收款系统");
+        payGoBtn.setOnClickListener(v -> PayWatchUi.show(this));
+        payLine.addView(payGoBtn);
+
+        easyAddressCard = UiKit.card(this, root, "网站网址");
+        easyAddressCaption = UiKit.label(this, "", 13, false,
+                UiKit.textMuted(this));
+        easyAddressCard.addView(easyAddressCaption);
+        easyAddressText = UiKit.label(this, "", 16, true,
+                UiKit.accentBlue(this));
+        easyAddressText.setTextIsSelectable(true);
+        UiKit.styleAddress(this, easyAddressText);
+        easyAddressCard.addView(easyAddressText);
+        easyQrView = new android.widget.ImageView(this);
+        LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(
+                dp(168), dp(168));
+        qrLp.gravity = Gravity.CENTER_HORIZONTAL;
+        qrLp.topMargin = dp(14);
+        easyQrView.setLayoutParams(qrLp);
+        easyAddressCard.addView(easyQrView);
+        TextView qrCap = UiKit.label(this, "扫一扫也能打开", 12.5f,
+                false, UiKit.textMuted(this));
+        qrCap.setGravity(Gravity.CENTER);
+        qrCap.setPadding(0, dp(6), 0, 0);
+        easyAddressCard.addView(qrCap);
+        LinearLayout addrRow = UiKit.row(this);
+        Button copyBtn = UiKit.smallButton(this, "复制网址");
+        copyBtn.setOnClickListener(v -> copyEasyAddress());
+        Button shareBtn = UiKit.smallButton(this, "发给别人");
+        shareBtn.setOnClickListener(v -> shareEasyAddress());
+        Button openBtn = UiKit.smallButton(this, "自己先看看");
+        openBtn.setOnClickListener(v -> openInBrowser());
+        addrRow.addView(copyBtn);
+        addrRow.addView(shareBtn);
+        addrRow.addView(openBtn);
+        easyAddressCard.addView(addrRow);
+        easySwitchBtn = UiKit.smallButton(this, "测速换最快的网址");
+        easySwitchBtn.setOnClickListener(v -> switchPublicChannel());
+        easyAddressCard.addView(easySwitchBtn);
+
+        LinearLayout moreRow = UiKit.row(this);
+        Button checkBtn = UiKit.smallButton(this, "打不开？检查一下");
+        checkBtn.setOnClickListener(v -> runSelfCheck());
+        Button stopBtn = UiKit.smallButton(this, "停止网站");
+        stopBtn.setOnClickListener(v -> {
+            if (ServerService.isRunning()) {
+                ServerService.stop(this);
+                UiKit.toast(this, "正在停止网站…");
+                handler.postDelayed(this::refreshStatus, 600);
+            } else {
+                UiKit.toast(this, "网站本来就没在运行。");
+            }
+        });
+        moreRow.addView(checkBtn);
+        moreRow.addView(stopBtn);
+        root.addView(moreRow);
+    }
+
+    // ---- v2.8 服务器工作台 -------------------------------------------
+    // Real numbers only: anything we cannot read shows a dash.
+    private void buildDashboard(LinearLayout root) {
+        LinearLayout card = UiKit.card(this, root, "服务器工作台");
+        String[] names = {"今日 / 总访问", "今日收款", "别人打开的速度",
+                "网站数据", "手机剩余空间", "内存占用", "电量",
+                "最近备份"};
+        for (int row = 0; row < 4; row++) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams lineLp =
+                    new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+            lineLp.topMargin = dp(row == 0 ? 12 : 10);
+            line.setLayoutParams(lineLp);
+            for (int col = 0; col < 2; col++) {
+                int i = row * 2 + col;
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setPadding(dp(12), dp(8), dp(12), dp(8));
+                cell.setBackground(UiKit.glass(this, 12));
+                LinearLayout.LayoutParams cellLp =
+                        new LinearLayout.LayoutParams(0,
+                                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col == 1) cellLp.leftMargin = dp(10);
+                cell.setLayoutParams(cellLp);
+                TextView name = UiKit.label(this, names[i], 12.5f,
+                        false, UiKit.textMuted(this));
+                cell.addView(name);
+                dashValues[i] = UiKit.label(this,
+                        DashboardCore.MISSING, 15, true,
+                        UiKit.textPrimary(this));
+                dashValues[i].setPadding(0, dp(4), 0, 0);
+                dashValues[i].setSingleLine(true);
+                cell.addView(dashValues[i]);
+                if (i == 0) {
+                    // v2.10.7 counting rule in small print, right
+                    // where the number is.
+                    TextView note = UiKit.label(this,
+                            com.phoneserver.app.core.VisitStatsCore
+                                    .NOTE,
+                            11, false, UiKit.textMuted(this));
+                    note.setPadding(0, dp(2), 0, 0);
+                    cell.addView(note);
+                }
+                line.addView(cell);
+            }
+            card.addView(line);
+        }
+    }
+
+    private void buildQuickGrid(LinearLayout root) {
+        LinearLayout card = UiKit.card(this, root, "快捷操作");
+        String[] labels = {"启动网站", "上传源码", "进入后台",
+                "复制网址", "收款系统", "备份恢复", "开店向导",
+                "检查更新"};
+        int[] icons = {UiKit.ICON_PLAY, UiKit.ICON_UPLOAD,
+                UiKit.ICON_GLOBE, UiKit.ICON_COPY, UiKit.ICON_BOLT,
+                UiKit.ICON_SHIELD, UiKit.ICON_CHECK,
+                UiKit.ICON_REFRESH};
+        for (int row = 0; row < 2; row++) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams lineLp =
+                    new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+            lineLp.topMargin = dp(row == 0 ? 12 : 6);
+            line.setLayoutParams(lineLp);
+            for (int col = 0; col < 4; col++) {
+                int i = row * 4 + col;
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(Gravity.CENTER);
+                cell.setPadding(0, dp(7), 0, dp(7));
+                cell.setClickable(true);
+                cell.setFocusable(true);
+                cell.setLayoutParams(new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                cell.addView(UiKit.icon(this, icons[i], 22,
+                        UiKit.accent(this)));
+                TextView tv = UiKit.label(this, labels[i], 12.5f,
+                        false, UiKit.textPrimary(this));
+                tv.setGravity(Gravity.CENTER);
+                tv.setPadding(0, dp(6), 0, 0);
+                cell.addView(tv);
+                if (i == 0) dashStartStopLabel = tv;
+                final int action = i;
+                cell.setOnClickListener(v -> quickAction(action));
+                line.addView(cell);
+            }
+            card.addView(line);
+        }
+    }
+
+    /**
+     * v2.10: every quick button opens the thing itself, never just
+     * a tab the user then has to search. 收款 pops the payment
+     * dialog, 检查更新 runs the check, no-site cases open the file
+     * picker instead of only toasting.
+     */
+    private void quickAction(int action) {
+        SiteStore.Site site = currentSiteCached();
+        switch (action) {
+            case 0:
+                if (ServerService.isRunning()) {
+                    ServerService.stop(this);
+                    UiKit.toast(this, "正在停止网站…");
+                    handler.postDelayed(this::refreshStatus, 600);
+                } else if (site == null) {
+                    UiKit.toast(this, "还没有网站，先选你的源码 zip。");
+                    pickZip(null);
+                } else {
+                    startSitePlain();
+                }
+                break;
+            case 1: pickZip(null); break;
+            case 2:
+                if (site == null) {
+                    UiKit.toast(this, "还没有网站，先选你的源码 zip。");
+                    pickZip(null);
+                } else {
+                    openSiteAdmin(site);
+                }
+                break;
+            case 3: copyEasyAddress(); break;
+            case 4: PayWatchUi.show(this); break;
+            case 5:
+                if (site == null) {
+                    UiKit.toast(this, "还没有网站，先选你的源码 zip。");
+                    pickZip(null);
+                } else {
+                    showBackupDialog(site);
+                }
+                break;
+            case 6: openGuide(); break;
+            case 7: checkForUpdate(true); break;
+            default: break;
+        }
+    }
+
+    private void refreshDashboard(SiteStore.Site site) {
+        if (dashValues[0] == null) return;
+        boolean running = ServerService.isRunning();
+        // v2.10.7: persistent counts, shown even while stopped.
+        long visitsToday = VisitStats.today(this);
+        long visitsTotal = VisitStats.total(this);
+        UiKit.setTextIfChanged(dashValues[0],
+                DashboardCore.visitText(visitsToday, visitsTotal));
+        com.phoneserver.app.core.PayQrCore.Today today =
+                PayWatch.todaySummary(this);
+        UiKit.setTextIfChanged(dashValues[1], today.count + " 笔 · "
+                + DashboardCore.formatMoneyCents(today.cents));
+        long latency = ServerService.tunnelState()
+                == ServerService.TunnelState.ON
+                ? ServerService.tunnelLatencyMs() : -1;
+        String provider = ServerService.tunnelProviderLabel();
+        UiKit.setTextIfChanged(dashValues[2], latency > 0
+                ? DashboardCore.formatLatency(latency)
+                        + (provider == null || provider.isEmpty()
+                                ? "" : " · " + provider)
+                : DashboardCore.MISSING);
+        UiKit.setTextIfChanged(dashSiteText, site == null
+                ? "还没有网站，上传源码 zip 就能开店。"
+                : "当前网站「" + site.name + "」"
+                        + (running ? " · 已运行 "
+                                + DashboardCore.formatUptimeSec(
+                                        ServerService.uptimeMs() / 1000)
+                                : " · 已停止"));
+        UiKit.setTextIfChanged(dashSummaryText,
+                DashboardCore.todaySummary(
+                        visitsToday, today.cents, latency));
+        if (dashStartStopLabel != null) {
+            UiKit.setTextIfChanged(dashStartStopLabel,
+                    running ? "停止网站" : "启动网站");
+        }
+        // Slow metrics at most every 15s, off the scroll path.
+        long now = System.currentTimeMillis();
+        if (now - dashSlowAt < 15_000) {
+            applySlowDash();
+            return;
+        }
+        dashSlowAt = now;
+        final SiteStore.Site target = site;
+        new Thread(() -> {
+            try {
+                android.os.StatFs fs = new android.os.StatFs(
+                        getFilesDir().getAbsolutePath());
+                dashStorageFree = fs.getAvailableBytes();
+            } catch (Exception ignored) { }
+            try {
+                android.app.ActivityManager am =
+                        (android.app.ActivityManager)
+                                getSystemService(ACTIVITY_SERVICE);
+                android.app.ActivityManager.MemoryInfo mi =
+                        new android.app.ActivityManager.MemoryInfo();
+                if (am != null) {
+                    am.getMemoryInfo(mi);
+                    dashMemTotal = mi.totalMem;
+                    dashMemUsed = mi.totalMem - mi.availMem;
+                }
+            } catch (Exception ignored) { }
+            String db = "";
+            String backup = "";
+            if (target != null) {
+                try {
+                    java.util.List<DbCore.DbFile> dbs =
+                            DbCore.preferLiveDatabases(DbCore.discover(
+                                    store.siteDirOf(target),
+                                    target.filesDir, target.dataDir));
+                    if (!dbs.isEmpty()) {
+                        DbCore.DbFile d = dbs.get(0);
+                        int tables = -1;
+                        try {
+                            tables = DatabaseManager
+                                    .listTables(d.file).size();
+                        } catch (Exception ignored) { }
+                        db = DashboardCore.formatBytes(
+                                DbCore.sizeWithWal(d.file))
+                                + (tables >= 0
+                                        ? " · " + tables + " 张表" : "");
+                    }
+                } catch (Exception ignored) { }
+                try {
+                    java.io.File latest =
+                            store.latestSnapshot(target.id);
+                    backup = latest != null
+                            ? BackupCore.formatWhenShort(
+                                    latest.lastModified())
+                            : "还没有";
+                } catch (Exception ignored) { }
+            }
+            dashDbText = db;
+            dashBackupText = backup;
+            runOnUiThread(() -> { if (alive()) applySlowDash(); });
+        }, "dash-slow").start();
+        applySlowDash();
+    }
+
+    private void applySlowDash() {
+        if (dashValues[3] == null) return;
+        UiKit.setTextIfChanged(dashValues[3], dashDbText.isEmpty()
+                ? DashboardCore.MISSING : dashDbText);
+        UiKit.setTextIfChanged(dashValues[4], dashStorageFree >= 0
+                ? DashboardCore.formatBytes(dashStorageFree)
+                : DashboardCore.MISSING);
+        UiKit.setTextIfChanged(dashValues[5],
+                DashboardCore.memoryText(dashMemUsed, dashMemTotal));
+        int pct = -1;
+        boolean charging = false;
+        try {
+            Intent bi = registerReceiver(null,
+                    new android.content.IntentFilter(
+                            Intent.ACTION_BATTERY_CHANGED));
+            if (bi != null) {
+                int level = bi.getIntExtra("level", -1);
+                int scale = bi.getIntExtra("scale", -1);
+                if (level >= 0 && scale > 0) {
+                    pct = level * 100 / scale;
+                }
+                int status = bi.getIntExtra("status", -1);
+                charging = status == 2 || status == 5;
+            }
+        } catch (Exception ignored) { }
+        UiKit.setTextIfChanged(dashValues[6],
+                DashboardCore.batteryText(pct, charging));
+        UiKit.setTextIfChanged(dashValues[7], dashBackupText.isEmpty()
+                ? DashboardCore.MISSING : dashBackupText);
+    }
+
+    private void refreshUpdateBadge() {
+        if (mineBadgeDot == null) return;
+        int available = AppState.safeInt(this, "update_available_code", 0);
+        boolean show = available
+                > UpdateManager.currentVersionCode(this);
+        mineBadgeDot.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    private String easyDisplayAddress() {
+        String pub = ServerService.tunnelUrl();
+        if (ServerService.tunnelState() == ServerService.TunnelState.ON
+                && pub != null && !pub.isEmpty()) {
+            return pub;
+        }
+        String lan = lanAddress();
+        return lan != null ? lan : localAddress();
+    }
+
+    private void refreshEasyHome() {
+        if (easyStatusText == null) return;
+        SiteStore.Site site = currentSiteCached();
+        EasyCore.Step step = currentStep(site);
+        UiKit.setTextIfChanged(easyStatusText,
+                EasyCore.statusSentence(step,
+                        site == null ? "" : site.name));
+        easyDot.setState(EasyCore.statusIsGood(step)
+                ? UiKit.success(this)
+                : step == EasyCore.Step.PUBLIC_FAILED
+                        ? UiKit.danger(this) : UiKit.warning(this),
+                ServerService.isRunning());
+        int cur = EasyCore.stepNumber(step);
+        StringBuilder steps = new StringBuilder();
+        for (int i = 0; i < EasyCore.STEP_LABELS.length; i++) {
+            if (i > 0) steps.append("   →   ");
+            steps.append(i + 1 < cur ? "✓ " : (i + 1) + ". ");
+            steps.append(EasyCore.STEP_LABELS[i]);
+        }
+        UiKit.setTextIfChanged(easyStepText, steps.toString());
+        UiKit.setTextIfChanged(easyPrimaryBtn,
+                EasyCore.primaryButtonText(step));
+        String hint = EasyCore.stepHint(step);
+        if (site != null && "JAVA".equals(site.type)
+                && (JavaManager.isBusy() || !JavaManager.isRunning())) {
+            String js = JavaManager.statusSentence();
+            if (js != null && !js.isEmpty()) hint = js;
+        }
+        UiKit.setTextIfChanged(easyHintText, hint);
+        if (easyUploadBtn != null) {
+            easyUploadBtn.setVisibility(
+                    EasyCore.uploadEntryVisible(step)
+                            ? View.VISIBLE : View.GONE);
+            boolean importing = uploadPhase
+                    == EasyCore.UploadPhase.IMPORTING;
+            UiKit.setTextIfChanged(easyUploadBtn, importing
+                    ? "正在把网站放进来…"
+                    : EasyCore.uploadButtonText(hasRealSite(site)));
+            easyUploadBtn.setEnabled(!importing);
+        }
+        refreshSetupCard();
+        refreshDashboard(site);
+        loadEasyDbSummary(site);
+        updateEasyBackupText(site);
+        boolean showAddress = ServerService.isRunning();
+        // Keep the card visible when stopped: hiding it left the
+        // 网址 small tab nearly empty with no explanation.
+        easyAddressCard.setVisibility(View.VISIBLE);
+        if (!showAddress) {
+            UiKit.setTextIfChanged(easyAddressCaption,
+                    "网站还没启动，启动后这里会显示别人能打开的网址。");
+            UiKit.setTextIfChanged(easyAddressText, "—");
+            if (easyQrView != null) {
+                easyQrView.setVisibility(View.GONE);
+            }
+            if (easySwitchBtn != null) {
+                easySwitchBtn.setVisibility(View.GONE);
+            }
+            easyQrUrl = "";
+            return;
+        }
+        if (easyQrView != null) easyQrView.setVisibility(View.VISIBLE);
+        String addr = easyDisplayAddress();
+        boolean pub = ServerService.tunnelState()
+                == ServerService.TunnelState.ON;
+        if (easySwitchBtn != null) {
+            easySwitchBtn.setVisibility(pub
+                    && !"custom".equals(ServerService.tunnelProviderId())
+                    ? View.VISIBLE : View.GONE);
+        }
+        UiKit.setTextIfChanged(easyAddressCaption, pub
+                ? (ServerService.tunnelVisitorScreen()
+                        ? "别人打开的网址（" + ServerService.tunnelLatencyNote()
+                          + "；不想有提示页就点下面「测速换最快的网址」）"
+                        : "别人打开的网址（" + ServerService.tunnelLatencyNote()
+                          + "，不在同一 Wi-Fi 也能打开）")
+                : lanAddress() != null
+                        ? "同一 Wi-Fi 的人打开的网址"
+                        : "这台手机自己打开的网址");
+        UiKit.setTextIfChanged(easyAddressText, addr);
+        if (!addr.equals(easyQrUrl)) {
+            easyQrUrl = addr;
+            final String target = addr;
+            new Thread(() -> {
+                try {
+                    android.graphics.Bitmap bmp =
+                            UiKit.qrBitmap(this, target, 168);
+                    runOnUiThread(() -> {
+                        if (alive() && target.equals(easyQrUrl)) {
+                            easyQrView.setImageBitmap(bmp);
+                        }
+                    });
+                } catch (Exception ignored) { }
+            }, "easy-qr").start();
+        }
+    }
+
+    private void easyPrimaryAction() {
+        SiteStore.Site site = currentSiteCached();
+        EasyCore.Step step = currentStep(site);
+        switch (step) {
+            case CHOOSE_ZIP:
+                pickZip(null);
+                break;
+            case START_SITE:
+                startSitePlain();
+                break;
+            case RUNNING_LOCAL:
+            case PUBLIC_FAILED:
+                togglePublicAccess();
+                break;
+            case PUBLIC_CONNECTING:
+                togglePublicAccess();
+                break;
+            case RUNNING_PUBLIC:
+            default:
+                copyEasyAddress();
+                break;
+        }
+    }
+
+    private void copyEasyAddress() {
+        String addr = easyDisplayAddress();
+        if (!UiKit.copyText(this, "网站网址", addr)) {
+            UiKit.toast(this, "复制没成功，长按网址手动复制一下："
+                    + addr);
+            return;
+        }
+        boolean publicOn = ServerService.tunnelState()
+                == ServerService.TunnelState.ON
+                && addr.equals(ServerService.tunnelUrl());
+        if (publicOn) {
+            UiKit.toast(this, "网址已复制，粘贴发给别人就行：" + addr);
+        } else if (!ServerService.isRunning()) {
+            UiKit.toast(this, "已复制 " + addr
+                    + "，但网站还没启动，别人现在打不开。"
+                    + "先点「启动网站」，再开「别人也能打开」。");
+        } else {
+            UiKit.toast(this, "已复制 " + addr
+                    + "，这个只有同一 Wi-Fi 的人能打开。"
+                    + "要发给外地顾客，先开「别人也能打开」生成网址。");
+        }
+    }
+
+    private void shareEasyAddress() {
+        ShareKit.shareText(this, "我的网站：" + easyDisplayAddress(),
+                "把网址发给别人");
+    }
+
+    private void buildEasySitesPanel(LinearLayout root) {
+        // v2.5.1: same plain wording as home, always at the top.
+        easySitesUploadBtn = UiKit.bigButton(this, "上传源码 zip",
+                Color.parseColor("#1565C0"));
+        easySitesUploadBtn.setOnClickListener(v -> pickZip(null));
+        root.addView(easySitesUploadBtn);
+        TextView tip = UiKit.label(this,
+                "选源码 zip 就行，剩下的 APP 自己配好。", 14, false,
+                UiKit.textMuted(this));
+        tip.setPadding(dp(6), dp(10), dp(6), 0);
+        root.addView(tip);
+        LinearLayout card = UiKit.card(this, root, "我的网站");
+        easySiteListLayout = new LinearLayout(this);
+        easySiteListLayout.setOrientation(LinearLayout.VERTICAL);
+        card.addView(easySiteListLayout);
+    }
+
+    private void refreshEasySiteList() {
+        if (easySiteListLayout == null) return;
+        easySiteListLayout.removeAllViews();
+        List<SiteStore.Site> sites = store.listSites();
+        String currentId = AppState.currentSiteId(this);
+        if (sites.isEmpty()) {
+            easySiteListLayout.addView(UiKit.emptyState(this,
+                    UiKit.ICON_GLOBE, "还没有网站",
+                    "点上面的按钮，选你的源码 zip。"));
+            return;
+        }
+        for (SiteStore.Site site : sites) {
+            boolean isCurrent = site.id.equals(currentId);
+            LinearLayout rowBox = new LinearLayout(this);
+            rowBox.setOrientation(LinearLayout.VERTICAL);
+            rowBox.setPadding(dp(16), dp(14), dp(16), dp(12));
+            rowBox.setBackground(UiKit.glass(this, 20));
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.topMargin = dp(12);
+            rowBox.setLayoutParams(rowLp);
+            LinearLayout nameRow = new LinearLayout(this);
+            nameRow.setOrientation(LinearLayout.HORIZONTAL);
+            nameRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView nameTv = UiKit.label(this, site.name, 16, true,
+                    UiKit.textPrimary(this));
+            nameTv.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            nameRow.addView(nameTv);
+            if (isCurrent) {
+                nameRow.addView(UiKit.chip(this, "正在用这个",
+                        UiKit.success(this)));
+            }
+            rowBox.addView(nameRow);
+            TextView sub = UiKit.label(this,
+                    site.canRun ? "可以正常打开" : "还差一点，点检查看看",
+                    13, false, UiKit.textMuted(this));
+            sub.setPadding(0, dp(4), 0, 0);
+            rowBox.addView(sub);
+            LinearLayout btnRow = UiKit.row(this);
+            Button useBtn = UiKit.smallButton(this,
+                    isCurrent ? "正在用这个" : "用这个网站");
+            useBtn.setEnabled(!isCurrent);
+            useBtn.setOnClickListener(v -> {
+                AppState.setCurrentSiteId(this, site.id);
+                AppState.prefs(this).edit()
+                        .putBoolean("easyHasSite", true).apply();
+                refreshAll();
+                refreshEasySiteList();
+                UiKit.toast(this, ServerService.isRunning()
+                        ? "已换成「" + site.name + "」，回首页重新启动后生效。"
+                        : "已换成「" + site.name + "」，回首页点启动。");
+            });
+            Button renewBtn = UiKit.smallButton(this, "换新源码");
+            renewBtn.setOnClickListener(v -> pickZip(site.id));
+            Button delBtn = UiKit.smallButton(this, "删除");
+            delBtn.setOnClickListener(v -> confirmDelete(site));
+            btnRow.addView(useBtn);
+            btnRow.addView(renewBtn);
+            btnRow.addView(delBtn);
+            rowBox.addView(btnRow);
+            // v2.5.3: every site gets its own admin + data entry.
+            LinearLayout adminRow = UiKit.row(this);
+            Button adminBtn = UiKit.smallButton(this, "进入网站后台");
+            adminBtn.setOnClickListener(v -> openSiteAdmin(site));
+            adminBtn.setOnLongClickListener(v -> {
+                showAdminSettings(site, null);
+                return true;
+            });
+            Button dbBtn = UiKit.smallButton(this, "看数据库");
+            dbBtn.setOnClickListener(v -> showEasyDatabase(site));
+            Button adminSetBtn = UiKit.smallButton(this, "后台设置");
+            adminSetBtn.setOnClickListener(
+                    v -> showAdminSettings(site, null));
+            Button filesBtn = UiKit.smallButton(this, "文件");
+            filesBtn.setOnClickListener(v -> showFiles(site));
+            adminRow.addView(adminBtn);
+            adminRow.addView(dbBtn);
+            adminRow.addView(adminSetBtn);
+            adminRow.addView(filesBtn);
+            rowBox.addView(adminRow);
+            LinearLayout backupRow = UiKit.row(this);
+            Button backupBtn = UiKit.smallButton(this, "备份 / 恢复");
+            backupBtn.setOnClickListener(v -> showBackupDialog(site));
+            backupRow.addView(backupBtn);
+            rowBox.addView(backupRow);
+            easySiteListLayout.addView(rowBox);
+        }
+        // Deleted sites keep their auto backups; offer them back here.
+        java.util.List<String> orphans = store.orphanSnapshotSiteIds();
+        if (!orphans.isEmpty()) {
+            TextView orphanTitle = UiKit.label(this,
+                    "已删除网站的自动备份（还能恢复回来）", 14, true,
+                    UiKit.textPrimary(this));
+            orphanTitle.setPadding(dp(4), dp(16), dp(4), dp(4));
+            easySiteListLayout.addView(orphanTitle);
+            for (String orphanId : orphans) {
+                java.io.File latest = store.latestSnapshot(orphanId);
+                if (latest == null) continue;
+                String label = "恢复自动备份";
+                try {
+                    BackupCore.Preview pv = BackupCore.inspect(latest);
+                    label = "恢复「" + pv.siteName + "」· "
+                            + BackupCore.formatWhenShort(pv.createdAt);
+                } catch (Exception ignored) { }
+                Button restoreBtn = UiKit.smallButton(this, label);
+                restoreBtn.setGravity(Gravity.START
+                        | Gravity.CENTER_VERTICAL);
+                restoreBtn.setOnClickListener(v ->
+                        confirmRestoreFile(latest, null, false));
+                easySiteListLayout.addView(restoreBtn);
+            }
+        }
+    }
+
+    private void updateEasyBackupText(SiteStore.Site site) {
+        if (easyBackupText == null) return;
+        if (site == null) {
+            UiKit.setTextIfChanged(easyBackupText, "");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (site.id.equals(easyBackupSiteId)
+                && now - easyBackupLoadAt < 15_000) return;
+        easyBackupSiteId = site.id;
+        easyBackupLoadAt = now;
+        java.io.File latest = store.latestSnapshot(site.id);
+        String text = latest != null
+                ? "最近自动备份：" + BackupCore.formatWhen(
+                        latest.lastModified())
+                        + "（保留最近 5 份）。覆盖安装不会丢；"
+                        + "不要卸载、不要清数据，重要数据点上面"
+                        + "「备份 / 恢复」导出存好。"
+                : "还没有自动备份，启动网站后每天会自动留一份。"
+                        + "重要数据先点上面「备份 / 恢复」导出存好；"
+                        + "不要卸载、不要清数据。";
+        UiKit.setTextIfChanged(easyBackupText, text);
+    }
+
+    // ---- site admin + data (v2.5.3) -----------------------------------
+    //
+    // One tap into the site's own admin login page, and one tap to
+    // see where its data lives. The admin entrance is detected from
+    // the site files; a hand-typed entrance is remembered per site.
+
+    private String adminPathFor(SiteStore.Site site) {
+        if (site == null) return null;
+        String manual = AppState.safeString(this, "adminPath_" + site.id, "");
+        if (manual != null && !manual.isEmpty()) return manual;
+        return AdminCore.detectAdminPath(site.filesDir);
+    }
+
+    private boolean hasAdminCreds(SiteStore.Site site) {
+        return site != null
+                && !SecureStore.get(this,
+                        SecureStore.adminUserKey(site.id)).isEmpty()
+                && !SecureStore.get(this,
+                        SecureStore.adminPassKey(site.id)).isEmpty();
+    }
+
+    private boolean adminAutoEnabled(SiteStore.Site site) {
+        return site != null && AppState.safeBoolean(this, "adminAutoLogin_" + site.id, true);
+    }
+
+    private void openSiteAdmin(SiteStore.Site site) {
+        if (site == null) {
+            UiKit.toast(this, "还没有网站，先上传源码 zip。");
+            return;
+        }
+        String path = adminPathFor(site);
+        if (path == null) {
+            UiKit.toast(this, "没找到这个网站的后台入口，"
+                    + "在「后台设置」里填一下，比如 admin/login.php。");
+            showAdminSettings(site, () -> openSiteAdmin(site));
+            return;
+        }
+        // v2.5.5: first time with no saved account, offer to fill
+        // it once so later entries log in by themselves. Skipping
+        // is fine: manual login still works and we stop asking.
+        boolean setupSeen = AppState.safeBoolean(this, "adminSetupSeen_" + site.id, false);
+        if (!hasAdminCreds(site) && !setupSeen) {
+            new AlertDialog.Builder(this)
+                    .setTitle("「" + site.name + "」的后台")
+                    .setMessage("先填一次后台账号密码，以后点"
+                            + "「进入网站后台」就自动登录，"
+                            + "不用每次都填。也可以不填，"
+                            + "自己手动登录。")
+                    .setPositiveButton("现在填一次", (d, w) ->
+                            showAdminSettings(site,
+                                    () -> openSiteAdmin(site)))
+                    .setNeutralButton("直接手动登录", (d, w) -> {
+                        AppState.prefs(this).edit().putBoolean(
+                                "adminSetupSeen_" + site.id, true)
+                                .apply();
+                        proceedOpenAdmin(site, path);
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+            return;
+        }
+        proceedOpenAdmin(site, path);
+    }
+
+    /** Start/switch the server as needed, then open the admin
+        inside the app (auto-login happens in AdminWebActivity). */
+    private void proceedOpenAdmin(SiteStore.Site site, String path) {
+        boolean switched = !site.id.equals(AppState.currentSiteId(this));
+        if (switched) {
+            AppState.setCurrentSiteId(this, site.id);
+            AppState.prefs(this).edit()
+                    .putBoolean("easyHasSite", true).apply();
+            cachedSiteAt = 0;
+        }
+        Runnable open = () -> launchAdminWeb(site, path);
+        if (ServerService.isRunning() && !switched) {
+            open.run();
+        } else if (ServerService.isRunning()) {
+            UiKit.toast(this, "正在换成「" + site.name
+                    + "」并打开它的后台，稍等几秒…");
+            ServerService.restart(this);
+            waitServerReady(site.name, open);
+        } else {
+            UiKit.toast(this, "网站还没启动，正在先启动，"
+                    + "稍等几秒自动打开后台…");
+            ServerService.start(this);
+            waitServerReady(null, open);
+        }
+        refreshAll();
+    }
+
+    private void launchAdminWeb(SiteStore.Site site, String path) {
+        Intent it = new Intent(this, AdminWebActivity.class);
+        it.putExtra(AdminWebActivity.EXTRA_SITE_ID, site.id);
+        it.putExtra(AdminWebActivity.EXTRA_SITE_NAME, site.name);
+        it.putExtra(AdminWebActivity.EXTRA_URL,
+                AdminCore.adminUrl(localAddress(), path));
+        it.putExtra(AdminWebActivity.EXTRA_AUTO,
+                adminAutoEnabled(site) && hasAdminCreds(site));
+        try {
+            startActivity(it);
+        } catch (Exception e) {
+            UiKit.toast(this, ErrorCore.plain("打不开后台", e));
+        }
+    }
+
+    /**
+     * 「后台设置」: admin entrance (auto-detected, editable), admin
+     * account and password (encrypted on this phone, password never
+     * shown back), auto-login switch, and a clear button.
+     * afterSave runs after a successful save (may be null).
+     */
+    private void showAdminSettings(SiteStore.Site site,
+                                   Runnable afterSave) {
+        if (site == null) {
+            UiKit.toast(this, "还没有网站，先上传源码 zip。");
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(4));
+
+        TextView intro = UiKit.label(this,
+                "填一次这个网站的后台账号密码，以后点"
+                        + "「进入网站后台」就自动登录。账号密码只"
+                        + "加密存在这台手机里，不会发给别人。",
+                13.5f, false, UiKit.textMuted(this));
+        box.addView(intro);
+
+        box.addView(UiKit.label(this, "后台入口", 14, true,
+                UiKit.textPrimary(this)));
+        EditText pathInput = new EditText(this);
+        UiKit.styleInput(this, pathInput);
+        pathInput.setHint("比如 admin/login.php");
+        String curPath = adminPathFor(site);
+        if (curPath != null) pathInput.setText(curPath);
+        pathInput.setSingleLine(true);
+        box.addView(pathInput);
+
+        box.addView(UiKit.label(this, "管理员账号", 14, true,
+                UiKit.textPrimary(this)));
+        EditText userInput = new EditText(this);
+        UiKit.styleInput(this, userInput);
+        userInput.setHint("后台登录用的账号");
+        userInput.setText(SecureStore.get(this,
+                SecureStore.adminUserKey(site.id)));
+        userInput.setSingleLine(true);
+        box.addView(userInput);
+
+        box.addView(UiKit.label(this, "管理员密码", 14, true,
+                UiKit.textPrimary(this)));
+        EditText passInput = new EditText(this);
+        UiKit.styleInput(this, passInput);
+        boolean hasPass = !SecureStore.get(this,
+                SecureStore.adminPassKey(site.id)).isEmpty();
+        passInput.setHint(hasPass
+                ? "已保存（不显示），留空不改" : "后台登录用的密码");
+        passInput.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passInput.setSingleLine(true);
+        box.addView(passInput);
+
+        LinearLayout switchRow = new LinearLayout(this);
+        switchRow.setOrientation(LinearLayout.HORIZONTAL);
+        switchRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView switchLabel = UiKit.label(this, "自动登录",
+                14, true, UiKit.textPrimary(this));
+        switchLabel.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        switchRow.addView(switchLabel);
+        Switch autoSwitch = new Switch(this);
+        autoSwitch.setChecked(adminAutoEnabled(site));
+        switchRow.addView(autoSwitch);
+        box.addView(switchRow);
+        TextView switchHint = UiKit.label(this,
+                "关掉后打开后台要自己填账号密码。",
+                12.5f, false, UiKit.textMuted(this));
+        switchHint.setPadding(0, dp(4), 0, 0);
+        box.addView(switchHint);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("「" + site.name + "」后台设置")
+                .setView(scroll)
+                .setPositiveButton("保存", null)
+                .setNeutralButton("清除账号密码", null)
+                .setNegativeButton("取消", null)
+                .create();
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                    .setOnClickListener(v -> {
+                        String rawPath = pathInput.getText()
+                                .toString().trim();
+                        String path = rawPath.isEmpty() ? null
+                                : AdminCore.normalizeAdminPath(rawPath);
+                        if (!rawPath.isEmpty() && path == null) {
+                            UiKit.toast(this, "后台入口没看懂，"
+                                    + "填网址后面那一段就行，"
+                                    + "比如 admin/login.php。");
+                            return;
+                        }
+                        if (path != null) {
+                            AppState.prefs(this).edit().putString(
+                                    "adminPath_" + site.id, path)
+                                    .apply();
+                        }
+                        String user = userInput.getText()
+                                .toString().trim();
+                        String pass = passInput.getText().toString();
+                        if (!user.isEmpty()) {
+                            SecureStore.put(this,
+                                    SecureStore.adminUserKey(site.id),
+                                    user);
+                        }
+                        if (!pass.isEmpty()) {
+                            SecureStore.put(this,
+                                    SecureStore.adminPassKey(site.id),
+                                    pass);
+                        }
+                        AppState.prefs(this).edit()
+                                .putBoolean("adminAutoLogin_" + site.id,
+                                        autoSwitch.isChecked())
+                                .putBoolean("adminSetupSeen_" + site.id,
+                                        true)
+                                .apply();
+                        dialog.dismiss();
+                        UiKit.toast(this, hasAdminCreds(site)
+                                && autoSwitch.isChecked()
+                                ? "已保存，以后点「进入网站后台」"
+                                        + "就自动登录。"
+                                : "已保存。");
+                        if (afterSave != null) afterSave.run();
+                    });
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                    .setOnClickListener(v -> {
+                        SecureStore.remove(this,
+                                SecureStore.adminUserKey(site.id));
+                        SecureStore.remove(this,
+                                SecureStore.adminPassKey(site.id));
+                        userInput.setText("");
+                        passInput.setText("");
+                        passInput.setHint("后台登录用的密码");
+                        UiKit.toast(this, "账号密码已清除，"
+                                + "以后打开后台要自己填。");
+                    });
+        });
+        dialog.show();
+    }
+
+    /** Home card one-liner: where the current site's data lives.
+        Loaded off the main thread, at most every 15 seconds. */
+    private void loadEasyDbSummary(SiteStore.Site site) {
+        if (easyPayWatchText != null) {
+            UiKit.setTextIfChanged(easyPayWatchText,
+                    PayWatchUi.summary(this));
+        }
+        if (easyDbSummaryText == null) return;
+        if (site == null) {
+            UiKit.setTextIfChanged(easyDbSummaryText,
+                    "网站的用户、订单、商品都存在这台手机里。");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (site.id.equals(easyDbSiteId) && now - easyDbLoadAt < 15_000) {
+            return;
+        }
+        easyDbSiteId = site.id;
+        easyDbLoadAt = now;
+        final SiteStore.Site target = site;
+        new Thread(() -> {
+            String text;
+            try {
+                java.util.List<DbCore.DbFile> dbs =
+                        DbCore.preferLiveDatabases(DbCore.discover(
+                                store.siteDirOf(target), target.filesDir,
+                                target.dataDir));
+                if (!dbs.isEmpty()) {
+                    DbCore.DbFile d = dbs.get(0);
+                    int tables = -1;
+                    try {
+                        tables = DatabaseManager.listTables(d.file).size();
+                    } catch (Exception ignored) { }
+                    text = AdminCore.dbSummarySentence(d.name,
+                            DbCore.sizeWithWal(d.file), tables);
+                } else {
+                    String dbName = siteDbName(target);
+                    text = dbName != null && !dbName.isEmpty()
+                            ? AdminCore.namedDbSummarySentence(dbName, -1)
+                            : "这个网站还没有存数据的地方，"
+                                    + "打开网站用一用就会有了。";
+                }
+            } catch (Exception e) {
+                text = "网站的用户、订单、商品都存在这台手机里。";
+            }
+            final String shown = text;
+            runOnUiThread(() -> {
+                if (alive() && easyDbSummaryText != null
+                        && target.id.equals(easyDbSiteId)) {
+                    UiKit.setTextIfChanged(easyDbSummaryText, shown);
+                }
+            });
+        }, "easy-db-summary").start();
+    }
+
+    private String siteDbName(SiteStore.Site site) {
+        try {
+            String raw = SecureStore.get(this,
+                    SecureStore.siteEnvKey(site.id));
+            if (raw == null) return null;
+            return DbCore.parseEnv(raw).get("DB_NAME");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static final class EasyDbState {
+        SiteStore.Site site;
+        java.util.List<DbCore.DbFile> dbs = new java.util.ArrayList<>();
+        int dbIndex;
+        String namedDb;
+        java.util.List<String[]> namedTables = new java.util.ArrayList<>();
+    }
+
+    private void showEasyDatabase(SiteStore.Site site) {
+        if (site == null) {
+            UiKit.toast(this, "还没有网站，先上传源码 zip。");
+            return;
+        }
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(12), dp(20), dp(12));
+        content.addView(UiKit.label(this, "正在找这个网站的数据…",
+                14, false, UiKit.textMuted(this)));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        new AlertDialog.Builder(this)
+                .setTitle("「" + site.name + "」的数据库")
+                .setView(scroll)
+                .setPositiveButton("关闭", null)
+                .show();
+        final EasyDbState state = new EasyDbState();
+        state.site = site;
+        new Thread(() -> {
+            String error = null;
+            try {
+                state.dbs = DbCore.preferLiveDatabases(DbCore.discover(
+                        store.siteDirOf(site), site.filesDir, site.dataDir));
+                if (state.dbs.isEmpty()) {
+                    state.namedDb = siteDbName(site);
+                    if (state.namedDb != null && !state.namedDb.isEmpty()) {
+                        if (!V2Manager.mariaRunning()) {
+                            String err = V2Manager.startMaria(this);
+                            if (err != null) error = err;
+                        }
+                        if (error == null) {
+                            String out = V2Manager.mariaQuery(this,
+                                    "SELECT TABLE_NAME, TABLE_ROWS FROM "
+                                            + "information_schema.TABLES WHERE "
+                                            + "TABLE_SCHEMA = '"
+                                            + state.namedDb.replace("'", "''")
+                                            + "' ORDER BY TABLE_NAME");
+                            for (String line : out.split("\\r?\\n")) {
+                                String[] parts = line.split("\\t", -1);
+                                if (parts.length >= 1
+                                        && !parts[0].trim().isEmpty()) {
+                                    state.namedTables.add(new String[]{
+                                            parts[0].trim(),
+                                            parts.length > 1
+                                                    ? parts[1].trim() : ""});
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                error = ErrorCore.plain("读取失败", e);
+            }
+            final String shownError = error;
+            runOnUiThread(() -> {
+                if (alive()) {
+                    renderEasyDbTables(content, state, shownError);
+                }
+            });
+        }, "easy-db-load").start();
+    }
+
+    private void renderEasyDbTables(LinearLayout content,
+                                    EasyDbState state, String error) {
+        content.removeAllViews();
+        if (error != null && !error.isEmpty()) {
+            content.addView(UiKit.label(this,
+                    "没能打开数据库：" + error, 14, false,
+                    UiKit.textPrimary(this)));
+            return;
+        }
+        if (!state.dbs.isEmpty()) {
+            DbCore.DbFile d = state.dbs.get(state.dbIndex);
+            final int[] tableCount = {-1};
+            content.addView(UiKit.label(this, "正在读取…", 14, false,
+                    UiKit.textMuted(this)));
+            new Thread(() -> {
+                java.util.List<DatabaseManager.TableInfo> tables;
+                try {
+                    tables = DatabaseManager.listTables(d.file);
+                    tableCount[0] = tables.size();
+                } catch (Exception e) {
+                    tables = null;
+                }
+                final java.util.List<DatabaseManager.TableInfo> shown =
+                        tables;
+                runOnUiThread(() -> {
+                    if (!alive()) return;
+                    content.removeAllViews();
+                    content.addView(UiKit.label(this,
+                            AdminCore.dbSummarySentence(d.name,
+                                    DbCore.sizeWithWal(d.file), tableCount[0])
+                                    + "点表名看里面的内容，"
+                                    + "这里只能看、不能改。",
+                            14, false, UiKit.textMuted(this)));
+                    addEasyDbBackupButtons(content, state);
+                    if (state.dbs.size() > 1) {
+                        for (int i = 0; i < state.dbs.size(); i++) {
+                            final int idx = i;
+                            Button pick = UiKit.smallButton(this,
+                                    (i == state.dbIndex ? "正在看 · " : "")
+                                            + state.dbs.get(i).name);
+                            pick.setOnClickListener(v -> {
+                                state.dbIndex = idx;
+                                renderEasyDbTables(content, state, null);
+                            });
+                            content.addView(pick);
+                        }
+                    }
+                    if (shown == null) {
+                        content.addView(UiKit.label(this,
+                                "这个数据库读不出来，可能文件坏了。",
+                                14, false, UiKit.textPrimary(this)));
+                        return;
+                    }
+                    if (shown.isEmpty()) {
+                        content.addView(UiKit.label(this,
+                                "里面还没有表。打开网站用一用，"
+                                        + "注册、加商品之后这里就有内容了。",
+                                14, false, UiKit.textPrimary(this)));
+                        return;
+                    }
+                    for (DatabaseManager.TableInfo t : shown) {
+                        Button b = UiKit.smallButton(this,
+                                AdminCore.friendlyTableLabel(t.name)
+                                        + " · " + t.rowCount + " 条");
+                        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                        b.setOnClickListener(v ->
+                                showEasyDbRows(content, state, t.name));
+                        content.addView(b);
+                    }
+                });
+            }, "easy-db-tables").start();
+            return;
+        }
+        if (state.namedDb != null && !state.namedDb.isEmpty()) {
+            content.addView(UiKit.label(this,
+                    AdminCore.namedDbSummarySentence(state.namedDb,
+                            state.namedTables.size())
+                            + "点表名看里面的内容，这里只能看、不能改。",
+                    14, false, UiKit.textMuted(this)));
+            addEasyDbBackupButtons(content, state);
+            if (state.namedTables.isEmpty()) {
+                content.addView(UiKit.label(this,
+                        "里面还没有表。打开网站用一用，"
+                                + "注册、加商品之后这里就有内容了。",
+                        14, false, UiKit.textPrimary(this)));
+                return;
+            }
+            for (String[] t : state.namedTables) {
+                String count = t[1].isEmpty() || "NULL".equals(t[1])
+                        ? "" : " · 约 " + t[1] + " 条";
+                Button b = UiKit.smallButton(this,
+                        AdminCore.friendlyTableLabel(t[0]) + count);
+                b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                final String table = t[0];
+                b.setOnClickListener(v ->
+                        showEasyDbRows(content, state, table));
+                content.addView(b);
+            }
+            return;
+        }
+        content.addView(UiKit.label(this,
+                "这个网站还没有存数据的地方。打开网站用一用，"
+                        + "注册、加商品之后，再回来这里就能看到。",
+                14, false, UiKit.textPrimary(this)));
+        addEasyDbBackupButtons(content, state);
+    }
+
+    private void addEasyDbBackupButtons(LinearLayout content,
+                                        EasyDbState state) {
+        LinearLayout row = UiKit.row(this);
+        Button exportBtn = UiKit.smallButton(this, "导出数据");
+        exportBtn.setOnClickListener(v ->
+                showDatabaseBackupDialog(state.site));
+        Button importBtn = UiKit.smallButton(this, "导入数据");
+        importBtn.setOnClickListener(v ->
+                showDatabaseBackupDialog(state.site));
+        row.addView(exportBtn);
+        row.addView(importBtn);
+        content.addView(row);
+    }
+
+    private void showEasyDbRows(LinearLayout content, EasyDbState state,
+                                String table) {
+        content.removeAllViews();
+        content.addView(UiKit.label(this, "正在读取「"
+                + AdminCore.friendlyTableLabel(table) + "」…",
+                14, false, UiKit.textMuted(this)));
+        new Thread(() -> {
+            java.util.List<String> cols = new java.util.ArrayList<>();
+            java.util.List<java.util.List<String>> rows =
+                    new java.util.ArrayList<>();
+            String note = "";
+            try {
+                if (!state.dbs.isEmpty()) {
+                    DatabaseManager.Page page = DatabaseManager.browse(
+                            state.dbs.get(state.dbIndex).file, table,
+                            "", 20, 0);
+                    for (int i = 1; i < page.columns.size(); i++) {
+                        cols.add(page.columns.get(i));
+                    }
+                    for (java.util.List<String> r : page.rows) {
+                        java.util.List<String> row =
+                                new java.util.ArrayList<>();
+                        for (int i = 1; i < r.size(); i++) row.add(r.get(i));
+                        rows.add(row);
+                    }
+                    note = "一共 " + page.totalRows + " 条"
+                            + (page.totalRows > rows.size()
+                                    ? "，这里先看前 " + rows.size()
+                                            + " 条，更多在「网站」页下面的数据库里看。"
+                                    : "。");
+                } else {
+                    String db = state.namedDb.replace("'", "''");
+                    String tb = table.replace("'", "''");
+                    String colOut = V2Manager.mariaQuery(this,
+                            "SELECT COLUMN_NAME FROM "
+                                    + "information_schema.COLUMNS WHERE "
+                                    + "TABLE_SCHEMA = '" + db
+                                    + "' AND TABLE_NAME = '" + tb
+                                    + "' ORDER BY ORDINAL_POSITION");
+                    for (String line : colOut.split("\\r?\\n")) {
+                        if (!line.trim().isEmpty()) cols.add(line.trim());
+                    }
+                    String quoted = "`" + table.replace("`", "``") + "`";
+                    String out = V2Manager.mariaQuery(this,
+                            "SELECT * FROM " + quoted + " LIMIT 20",
+                            state.namedDb);
+                    if (!out.trim().isEmpty()) {
+                        for (String line : out.split("\\r?\\n", -1)) {
+                            if (line.isEmpty() && rows.isEmpty()) continue;
+                            rows.add(java.util.Arrays.asList(
+                                    line.split("\\t", -1)));
+                        }
+                    }
+                    note = "这里先看前 " + rows.size()
+                            + " 条，更多在「网站」页下面的数据库里看。";
+                }
+            } catch (Exception e) {
+                note = ErrorCore.plain("没读出来", e);
+            }
+            final String shownNote = note;
+            runOnUiThread(() -> {
+                if (!alive()) return;
+                content.removeAllViews();
+                Button back = UiKit.smallButton(this, "← 回到表列表");
+                back.setOnClickListener(v ->
+                        renderEasyDbTables(content, state, null));
+                content.addView(back);
+                TextView title = UiKit.label(this,
+                        AdminCore.friendlyTableLabel(table), 16, true,
+                        UiKit.textPrimary(this));
+                title.setPadding(0, dp(10), 0, 0);
+                content.addView(title);
+                content.addView(UiKit.label(this, shownNote, 13, false,
+                        UiKit.textMuted(this)));
+                if (rows.isEmpty()) {
+                    content.addView(UiKit.label(this,
+                            "这张表还是空的。", 14, false,
+                            UiKit.textPrimary(this)));
+                    return;
+                }
+                int n = 0;
+                for (java.util.List<String> row : rows) {
+                    n++;
+                    StringBuilder sb = new StringBuilder("第 ")
+                            .append(n).append(" 条\n");
+                    for (int i = 0; i < row.size(); i++) {
+                        String col = i < cols.size() ? cols.get(i) : "";
+                        String val = row.get(i);
+                        if (val == null || val.isEmpty()
+                                || "NULL".equals(val)) {
+                            val = "（空）";
+                        } else if (val.length() > 80) {
+                            val = val.substring(0, 80) + "…";
+                        }
+                        if (!col.isEmpty()) sb.append(col).append("：");
+                        sb.append(val).append("\n");
+                    }
+                    TextView tv = UiKit.label(this, sb.toString().trim(),
+                            13.5f, false, UiKit.textPrimary(this));
+                    tv.setTextIsSelectable(true);
+                    tv.setPadding(dp(12), dp(10), dp(12), dp(10));
+                    tv.setBackground(UiKit.glass(this, 14));
+                    LinearLayout.LayoutParams lp =
+                            new LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.topMargin = dp(10);
+                    tv.setLayoutParams(lp);
+                    content.addView(tv);
+                }
+            });
+        }, "easy-db-rows").start();
+    }
+
+    /** v2.9.1 我的应用锁卡: optional, default off. */
+    private void buildAccountCard(LinearLayout root) {
+        LinearLayout card = UiKit.card(this, root, "应用锁（可选）");
+        accountCardText = UiKit.label(this, "", 15, true,
+                UiKit.textPrimary(this));
+        accountCardText.setPadding(0, dp(10), 0, 0);
+        card.addView(accountCardText);
+        TextView note = UiKit.label(this,
+                "默认关，打开直接进工作台。开启后打开 APP 要输密码，"
+                        + "防别人乱动；它不是云账号，换手机不会自动"
+                        + "跟过去，换手机用下面的「换手机搬家」。"
+                        + "锁住时正在运行的网站和收款提醒照常工作。",
+                13, false, UiKit.textMuted(this));
+        note.setPadding(0, dp(8), 0, 0);
+        note.setLineSpacing(0, 1.4f);
+        card.addView(note);
+        LinearLayout row = UiKit.row(this);
+        Button toggleBtn = UiKit.smallButton(this, "开启应用锁");
+        toggleBtn.setId(0x7f0a2901);
+        toggleBtn.setOnClickListener(v -> {
+            if (!AccountManager.hasAccount(this)) {
+                AccountUi.showSetupLockDialog(this,
+                        this::refreshAccountCard);
+            } else if (AccountManager.appLockEnabled(this)) {
+                AccountUi.showVerifyDialog(this, "关闭应用锁？",
+                        "关闭后打开 APP 直接进工作台，不再输密码。",
+                        () -> {
+                            AccountManager.setAppLockEnabled(this, false);
+                            refreshAccountCard();
+                            UiKit.toast(this, "应用锁已关闭。");
+                        });
+            } else {
+                AccountUi.showVerifyDialog(this, "开启应用锁？",
+                        "用你原来的本机账号密码解锁，"
+                                + "先输一次确认是你本人。",
+                        () -> {
+                            AccountManager.setAppLockEnabled(this, true);
+                            refreshAccountCard();
+                            UiKit.toast(this,
+                                    "应用锁已开启，下次打开要输密码。");
+                        });
+            }
+        });
+        row.addView(toggleBtn);
+        Button changeBtn = UiKit.smallButton(this, "修改密码");
+        changeBtn.setOnClickListener(v -> {
+            if (AccountManager.hasAccount(this)) {
+                AccountUi.showChangePasswordDialog(this);
+            } else {
+                UiKit.toast(this, "还没开启应用锁，先点「开启应用锁」。");
+            }
+        });
+        row.addView(changeBtn);
+        card.addView(row);
+        LinearLayout row2 = UiKit.row(this);
+        Button lockNowBtn = UiKit.smallButton(this, "立即锁定");
+        lockNowBtn.setOnClickListener(v -> {
+            if (AccountManager.appLockEnabled(this)) {
+                AccountManager.lockNow(this);
+                showTab(EasyCore.TAB_HOME);
+                showAccountGate();
+            } else {
+                UiKit.toast(this, "应用锁是关着的，先开启才能锁定。");
+            }
+        });
+        row2.addView(lockNowBtn);
+        Button deleteBtn = UiKit.smallButton(this, "删除本地账号");
+        deleteBtn.setOnClickListener(v -> {
+            if (!AccountManager.hasAccount(this)) {
+                UiKit.toast(this, "没有本地账号，不用删。");
+                return;
+            }
+            AccountUi.showVerifyDialog(this, "删除本地账号？",
+                    "只删这台手机上的应用锁账号和密码，"
+                            + "网站、商品、订单都不受影响。",
+                    () -> {
+                        AccountManager.deleteAccount(this);
+                        refreshAccountCard();
+                        UiKit.toast(this, "本地账号已删除，应用锁已关。");
+                    });
+        });
+        row2.addView(deleteBtn);
+        card.addView(row2);
+        refreshAccountCard();
+    }
+
+    private void refreshAccountCard() {
+        if (accountCardText == null) return;
+        boolean has = AccountManager.hasAccount(this);
+        boolean on = AccountManager.appLockEnabled(this);
+        com.phoneserver.app.core.AccountCore.Account a =
+                AccountManager.account(this);
+        UiKit.setTextIfChanged(accountCardText,
+                on ? "应用锁：已开启"
+                        : has ? "应用锁：已关闭（有本地账号"
+                                + (a == null ? "" : "「" + a.nickname + "」")
+                                + "）"
+                        : "应用锁：已关闭");
+        View toggle = findViewById(0x7f0a2901);
+        if (toggle instanceof Button) {
+            UiKit.setTextIfChanged((Button) toggle,
+                    on ? "关闭应用锁" : "开启应用锁");
+        }
+    }
+
+    /** v2.9.1 我的换手机搬家卡: the real single-device move path. */
+    private void buildMoveCard(LinearLayout root) {
+        LinearLayout card = UiKit.card(this, root, "换手机搬家");
+        TextView note = UiKit.label(this,
+                com.phoneserver.app.core.MigrationCore.moveNote()
+                        + "搬家包里有全部网站、数据库、收款码和设置，"
+                        + "可设搬家密码加密。",
+                13.5f, false, UiKit.textMuted(this));
+        note.setPadding(0, dp(10), 0, 0);
+        note.setLineSpacing(0, 1.4f);
+        card.addView(note);
+        LinearLayout row = UiKit.row(this);
+        Button exportBtn = UiKit.smallButton(this, "打包发到新手机");
+        exportBtn.setOnClickListener(v -> showMoveExportDialog());
+        row.addView(exportBtn);
+        Button importBtn = UiKit.smallButton(this, "从旧手机导入");
+        importBtn.setOnClickListener(v -> pickFile(REQ_IMPORT_MOVE, "*/*"));
+        row.addView(importBtn);
+        card.addView(row);
+        // v2.10.6: 分享这个软件本身到另一台手机（扫码/蓝牙/微信），
+        // 和搬家包是两回事：这个只发软件，搬家包发网站和数据。
+        LinearLayout shareRow = UiKit.row(this);
+        Button shareAppBtn = UiKit.smallButton(this,
+                "分享这个软件到另一台手机");
+        shareAppBtn.setOnClickListener(v -> showShareAppDialog());
+        shareRow.addView(shareAppBtn);
+        card.addView(shareRow);
+    }
+
+    // ---- v2.10.6 分享这个软件 ----
+
+    private String appVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(
+                    getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private File installedApkFile() {
+        try {
+            String src = getApplicationInfo().sourceDir;
+            return src == null ? null : new File(src);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private LinearLayout shareDialogBox() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(4));
+        return box;
+    }
+
+    private void addShareNote(LinearLayout box, String text) {
+        TextView note = UiKit.label(this, text, 13.5f, false,
+                UiKit.textMuted(this));
+        note.setLineSpacing(0, 1.45f);
+        note.setPadding(0, dp(8), 0, 0);
+        box.addView(note);
+    }
+
+    private Button addShareOption(LinearLayout box, String title,
+                                  String sub, Runnable action) {
+        Button btn = UiKit.smallButton(this, title);
+        btn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        btn.setLayoutParams(lp);
+        btn.setOnClickListener(v -> action.run());
+        box.addView(btn);
+        if (sub != null && !sub.isEmpty()) {
+            TextView s = UiKit.label(this, sub, 12.5f, false,
+                    UiKit.textMuted(this));
+            s.setPadding(dp(4), dp(2), 0, 0);
+            box.addView(s);
+        }
+        return btn;
+    }
+
+    /** 分享这个软件: three routes, tap opens that route directly. */
+    private void showShareAppDialog() {
+        if (!alive()) return;
+        LinearLayout box = shareDialogBox();
+        File apk = installedApkFile();
+        String size = apk != null && apk.isFile()
+                ? com.phoneserver.app.core.AppShareCore
+                        .humanSize(apk.length())
+                : "约 135 MB";
+        addShareNote(box, "把「手机服务器」软件本身发到另一台手机安装"
+                + "（安装包 " + size + "）。对方装好后，再用上面的"
+                + "搬家包把网站和数据搬过去。选一种方式：");
+        AlertDialog[] holder = new AlertDialog[1];
+        addShareOption(box, "扫码下载（同一 Wi-Fi，最快）",
+                "两台手机连同一个 Wi-Fi，对方扫码用浏览器下载，"
+                        + "不用流量、不用开 VPN。",
+                () -> {
+                    holder[0].dismiss();
+                    showShareAppLanDialog();
+                });
+        addShareOption(box, "扫码下载（有网就行）",
+                "不在同一个 Wi-Fi 也能下，对方扫码用浏览器下载"
+                        + "最新版，不用开 VPN，要用对方的流量或 Wi-Fi。",
+                () -> {
+                    holder[0].dismiss();
+                    showShareAppOnlineDialog();
+                });
+        addShareOption(box, "蓝牙 / 微信发送安装包",
+                "把安装包文件发过去。包比较大，蓝牙会比较慢，"
+                        + "微信可能限制大文件，能扫码就优先扫码。",
+                () -> {
+                    holder[0].dismiss();
+                    shareAppApkFile();
+                });
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        holder[0] = new AlertDialog.Builder(this)
+                .setTitle("分享这个软件")
+                .setView(scroll)
+                .setNegativeButton("取消", null)
+                .create();
+        holder[0].show();
+    }
+
+    /** Route 1: same-Wi-Fi QR, temporary one-file LAN server. */
+    private void showShareAppLanDialog() {
+        if (!alive()) return;
+        NetCore.LanPick pick = AppState.lanPick();
+        if (pick == null || pick.vpnOnly) {
+            new AlertDialog.Builder(this)
+                    .setTitle("先连上 Wi-Fi")
+                    .setMessage("这台手机现在没连 Wi-Fi（或者只有"
+                            + " VPN 地址），另一台手机扫码也打不开。\n\n"
+                            + "把两台手机连到同一个 Wi-Fi 再试；"
+                            + "没有 Wi-Fi 就用「扫码下载（有网就行）」，"
+                            + "对方有网就能下。")
+                    .setPositiveButton("用有网扫码", (d, w) ->
+                            showShareAppOnlineDialog())
+                    .setNegativeButton("知道了", null)
+                    .show();
+            return;
+        }
+        File apk = installedApkFile();
+        if (apk == null || !apk.isFile()) {
+            UiKit.toast(this, "没找到本机安装包，改用「扫码下载"
+                    + "（有网就行）」吧。");
+            showShareAppOnlineDialog();
+            return;
+        }
+        final com.phoneserver.app.core.AppShareCore.ShareServer server =
+                new com.phoneserver.app.core.AppShareCore.ShareServer(
+                        apk, appVersionName(), pick.ip,
+                        com.phoneserver.app.core.AppShareCore.LAN_TTL_MS);
+        try {
+            server.start();
+        } catch (Exception e) {
+            UiKit.toast(this, "临时下载没开起来，改用「扫码下载"
+                    + "（有网就行）」吧。");
+            showShareAppOnlineDialog();
+            return;
+        }
+        LinearLayout box = shareDialogBox();
+        addShareNote(box, "让另一台手机连同一个 Wi-Fi，用相机或浏览器"
+                + "扫下面的码，打开页面点「下载安装包」，下完点文件"
+                + "安装。提示不允许安装时，按页面里的说明允许浏览器"
+                + "安装就行。");
+        android.widget.ImageView qr = UiKit.qrImage(
+                this, server.url(pick.ip), 220);
+        if (qr != null) box.addView(qr);
+        addShareNote(box, "二维码 10 分钟内有效；关掉这个窗口下载就"
+                + "停了。只提供这个软件的安装包，不会把你的网站和"
+                + "数据发出去。");
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("扫码下载（同一 Wi-Fi）")
+                .setView(scroll)
+                .setNegativeButton("关闭", null)
+                .create();
+        dialog.setOnDismissListener(d -> server.close());
+        dialog.show();
+    }
+
+    /** Route 2: online QR to the latest release mirror route. */
+    private void showShareAppOnlineDialog() {
+        if (!alive()) return;
+        LinearLayout box = shareDialogBox();
+        addShareNote(box, "让另一台手机用相机或浏览器扫下面的码，"
+                + "直接下载最新版安装包，不用连同一个 Wi-Fi，"
+                + "也不用开 VPN。下完点文件安装；提示不允许安装时，"
+                + "允许浏览器安装再回来装。");
+        android.widget.ImageView qr = UiKit.qrImage(this,
+                com.phoneserver.app.core.AppShareCore
+                        .onlineDownloadUrl(), 220);
+        if (qr != null) box.addView(qr);
+        addShareNote(box, "安装包约 135 MB，对方最好连 Wi-Fi 下，"
+                + "用流量会比较费。装好后软件里能正常检查更新。");
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle("扫码下载（有网就行）")
+                .setView(scroll)
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    /** Route 3: copy installed APK and system-share it. */
+    private void shareAppApkFile() {
+        File src = installedApkFile();
+        if (src == null || !src.isFile()) {
+            UiKit.toast(this, "没找到本机安装包，改用扫码下载吧。");
+            return;
+        }
+        String version = appVersionName();
+        AlertDialog progress = loadingDialog(
+                "正在准备安装包，请稍等…", 180_000);
+        new Thread(() -> {
+            try {
+                File out = new File(BackupFileProvider.shareDir(this),
+                        com.phoneserver.app.core.AppShareCore
+                                .apkFileName(version));
+                if (!out.isFile() || out.length() != src.length()) {
+                    File tmp = new File(out.getParentFile(),
+                            out.getName() + ".part");
+                    try (InputStream in = new java.io
+                                    .BufferedInputStream(
+                                    new java.io.FileInputStream(src));
+                         OutputStream os = new java.io
+                                    .BufferedOutputStream(
+                                    new FileOutputStream(tmp))) {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) >= 0) {
+                            os.write(buf, 0, n);
+                        }
+                    }
+                    if (!tmp.renameTo(out)) {
+                        tmp.delete();
+                        throw new java.io.IOException("copy failed");
+                    }
+                }
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) return;
+                    ShareKit.shareFile(this, out,
+                            "application/vnd.android.package-archive",
+                            "发送手机服务器安装包");
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) return;
+                    UiKit.toast(this, "安装包没准备好，改用扫码"
+                            + "下载吧（同一 Wi-Fi 扫码最快）。");
+                });
+            }
+        }, "share-app-apk").start();
+    }
+
+    private void showMoveExportDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        TextView note = UiKit.label(this,
+                "把全部网站、数据库、收款码和设置打成一个搬家包。"
+                        + "密码可不设；设了的话新手机导入时要输同样的"
+                        + "密码，记牢它。包里有全部数据，"
+                        + "不要发给不相干的人。",
+                13.5f, false, UiKit.textMuted(this));
+        note.setLineSpacing(0, 1.4f);
+        box.addView(note);
+        EditText pwEt = new EditText(this);
+        pwEt.setHint("搬家密码（可不填，至少 6 位）");
+        pwEt.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.styleInput(this, pwEt);
+        box.addView(pwEt);
+        EditText confirmEt = new EditText(this);
+        confirmEt.setHint("再填一次搬家密码");
+        confirmEt.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.styleInput(this, confirmEt);
+        box.addView(confirmEt);
+        AlertDialog[] holder = new AlertDialog[1];
+        java.util.function.Supplier<String> readPassword = () -> {
+            String pw = pwEt.getText().toString();
+            if (!pw.isEmpty() && pw.length() < 6) {
+                UiKit.toast(this, "搬家密码至少 6 位，或者留空不设。");
+                return null;
+            }
+            if (!pw.equals(confirmEt.getText().toString())) {
+                UiKit.toast(this, "两次填的搬家密码不一样。");
+                return null;
+            }
+            return pw;
+        };
+        Button saveBtn = UiKit.smallButton(this, "保存到手机「下载」");
+        saveBtn.setOnClickListener(v -> {
+            String pw = readPassword.get();
+            if (pw == null) return;
+            pendingMovePassword = pw;
+            holder[0].dismiss();
+            createDocument(REQ_EXPORT_MOVE,
+                    com.phoneserver.app.core.MigrationCore.moveFileName(
+                            System.currentTimeMillis(), !pw.isEmpty()));
+        });
+        box.addView(saveBtn);
+        Button shareBtn = UiKit.smallButton(this, "发给自己（微信 / 文件）");
+        shareBtn.setOnClickListener(v -> {
+            String pw = readPassword.get();
+            if (pw == null) return;
+            holder[0].dismiss();
+            shareMovePack(pw);
+        });
+        box.addView(shareBtn);
+        holder[0] = new AlertDialog.Builder(this)
+                .setTitle("打包换手机搬家包")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .create();
+        holder[0].show();
+    }
+
+    private void shareMovePack(String password) {
+        AlertDialog progress = loadingDialog(
+                "正在打包全部网站，请稍等…", 600_000);
+        new Thread(() -> {
+            try {
+                File out = new File(BackupFileProvider.shareDir(this),
+                        com.phoneserver.app.core.MigrationCore.moveFileName(
+                                System.currentTimeMillis(),
+                                !password.isEmpty()));
+                try (OutputStream os = new FileOutputStream(out)) {
+                    MigrationManager.exportMovePack(
+                            this, store, os, password);
+                }
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("搬家包打包好了")
+                            .setMessage("文件：" + out.getName() + "（"
+                                    + HttpServerCore.humanSize(out.length())
+                                    + "）\n\n点「发送」发到新手机，"
+                                    + "新手机装好手机服务器后，"
+                                    + "在「我的 → 换手机搬家」点"
+                                    + "「从旧手机导入」选这个文件"
+                                    + (password.isEmpty() ? "。"
+                                            : "，再输搬家密码。")
+                                    + "\n\n里面有全部数据，"
+                                    + "不要发给不相干的人。")
+                            .setPositiveButton("发送", (d, w) ->
+                                    ShareKit.shareFile(this, out,
+                                            "application/octet-stream",
+                                            "把搬家包发到新手机"))
+                            .setNegativeButton("先不发", null)
+                            .show();
+                });
+            } catch (Throwable e) {
+                // v2.10.4: Throwable, not Exception -- an
+                // OutOfMemoryError while packing used to kill the
+                // whole app (user: 打包发微信全是闪退).
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (alive()) UiKit.toast(this,
+                            ErrorCore.plain("打包搬家包失败", e)
+                                    + "。手机剩余空间和内存不够时"
+                                    + "容易这样，清一清再试，"
+                                    + "或者选「保存到手机「下载」」。");
+                });
+            }
+        }, "move-pack-share").start();
+    }
+
+    private void handleMoveExport(Uri uri) {
+        String password = pendingMovePassword;
+        pendingMovePassword = "";
+        AlertDialog progress = loadingDialog(
+                "正在打包全部网站，请稍等…", 600_000);
+        new Thread(() -> {
+            try (OutputStream os = getContentResolver()
+                    .openOutputStream(uri)) {
+                if (os == null) throw new Exception("打不开保存位置。");
+                MigrationManager.exportMovePack(this, store, os, password);
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (alive()) UiKit.toast(this,
+                            "搬家包已保存。发到新手机后，"
+                                    + "在「我的 → 换手机搬家」导入。");
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (alive()) UiKit.toast(this,
+                            ErrorCore.plain("保存搬家包失败", e));
+                });
+            }
+        }, "move-pack-export").start();
+    }
+
+    private void handleMovePicked(Uri uri) {
+        AlertDialog progress = loadingDialog("正在读取搬家包…", 300_000);
+        new Thread(() -> {
+            File tmp = null;
+            try {
+                tmp = BackupManager.copyToCache(this, uri, "move-pack",
+                        1024L * 1024 * 1024);
+                final File pack = tmp;
+                boolean encrypted =
+                        com.phoneserver.app.core.MigrationCore
+                                .isEncrypted(pack);
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) { pack.delete(); return; }
+                    if (encrypted) {
+                        LinearLayout box = new LinearLayout(this);
+                        box.setOrientation(LinearLayout.VERTICAL);
+                        box.setPadding(dp(20), dp(8), dp(20), 0);
+                        EditText pwEt = new EditText(this);
+                        pwEt.setHint("搬家密码");
+                        pwEt.setInputType(
+                                android.text.InputType.TYPE_CLASS_TEXT
+                                        | android.text.InputType
+                                                .TYPE_TEXT_VARIATION_PASSWORD);
+                        UiKit.styleInput(this, pwEt);
+                        box.addView(pwEt);
+                        new AlertDialog.Builder(this)
+                                .setTitle("输入搬家密码")
+                                .setView(box)
+                                .setPositiveButton("导入", (d, w) ->
+                                        doMoveImport(pack,
+                                                pwEt.getText().toString()))
+                                .setNegativeButton("取消",
+                                        (d, w) -> pack.delete())
+                                .setOnCancelListener(d -> pack.delete())
+                                .show();
+                    } else {
+                        doMoveImport(pack, "");
+                    }
+                });
+            } catch (Exception e) {
+                if (tmp != null) tmp.delete();
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (alive()) UiKit.toast(this,
+                            ErrorCore.plain("读搬家包失败", e));
+                });
+            }
+        }, "move-pack-pick").start();
+    }
+
+    private void doMoveImport(File pack, String password) {
+        AlertDialog progress = loadingDialog(
+                "正在把网站搬进来，请稍等…", 600_000);
+        new Thread(() -> {
+            try {
+                MigrationManager.ImportOutcome out =
+                        MigrationManager.importMovePack(
+                                this, store, pack, password);
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    pack.delete();
+                    if (!alive()) return;
+                    refreshAll();
+                    showTab(EasyCore.TAB_HOME);
+                    new AlertDialog.Builder(this)
+                            .setTitle("搬家完成")
+                            .setMessage("已导入 " + out.restoredNames.size()
+                                    + " 个网站："
+                                    + String.join("、", out.restoredNames)
+                                    + "。\n" + out.verifyText
+                                    + (out.mariaNote.isEmpty() ? ""
+                                            : "\n" + out.mariaNote)
+                                    + "\n\n提醒：数据库连接密码、"
+                                    + "固定网址密钥、后台自动登录、"
+                                    + "收款监听密钥不在搬家包里，"
+                                    + "需要时重新填一次。")
+                            .setPositiveButton("知道了", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    pack.delete();
+                    if (!alive()) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("搬家包导入不了")
+                            .setMessage(ErrorCore.plain("没成功", e))
+                            .setPositiveButton("知道了", null)
+                            .show();
+                });
+            }
+        }, "move-pack-import").start();
+    }
+
+    /** v2.7 我的: update, setup checklist, backup overview, help,
+        about, advanced settings. Update lives only here. */
+    private void buildEasyHelpPanel(LinearLayout root) {
+        buildAccountCard(root);
+        buildMoveCard(root);
+        buildUpdateCard(root);
+        buildSetupCard(root);
+
+        LinearLayout backupCard = UiKit.card(this, root, "备份总览");
+        mineBackupText = UiKit.label(this, "", 14, false,
+                UiKit.textMuted(this));
+        mineBackupText.setPadding(0, dp(8), 0, 0);
+        backupCard.addView(mineBackupText);
+        Button backupGoBtn = UiKit.smallButton(this,
+                "去「网站」里备份 / 恢复");
+        backupGoBtn.setOnClickListener(v -> showTabSub(
+                EasyCore.TAB_MY_SITES,
+                com.phoneserver.app.core.SubTabCore.SITES_BACKUP));
+        backupCard.addView(backupGoBtn);
+
+        LinearLayout guideCard = UiKit.card(this, root, "帮助");
+        TextView guideText = UiKit.label(this,
+                "三步：选源码 zip、点启动、复制网址发给别人。",
+                14.5f, false, UiKit.textMuted(this));
+        guideText.setPadding(0, dp(10), 0, 0);
+        guideCard.addView(guideText);
+        Button replayBtn = UiKit.smallButton(this, "再看一遍新手引导");
+        replayBtn.setOnClickListener(v -> showOnboarding());
+        guideCard.addView(replayBtn);
+        Button shopGuideBtn = UiKit.smallButton(this, "新手开店向导");
+        shopGuideBtn.setOnClickListener(v -> openGuide());
+        guideCard.addView(shopGuideBtn);
+
+        LinearLayout faqCard = UiKit.card(this, root, "常见问题");
+        for (EasyCore.Faq faq : EasyCore.FAQS) {
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(0, dp(12), 0, 0);
+            Button qBtn = UiKit.smallButton(this, faq.question + "  ⌄");
+            qBtn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            item.addView(qBtn);
+            LinearLayout answerBox = new LinearLayout(this);
+            answerBox.setOrientation(LinearLayout.VERTICAL);
+            answerBox.setVisibility(View.GONE);
+            TextView aTv = UiKit.label(this, faq.answer, 14.5f, false,
+                    UiKit.textMuted(this));
+            aTv.setPadding(dp(4), dp(10), dp(4), 0);
+            aTv.setLineSpacing(0, 1.35f);
+            answerBox.addView(aTv);
+            if (!faq.actionLabel.isEmpty()) {
+                Button actBtn = UiKit.smallButton(this, faq.actionLabel);
+                actBtn.setOnClickListener(v -> faqAction(faq.actionId));
+                answerBox.addView(actBtn);
+            }
+            item.addView(answerBox);
+            qBtn.setOnClickListener(v -> {
+                boolean open = answerBox.getVisibility() != View.VISIBLE;
+                answerBox.setVisibility(open ? View.VISIBLE : View.GONE);
+                UiKit.setTextIfChanged(qBtn,
+                        faq.question + (open ? "  ⌃" : "  ⌄"));
+            });
+            faqCard.addView(item);
+        }
+
+        LinearLayout advCard = UiKit.card(this, root, "高级设置");
+        TextView advText = UiKit.label(this,
+                "网址后面的数字、访问密码、开机自启、PHP 调试这些"
+                        + "一般不用改的设置在这里。网站自己的设置、"
+                        + "数据库、固定网址在「网站」页；收款、传文件、"
+                        + "改代码在「工具」页。",
+                14, false, UiKit.textMuted(this));
+        advText.setPadding(0, dp(10), 0, 0);
+        advCard.addView(advText);
+        Button advBtn = UiKit.smallButton(this, "服务器高级设置");
+        advBtn.setOnClickListener(v -> showAdvancedServer());
+        advCard.addView(advBtn);
+
+        LinearLayout aboutCard = UiKit.card(this, root, "关于");
+        String ver = "";
+        try {
+            ver = getPackageManager().getPackageInfo(
+                    getPackageName(), 0).versionName;
+        } catch (Exception ignored) { }
+        TextView aboutText = UiKit.label(this,
+                "手机服务器 v" + ver
+                        + "。把这台手机变成小服务器：上传源码 zip，"
+                        + "APP 自动配好，点启动就能把网址发给别人打开。"
+                        + "覆盖安装保留全部网站和数据，不要卸载、"
+                        + "不要清除全部数据。",
+                14, false, UiKit.textMuted(this));
+        aboutText.setPadding(0, dp(10), 0, 0);
+        aboutCard.addView(aboutText);
+    }
+
+    private void updateMineBackupText() {
+        if (mineBackupText == null) return;
+        SiteStore.Site site = currentSiteCached();
+        UiKit.setTextIfChanged(mineBackupText, site == null
+                ? "还没有网站。放好网站后，这里会显示最近一次自动备份。"
+                : "当前网站「" + site.name + "」。每天启动会自动留一份"
+                        + "整站备份（保留最近 5 份）；导出一份存到"
+                        + "「下载」或发给自己更保险。");
+        updateEasyBackupText(site);
+    }
+
+    private void faqAction(String actionId) {
+        if ("self-check".equals(actionId)) {
+            runSelfCheck();
+        } else if ("go-home".equals(actionId)) {
+            showTab(EasyCore.TAB_HOME);
+        } else if ("go-sites".equals(actionId)) {
+            showTab(EasyCore.TAB_MY_SITES);
+        } else if ("go-mine".equals(actionId)) {
+            showTab(EasyCore.TAB_HELP);
+        } else if ("battery".equals(actionId)) {
+            openBatterySettings();
+        } else if ("advanced".equals(actionId)) {
+            goAdvanced(0);
+        }
+    }
+
+    private void showOnboarding() {
+        final int[] page = {0};
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(20), dp(24), dp(8));
+        TextView title = UiKit.label(this, "", 20, true,
+                UiKit.textPrimary(this));
+        box.addView(title);
+        TextView body = UiKit.label(this, "", 15.5f, false,
+                UiKit.textMuted(this));
+        body.setPadding(0, dp(14), 0, dp(6));
+        body.setLineSpacing(0, 1.45f);
+        box.addView(body);
+        TextView dots = UiKit.label(this, "", 13, false,
+                UiKit.accentBlue(this));
+        dots.setGravity(Gravity.CENTER);
+        box.addView(dots);
+        Runnable render = () -> {
+            title.setText(EasyCore.ONBOARDING[page[0]][0]);
+            body.setText(EasyCore.ONBOARDING[page[0]][1]);
+            StringBuilder d = new StringBuilder();
+            for (int i = 0; i < EasyCore.ONBOARDING.length; i++) {
+                d.append(i == page[0] ? "● " : "○ ");
+            }
+            dots.setText(d.toString().trim());
+        };
+        render.run();
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(box)
+                .setNegativeButton("跳过", (d, w) -> {
+                    AppState.setOnboardingSeen(this);
+                    maybePromptGuide();
+                })
+                .setPositiveButton("下一步", null)
+                .create();
+        dialog.setOnShowListener(d -> {
+            Button next = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            next.setOnClickListener(v -> {
+                if (page[0] < EasyCore.ONBOARDING.length - 1) {
+                    page[0]++;
+                    render.run();
+                    if (page[0] == EasyCore.ONBOARDING.length - 1) {
+                        next.setText("开始用");
+                    }
+                } else {
+                    AppState.setOnboardingSeen(this);
+                    dialog.dismiss();
+                    maybePromptGuide();
+                }
+            });
+        });
+        dialog.setOnCancelListener(d -> AppState.setOnboardingSeen(this));
+        dialog.show();
+    }
+
+    // ---- v2.6.5: update inside the app, no manual APK hunting ----
+
+    private void buildUpdateCard(LinearLayout root) {
+        LinearLayout card = UiKit.card(this, root, "软件更新");
+        updateStatusText = UiKit.label(this, "", 14, false,
+                UiKit.textMuted(this));
+        updateStatusText.setPadding(0, dp(10), 0, 0);
+        card.addView(updateStatusText);
+        LinearLayout row = UiKit.row(this);
+        Button checkBtn = UiKit.smallButton(this, "检查更新");
+        checkBtn.setOnClickListener(v -> checkForUpdate(true));
+        Button setBtn = UiKit.smallButton(this, "更新设置");
+        setBtn.setOnClickListener(v -> showUpdateSettings());
+        row.addView(checkBtn);
+        row.addView(setBtn);
+        card.addView(row);
+        refreshUpdateCards();
+    }
+
+    private void refreshUpdateCards() {
+        String text = UpdateCore.currentVersionText(
+                UpdateManager.currentVersionName(this),
+                UpdateManager.currentVersionCode(this));
+        if (UpdateManager.autoCheck(this)) {
+            text += "。APP 每天自己检查新版本，"
+                    + "有新版本会通知你，点开就能下载安装，"
+                    + "不用再自己找安装包。";
+        } else {
+            text += "。点「检查更新」看看有没有新版本，"
+                    + "有的话在 APP 里直接下载安装。";
+        }
+        if (updateStatusText != null) {
+            UiKit.setTextIfChanged(updateStatusText, text);
+        }
+        if (helpUpdateStatusText != null) {
+            UiKit.setTextIfChanged(helpUpdateStatusText, text);
+        }
+    }
+
+    // ---- v2.6.4: settings that must be on for a stable site ----
+
+    private void buildSetupCard(LinearLayout root) {
+        setupCard = UiKit.card(this, root, "稳定运行检查");
+        setupTitleText = UiKit.label(this, "", 15, true,
+                UiKit.textPrimary(this));
+        setupTitleText.setPadding(0, dp(8), 0, 0);
+        setupCard.addView(setupTitleText);
+        setupHeartbeatText = UiKit.label(this, "", 12.5f, false,
+                UiKit.textMuted(this));
+        setupHeartbeatText.setPadding(0, dp(4), 0, 0);
+        setupCard.addView(setupHeartbeatText);
+        setupListLayout = new LinearLayout(this);
+        setupListLayout.setOrientation(LinearLayout.VERTICAL);
+        setupCard.addView(setupListLayout);
+        LinearLayout setupBtnRow = UiKit.row(this);
+        Button notifyBtn = UiKit.smallButton(this, "通知开关");
+        notifyBtn.setOnClickListener(v -> showNotifySwitches());
+        setupBtnRow.addView(notifyBtn);
+        setupCard.addView(setupBtnRow);
+        Button toggle = UiKit.smallButton(this, "展开 / 收起");
+        toggle.setOnClickListener(v -> {
+            setupExpanded = !setupExpanded;
+            lastSetupSig = "";
+            refreshSetupCard();
+        });
+        setupCard.addView(toggle);
+    }
+
+    private boolean[] setupDoneStates() {
+        boolean[] done = new boolean[SetupCore.Item.values().length];
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        done[SetupCore.Item.BATTERY.ordinal()] = pm != null
+                && pm.isIgnoringBatteryOptimizations(getPackageName());
+        boolean notif = Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        == PackageManager.PERMISSION_GRANTED;
+        android.app.NotificationManager nm =
+                getSystemService(android.app.NotificationManager.class);
+        if (nm != null && !nm.areNotificationsEnabled()) notif = false;
+        done[SetupCore.Item.NOTIFICATION.ordinal()] = notif;
+        done[SetupCore.Item.PAY_LISTENER.ordinal()] =
+                PayWatch.notificationAccessGranted(this);
+        done[SetupCore.Item.AUTOSTART.ordinal()] =
+                AppState.safeBoolean(this, "setup_autostart_done", false);
+        done[SetupCore.Item.WAKE_WIFI.ordinal()] =
+                AppState.keepAwake(this)
+                || AppState.safeBoolean(this, "setup_wake_done", false);
+        boolean bgData = true;
+        try {
+            android.net.ConnectivityManager cm = getSystemService(
+                    android.net.ConnectivityManager.class);
+            if (cm != null && Build.VERSION.SDK_INT >= 24) {
+                bgData = cm.getRestrictBackgroundStatus()
+                        != android.net.ConnectivityManager
+                                .RESTRICT_BACKGROUND_STATUS_ENABLED;
+            }
+        } catch (Exception ignored) { }
+        done[SetupCore.Item.BACKGROUND_DATA.ordinal()] = bgData
+                || AppState.safeBoolean(this, "setup_bgdata_done", false);
+        return done;
+    }
+
+    private void refreshSetupCard() {
+        boolean[] done = setupDoneStates();
+        int missing = SetupCore.missingCount(done);
+        if (homeSetupText != null) {
+            UiKit.setTextIfChanged(homeSetupText, missing == 0
+                    ? "都开好了，服务器能稳定运行。"
+                    : "还差 " + missing + " 项没开，网站可能被系统停掉。");
+        }
+        if (setupCard == null || setupListLayout == null) return;
+        String heartbeat = heartbeatLine();
+        String sig = missing + "|" + java.util.Arrays.toString(done)
+                + "|" + setupExpanded + "|" + heartbeat;
+        if (sig.equals(lastSetupSig)) return;
+        lastSetupSig = sig;
+        UiKit.setTextIfChanged(setupTitleText, SetupCore.cardTitle(missing));
+        UiKit.setTextIfChanged(setupHeartbeatText, heartbeat);
+        setupListLayout.removeAllViews();
+        if (!setupExpanded && missing == 0) return;
+        if (!setupExpanded) {
+            TextView t = UiKit.label(this,
+                    "点下面「展开 / 收起」看还差哪几项，逐项点「去设置」开好。",
+                    13, false, UiKit.textMuted(this));
+            t.setPadding(0, dp(6), 0, 0);
+            setupListLayout.addView(t);
+            return;
+        }
+        for (SetupCore.Item item : SetupCore.Item.values()) {
+            boolean ok = done[item.ordinal()];
+            TextView line = UiKit.label(this,
+                    (ok ? "✓ " : "× ") + item.title
+                            + (ok ? "（已开好）" : "\n" + item.why),
+                    13.5f, false,
+                    ok ? UiKit.textMuted(this) : UiKit.textPrimary(this));
+            line.setPadding(0, dp(8), 0, 0);
+            setupListLayout.addView(line);
+            if (!ok) {
+                LinearLayout row = UiKit.row(this);
+                Button go = UiKit.smallButton(this, item.actionLabel);
+                go.setOnClickListener(v -> openSetupItem(item));
+                row.addView(go);
+                if (item == SetupCore.Item.AUTOSTART
+                        || item == SetupCore.Item.WAKE_WIFI
+                        || item == SetupCore.Item.BACKGROUND_DATA) {
+                    Button mark = UiKit.smallButton(this, "我开好了");
+                    mark.setOnClickListener(v -> {
+                        markSetupDone(item);
+                        lastSetupSig = "";
+                        refreshSetupCard();
+                    });
+                    row.addView(mark);
+                }
+                setupListLayout.addView(row);
+            }
+        }
+    }
+
+    private String heartbeatLine() {
+        boolean listening = PayWatch.enabled(this)
+                && PayWatch.notificationAccessGranted(this);
+        String pay = listening ? "收款监听正常" : "收款监听未开启";
+        String health = ServerService.isRunning()
+                ? "网站运行中" : "网站未启动";
+        long lat = ServerService.tunnelLatencyMs();
+        if (ServerService.tunnelState() == ServerService.TunnelState.ON
+                && lat >= 0) {
+            health += "，别人打开延迟约 " + lat + " 毫秒";
+        }
+        return "心跳：" + health + "；" + pay + "。";
+    }
+
+    private void markSetupDone(SetupCore.Item item) {
+        String key = item == SetupCore.Item.AUTOSTART
+                ? "setup_autostart_done"
+                : item == SetupCore.Item.WAKE_WIFI
+                        ? "setup_wake_done" : "setup_bgdata_done";
+        AppState.prefs(this).edit().putBoolean(key, true).apply();
+        UiKit.toast(this, "好，这一项记为已开好。");
+    }
+
+    private void openSetupItem(SetupCore.Item item) {
+        try {
+            switch (item) {
+                case BATTERY:
+                    openBatterySettings();
+                    return;
+                case NOTIFICATION:
+                    if (Build.VERSION.SDK_INT >= 33
+                            && checkSelfPermission(
+                                    Manifest.permission.POST_NOTIFICATIONS)
+                                    != PackageManager.PERMISSION_GRANTED) {
+                        requestNotificationPermission();
+                    } else {
+                        startActivity(new Intent(
+                                Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE,
+                                        getPackageName()));
+                    }
+                    return;
+                case PAY_LISTENER:
+                    startActivity(new Intent(
+                            Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                    UiKit.toast(this, "找到「手机服务器」，打开它的通知使用权，"
+                            + "这样到账了才能自动确认。");
+                    return;
+                case AUTOSTART:
+                    openAutostartSettings();
+                    return;
+                case WAKE_WIFI:
+                    AppState.prefs(this).edit()
+                            .putBoolean("keepAwake", true).apply();
+                    UiKit.toast(this, "已打开保持唤醒。再到系统设置里把"
+                            + " Wi-Fi 休眠设为「始终保持连接」，"
+                            + "开好后回来点「我开好了」。");
+                    lastSetupSig = "";
+                    refreshSetupCard();
+                    return;
+                case BACKGROUND_DATA:
+                default:
+                    startActivity(new Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName())));
+                    UiKit.toast(this, "在「流量使用」里允许后台数据，"
+                            + "开好后回来点「我开好了」。");
+                    return;
+            }
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {
+                UiKit.toast(this, "打不开系统设置，请手动到设置里找「手机服务器」。");
+            }
+        }
+    }
+
+    private void openAutostartSettings() {
+        // vivo / iQOO OriginOS first, then common vendors, then app page.
+        String[][] targets = {
+                {"com.vivo.permissionmanager",
+                 "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+                {"com.iqoo.secure",
+                 "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"},
+                {"com.vivo.abe",
+                 "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity"},
+                {"com.miui.securitycenter",
+                 "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+                {"com.huawei.systemmanager",
+                 "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                {"com.coloros.safecenter",
+                 "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+        };
+        for (String[] t : targets) {
+            try {
+                Intent i = new Intent();
+                i.setClassName(t[0], t[1]);
+                startActivity(i);
+                UiKit.toast(this, "找到「手机服务器」，打开自启动和后台弹出，"
+                        + "开好后回来点「我开好了」。");
+                return;
+            } catch (Exception ignored) { }
+        }
+        try {
+            startActivity(new Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+            UiKit.toast(this, "在应用信息里打开自启动、后台弹出，"
+                    + "开好后回来点「我开好了」。");
+        } catch (Exception ignored) {
+            UiKit.toast(this, "请到系统设置的应用管理里找「手机服务器」，"
+                    + "打开自启动和后台弹出。");
+        }
+    }
+
+    /** Remind once per trigger when must-enable items are missing. */
+    private void maybeRemindSetup(String trigger) {
+        boolean[] done = setupDoneStates();
+        int missing = SetupCore.missingCount(done);
+        if (missing == 0) return;
+        String key = "setup_reminded_" + trigger;
+        if (AppState.safeBoolean(this, key, false)) return;
+        AppState.prefs(this).edit().putBoolean(key, true).apply();
+        StringBuilder msg = new StringBuilder(
+                "有几项没开好，网站可能被系统关掉，或者收不到到账：\n");
+        for (SetupCore.Item item : SetupCore.Item.values()) {
+            if (!done[item.ordinal()]) {
+                msg.append("\n· ").append(item.title);
+            }
+        }
+        msg.append("\n\n去「我的」页「稳定运行检查」，逐项点「去设置」开好就行。");
+        new AlertDialog.Builder(this)
+                .setTitle(SetupCore.cardTitle(missing))
+                .setMessage(msg.toString())
+                .setNegativeButton("知道了", null)
+                .setPositiveButton("现在去开", (d, w) -> {
+                    showTabSub(EasyCore.TAB_MINE,
+                            com.phoneserver.app.core.SubTabCore
+                                    .MINE_CHECK);
+                    setupExpanded = true;
+                    lastSetupSig = "";
+                    refreshSetupCard();
+                })
+                .show();
+    }
+
+
+    private void showNotifySwitches() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(4));
+        String[][] rows = {
+                {"收款到账通知（建议一直开）", Notify.KEY_NOTIFY_PAY},
+                {"新订单通知", Notify.KEY_NOTIFY_ORDER},
+                {"网址变化通知", Notify.KEY_NOTIFY_CHANNEL},
+                {"系统提醒通知", Notify.KEY_NOTIFY_SYSTEM},
+        };
+        for (String[] r : rows) {
+            Switch sw = new Switch(this);
+            sw.setText(r[0]);
+            sw.setTextSize(14);
+            sw.setChecked(Notify.isEnabled(this, r[1]));
+            final String key = r[1];
+            sw.setOnCheckedChangeListener((b, on) ->
+                    Notify.setEnabled(this, key, on));
+            box.addView(sw);
+        }
+        TextView tip = UiKit.label(this,
+                "常驻通知是网站运行的标志，关不掉；上面这些可以自己选。",
+                12.5f, false, UiKit.textMuted(this));
+        tip.setPadding(0, dp(8), 0, 0);
+        box.addView(tip);
+        new AlertDialog.Builder(this)
+                .setTitle("通知开关")
+                .setView(box)
+                .setPositiveButton("好了", null)
+                .show();
+    }
+
+    // ---- v2.6.6: beginner shop-opening guide, one question ----
+    // Professional step-by-step: each screen asks one thing, the
+    // button does it, settled steps are auto-checked and skipped,
+    // progress is saved so leaving and coming back resumes.
+
+    private void buildGuideCard(LinearLayout root) {
+        LinearLayout card = UiKit.card(this, root, "新手开店向导");
+        guideEntryText = UiKit.label(this, "", 14, false,
+                UiKit.textMuted(this));
+        guideEntryText.setPadding(0, dp(10), 0, 0);
+        card.addView(guideEntryText);
+        Button openBtn = UiKit.bigButton(this, "开始开店向导",
+                Color.parseColor("#1565C0"));
+        openBtn.setOnClickListener(v -> openGuide());
+        card.addView(openBtn);
+        refreshGuideEntry();
+    }
+
+    private void refreshGuideEntry() {
+        if (guideEntryText == null) return;
+        GuideCore.State st = loadGuideState();
+        GuideCore.Facts f = guideFacts();
+        String text;
+        if (st.finished) {
+            text = "已走完一遍。网站、网址、后台、收款、备份"
+                    + "都配好了；想再检查一遍随时点开。";
+        } else if (st.settledCount(f) > 0 || st.index > 0) {
+            text = "上次走到一半，已保存进度（"
+                    + st.progressText(f) + "）。点开接着走，"
+                    + "做好的会自动跳过。";
+        } else {
+            text = "共 12 步，每步只做一件事：源码、网址、启动、"
+                    + "必要设置、对外打开、后台、收款、备份。"
+                    + "一步一步来，不用自己找设置。";
+        }
+        UiKit.setTextIfChanged(guideEntryText, text);
+    }
+
+    private void maybePromptGuide() {
+        if (AppState.safeBoolean(this, "guide_prompted", false)) {
+            return;
+        }
+        AppState.prefs(this).edit()
+                .putBoolean("guide_prompted", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("新手开店向导")
+                .setMessage("共 12 步，每步只做一件事：有没有源码、"
+                        + "有没有网址名字、启动、必要设置、"
+                        + "让别人打开、进后台、收款码、备份。\n\n"
+                        + "做好的会自动跳过，中途退出下次接着走。")
+                .setPositiveButton("现在开始", (d, w) -> openGuide())
+                .setNegativeButton("以后再说", null)
+                .show();
+    }
+
+    private GuideCore.State loadGuideState() {
+        return GuideCore.State.decode(
+                AppState.safeInt(this, "guide_index", 0),
+                AppState.safeString(this, "guide_done", ""),
+                AppState.safeString(this, "guide_skipped", ""),
+                AppState.safeBoolean(this, "guide_finished", false));
+    }
+
+    private void saveGuideState() {
+        if (guideState == null) return;
+        AppState.prefs(this).edit()
+                .putInt("guide_index", guideState.index)
+                .putString("guide_done", guideState.encodeDone())
+                .putString("guide_skipped", guideState.encodeSkipped())
+                .putBoolean("guide_finished", guideState.finished)
+                .apply();
+        refreshGuideEntry();
+    }
+
+    private GuideCore.Facts guideFacts() {
+        GuideCore.Facts f = new GuideCore.Facts();
+        SiteStore.Site site = currentSiteCached();
+        f.hasSite = hasRealSite(site);
+        f.hasDomain = "custom".equals(AppState.domainMode(this))
+                && !AppState.customDomain(this).trim().isEmpty();
+        f.running = ServerService.isRunning();
+        f.setupDone = setupDoneStates();
+        f.publicOn = ServerService.tunnelState()
+                == ServerService.TunnelState.ON;
+        f.adminReady = hasAdminCreds(site);
+        f.hasQr = PayWatch.hasQr(this,
+                com.phoneserver.app.core.PayQrCore.CHANNEL_WECHAT)
+                || PayWatch.hasQr(this,
+                        com.phoneserver.app.core.PayQrCore.CHANNEL_ALIPAY);
+        f.payEnabled = PayWatch.enabled(this)
+                && PayWatch.notificationAccessGranted(this);
+        f.hasBackup = site != null
+                && store.latestSnapshot(site.id) != null;
+        return f;
+    }
+
+    /** Open the guide: 3-second opening screen, then the first
+        unsettled question (settled steps auto-skip). */
+    private void openGuide() {
+        guideState = loadGuideState();
+        GuideCore.Facts f = guideFacts();
+        if (!guideState.finished) {
+            guideState.index = guideState.nextUnsettled(
+                    guideState.index, f);
+            saveGuideState();
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setTag("guide-box");
+        box.setPadding(dp(24), dp(24), dp(24), dp(16));
+        ScrollView guideScroll = new ScrollView(this);
+        guideScroll.addView(box);
+        guideDialog = new AlertDialog.Builder(this)
+                .setView(guideScroll)
+                .setCancelable(true)
+                .create();
+        guideDialog.setOnCancelListener(d -> {
+            saveGuideState();
+            UiKit.toast(this, "进度已保存，下次点「新手开店向导」接着走。");
+        });
+        guideDialog.show();
+        renderGuideIntro(box, 3);
+    }
+
+    /**
+     * v2.10: no countdown splash. The guide opens on a plain intro
+     * with one 开始 button, so the shortcut lands on the function
+     * itself (the old 3-second colored countdown was exactly the
+     * kind of decoration the user asked to remove).
+     */
+    private void renderGuideIntro(LinearLayout box, int secondsLeft) {
+        if (guideDialog == null || !guideDialog.isShowing()) return;
+        box.removeAllViews();
+        TextView title = UiKit.label(this, GuideCore.INTRO_LINES[0],
+                20, true, UiKit.textPrimary(this));
+        box.addView(title);
+        for (int i = 1; i < GuideCore.INTRO_LINES.length; i++) {
+            TextView line = UiKit.label(this, GuideCore.INTRO_LINES[i],
+                    14.5f, false, UiKit.textMuted(this));
+            line.setPadding(0, dp(8), 0, 0);
+            box.addView(line);
+        }
+        TextView progress = UiKit.label(this,
+                guideState.progressText(guideFacts()),
+                13.5f, false, UiKit.textMuted(this));
+        progress.setPadding(0, dp(14), 0, 0);
+        box.addView(progress);
+        Button nowBtn = UiKit.smallButton(this,
+                guideState.index > 0 ? "继续向导" : "开始向导");
+        nowBtn.setOnClickListener(v -> renderGuideStep(box));
+        box.addView(nowBtn);
+    }
+
+    /** After returning from system settings / other screens, if the
+        current question is now settled, check it and move on. */
+    private void guideAdvanceIfSettled() {
+        if (guideState == null) guideState = loadGuideState();
+        GuideCore.Facts f = guideFacts();
+        GuideCore.Step cur = GuideCore.STEPS[guideState.index];
+        if (cur != GuideCore.Step.DONE
+                && guideState.isSettled(cur, f)
+                && !guideState.skipped.contains(cur)) {
+            UiKit.toast(this, "✓ " + cur.title + "，已完成。");
+            guideState.completeCurrent(f);
+            saveGuideState();
+        }
+        if (guideDialog != null && guideDialog.isShowing()) {
+            android.view.View decor = guideDialog.getWindow()
+                    .getDecorView();
+            LinearLayout box = findGuideBox(decor);
+            if (box != null) renderGuideStep(box);
+        }
+    }
+
+    private LinearLayout findGuideBox(android.view.View v) {
+        if (v instanceof LinearLayout
+                && "guide-box".equals(v.getTag())) {
+            return (LinearLayout) v;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                LinearLayout r = findGuideBox(g.getChildAt(i));
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
+    private void renderGuideStep(LinearLayout box) {
+        if (guideDialog == null || !guideDialog.isShowing()) return;
+        box.setTag("guide-box");
+        if (guideState == null) guideState = loadGuideState();
+        GuideCore.Facts f = guideFacts();
+        GuideCore.Step step = GuideCore.STEPS[guideState.index];
+        boolean settled = step != GuideCore.Step.DONE
+                && guideState.isSettled(step, f);
+        box.removeAllViews();
+
+        // Progress bar: settled share of the 12 work steps.
+        LinearLayout barOuter = new LinearLayout(this);
+        barOuter.setOrientation(LinearLayout.HORIZONTAL);
+        barOuter.setBackground(UiKit.solid(
+                UiKit.surfaceMuted(this), dp(4)));
+        barOuter.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
+        View barFill = new View(this);
+        barFill.setBackground(UiKit.solid(UiKit.accent(this), dp(4)));
+        int settledN = guideState.settledCount(f);
+        barFill.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT,
+                guideState.workStepCount() == 0 ? 0
+                        : (float) settledN
+                                / guideState.workStepCount()));
+        View barRest = new View(this);
+        barRest.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT,
+                1f - (guideState.workStepCount() == 0 ? 0
+                        : (float) settledN
+                                / guideState.workStepCount())));
+        barOuter.addView(barFill);
+        barOuter.addView(barRest);
+        box.addView(barOuter);
+        TextView prog = UiKit.label(this,
+                guideState.progressText(f)
+                        + (settled ? " · 这一项已完成 ✓" : ""),
+                12.5f, false, UiKit.textMuted(this));
+        prog.setPadding(0, dp(8), 0, 0);
+        box.addView(prog);
+
+        TextView kicker = UiKit.label(this, step.kicker, 13, true,
+                UiKit.accentBlue(this));
+        kicker.setPadding(0, dp(16), 0, 0);
+        box.addView(kicker);
+        TextView title = UiKit.label(this, step.title, 24, true,
+                UiKit.textPrimary(this));
+        title.setPadding(0, dp(6), 0, 0);
+        title.setLineSpacing(0, 1.25f);
+        box.addView(title);
+        TextView body = UiKit.label(this, guideStepBody(step, f),
+                15.5f, false, UiKit.textMuted(this));
+        body.setPadding(0, dp(10), 0, dp(6));
+        body.setLineSpacing(0, 1.45f);
+        box.addView(body);
+
+        if (step == GuideCore.Step.DONE) {
+            SiteStore.Site site = currentSiteCached();
+            for (String line : GuideCore.summaryLines(f,
+                    ServerService.tunnelUrl(),
+                    site == null ? "" : site.name)) {
+                TextView tv = UiKit.label(this, line, 14.5f, false,
+                        UiKit.textPrimary(this));
+                tv.setPadding(0, dp(6), 0, 0);
+                tv.setTextIsSelectable(true);
+                box.addView(tv);
+            }
+        }
+
+        Button primary = UiKit.bigButton(this, step.primary,
+                Color.parseColor("#1565C0"));
+        primary.setOnClickListener(v -> guidePrimary(box, step));
+        box.addView(primary);
+        if (!step.secondary.isEmpty()) {
+            Button secondary = UiKit.secondaryBigButton(this,
+                    step.secondary);
+            secondary.setOnClickListener(
+                    v -> guideSecondary(box, step));
+            box.addView(secondary);
+        }
+        if (settled) {
+            Button next = UiKit.secondaryBigButton(this, "下一题");
+            next.setOnClickListener(v -> {
+                guideState.completeCurrent(guideFacts());
+                saveGuideState();
+                renderGuideStep(box);
+            });
+            box.addView(next);
+        }
+
+        LinearLayout navRow = UiKit.row(this);
+        if (guideState.index > 0) {
+            Button backBtn = UiKit.smallButton(this, "上一步");
+            backBtn.setOnClickListener(v -> {
+                guideState.back();
+                saveGuideState();
+                renderGuideStep(box);
+            });
+            navRow.addView(backBtn);
+        }
+        if (step != GuideCore.Step.DONE) {
+            Button skipBtn = UiKit.smallButton(this, "跳过这步");
+            skipBtn.setOnClickListener(v -> {
+                guideState.skipCurrent(guideFacts());
+                saveGuideState();
+                renderGuideStep(box);
+            });
+            navRow.addView(skipBtn);
+        }
+        Button exitBtn = UiKit.smallButton(this, "先退出");
+        exitBtn.setOnClickListener(v -> {
+            saveGuideState();
+            guideDialog.dismiss();
+            UiKit.toast(this, "进度已保存，下次点「新手开店向导」接着走。");
+        });
+        navRow.addView(exitBtn);
+        box.addView(navRow);
+    }
+
+    private String guideStepBody(GuideCore.Step step, GuideCore.Facts f) {
+        switch (step) {
+            case PUBLIC:
+                if (f.publicOn) {
+                    return "网址已生成：" + ServerService.tunnelUrl()
+                            + "\n复制发给别人，对方用浏览器就能打开。"
+                            + "手机要一直开机、联网。";
+                }
+                return step.body;
+            case PAY_QR:
+                if (f.hasQr && !f.payEnabled) {
+                    return "收款码已上传。再打开自动确认："
+                            + "点下面按钮进收款系统，打开监听开关，"
+                            + "并确认通知使用权已开。";
+                }
+                return step.body;
+            default:
+                SetupCore.Item item = step.setupItem();
+                if (item != null) {
+                    return item.title + "。\n" + item.why
+                            + "\n点「去设置」开好，回来会自动打勾"
+                            + "并进入下一步。";
+                }
+                return step.body;
+        }
+    }
+
+    private void guideCompleteAndNext(LinearLayout box) {
+        guideState.completeCurrent(guideFacts());
+        saveGuideState();
+        renderGuideStep(box);
+    }
+
+    private void guidePrimary(LinearLayout box, GuideCore.Step step) {
+        switch (step) {
+            case SOURCE:
+                guideDialog.dismiss();
+                pickZip(null);
+                UiKit.toast(this, "选好源码 zip 放进来后，"
+                        + "回首页点「新手开店向导」接着走。");
+                break;
+            case DOMAIN:
+                guideDialog.dismiss();
+                goAdvanced(3);
+                UiKit.toast(this, "在这里配固定网址。配好后回首页，"
+                        + "点「新手开店向导」接着走。");
+                break;
+            case START:
+                if (ServerService.isRunning()) {
+                    guideCompleteAndNext(box);
+                } else {
+                    startSitePlain();
+                    handler.postDelayed(() -> {
+                        if (alive() && guideDialog != null
+                                && guideDialog.isShowing()) {
+                            guideAdvanceIfSettled();
+                        }
+                    }, 2500);
+                    UiKit.toast(this, "正在启动，稍等几秒…");
+                }
+                break;
+            case SETUP_BATTERY:
+            case SETUP_NOTIFICATION:
+            case SETUP_PAY_LISTENER:
+            case SETUP_AUTOSTART:
+            case SETUP_WAKE:
+                openSetupItem(step.setupItem());
+                if (step == GuideCore.Step.SETUP_WAKE) {
+                    handler.postDelayed(() -> {
+                        if (alive() && guideDialog != null
+                                && guideDialog.isShowing()) {
+                            guideAdvanceIfSettled();
+                        }
+                    }, 600);
+                }
+                break;
+            case PUBLIC:
+                if (ServerService.tunnelState()
+                        == ServerService.TunnelState.ON) {
+                    copyEasyAddress();
+                } else if (ServerService.tunnelState()
+                        == ServerService.TunnelState.CONNECTING) {
+                    UiKit.toast(this, "网址正在生成，稍等几秒…");
+                } else if (!ServerService.isRunning()) {
+                    UiKit.toast(this, "网站还没启动，先回上一步启动。");
+                } else {
+                    togglePublicAccess();
+                    handler.postDelayed(() -> {
+                        if (alive() && guideDialog != null
+                                && guideDialog.isShowing()) {
+                            guideAdvanceIfSettled();
+                        }
+                    }, 3000);
+                }
+                break;
+            case ADMIN: {
+                SiteStore.Site site = currentSiteCached();
+                if (site == null) {
+                    UiKit.toast(this, "还没有网站，先回第一步。");
+                } else {
+                    guideDialog.dismiss();
+                    openSiteAdmin(site);
+                    UiKit.toast(this, "看完后台回来，"
+                            + "点「新手开店向导」接着走。");
+                }
+                break;
+            }
+            case PAY_QR:
+                guideDialog.dismiss();
+                PayWatchUi.show(this);
+                UiKit.toast(this, "上传微信 / 支付宝收款码，"
+                        + "打开自动确认，保存后自动同步到商城。"
+                        + "回来点「新手开店向导」接着走。");
+                break;
+            case BACKUP: {
+                SiteStore.Site site = currentSiteCached();
+                if (site == null) {
+                    UiKit.toast(this, "还没有网站，先回第一步。");
+                } else {
+                    guideDialog.dismiss();
+                    showBackupDialog(site);
+                    UiKit.toast(this, "导出整站备份存好后，"
+                            + "回来点「新手开店向导」看汇总。");
+                }
+                break;
+            }
+            case DONE:
+            default:
+                guideState.finished = true;
+                saveGuideState();
+                guideDialog.dismiss();
+                showTab(EasyCore.TAB_HOME);
+                break;
+        }
+    }
+
+    private void guideSecondary(LinearLayout box, GuideCore.Step step) {
+        switch (step) {
+            case SOURCE:
+                installBundledTemplate(box);
+                break;
+            case DOMAIN:
+                UiKit.toast(this, "好，先用免费生成的网址，"
+                        + "第 9 步会生成。");
+                guideCompleteAndNext(box);
+                break;
+            case PUBLIC:
+                copyEasyAddress();
+                break;
+            case ADMIN: {
+                SiteStore.Site site = currentSiteCached();
+                if (site == null) {
+                    UiKit.toast(this, "还没有网站，先回第一步。");
+                } else {
+                    showAdminSettings(site, () -> {
+                        if (guideDialog != null
+                                && guideDialog.isShowing()) {
+                            guideAdvanceIfSettled();
+                        }
+                    });
+                }
+                break;
+            }
+            case PAY_QR: {
+                SiteStore.Site site = currentSiteCached();
+                if (site == null) {
+                    UiKit.toast(this, "还没有网站，先回第一步。");
+                } else {
+                    guideDialog.dismiss();
+                    openSiteAdmin(site);
+                    UiKit.toast(this, "在后台支付设置里配商户。"
+                            + "配好回来点「新手开店向导」，"
+                            + "这步可以跳过。");
+                }
+                break;
+            }
+            case DONE:
+                guideState.restart();
+                saveGuideState();
+                renderGuideStep(box);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** No source? Install the bundled card-shop template in one tap. */
+    private void installBundledTemplate(LinearLayout box) {
+        UiKit.toast(this, "正在装现成的发卡商城模板，稍等…");
+        new Thread(() -> {
+            try {
+                SiteStore.ImportResult result;
+                try (InputStream in = getAssets().open(
+                        "templates/faka-app-ready.zip")) {
+                    result = store.importZip(in,
+                            "发卡商城模板.zip", null);
+                }
+                AppState.setCurrentSiteId(this, result.site.id);
+                AppState.prefs(this).edit()
+                        .putBoolean("easyHasSite", true).apply();
+                AppState.appendLog(this,
+                        "向导装好内置发卡商城模板");
+                runOnUiThread(() -> {
+                    if (!alive()) return;
+                    refreshAll();
+                    UiKit.toast(this, "发卡商城模板装好了，"
+                            + "不用填任何设置。");
+                    if (guideDialog != null
+                            && guideDialog.isShowing()) {
+                        guideCompleteAndNext(box);
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (alive()) {
+                        UiKit.toast(this, EasyCore.errorText(
+                                "模板没装上",
+                                "点「有，上传源码 zip」自己选源码，"
+                                        + "或者稍后再试。"));
+                    }
+                });
+            }
+        }, "guide-template").start();
+    }
+
+    // EASY-UI-END
+
+    // ---- v2.6.5: in-app update flow (dialogs; logic in
+    // core/UpdateCore, network/file/install in UpdateManager) ----
+
+    /** Deep link phoneserver://update or the notification tap:
+     *  check right away against the built-in address. v2.10.2:
+     *  any address parameter on the link is ignored, so a link
+     *  cannot redirect updates to another source. */
+    private void handleUpdateIntent(Intent intent) {
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data != null) {
+            if (UpdateCore.isUpdateDeepLink(data.toString())) {
+                UiKit.toast(this, UpdateCore.checkingText());
+                checkForUpdate(true);
+                return;
+            }
+            if ("phoneserver".equals(data.getScheme())) {
+                UiKit.toast(this, "这个链接不对或已过期，"
+                        + "让我重新发一个。");
+                return;
+            }
+        }
+        if (intent.getBooleanExtra(
+                UpdateManager.EXTRA_OPEN_UPDATE, false)) {
+            intent.removeExtra(UpdateManager.EXTRA_OPEN_UPDATE);
+            if (downloadedUpdateApk != null
+                    && downloadedUpdateApk.isFile()
+                    && pendingUpdateManifest != null) {
+                showInstallReadyDialog();
+            } else {
+                checkForUpdate(true);
+            }
+        }
+    }
+
+    private void checkForUpdate(boolean manual) {
+        String url = UpdateManager.manifestUrl(this);
+        if (url == null || url.isEmpty()) {
+            if (!manual) return;
+            new AlertDialog.Builder(this)
+                    .setTitle("检查更新")
+                    .setMessage(UpdateCore.currentVersionText(
+                            UpdateManager.currentVersionName(this),
+                            UpdateManager.currentVersionCode(this))
+                            + "\n\n" + UpdateCore.noManifestUrlText())
+                    .setPositiveButton("打开更新设置",
+                            (d, w) -> showUpdateSettings())
+                    .setNegativeButton("知道了", null)
+                    .show();
+            return;
+        }
+        if (manual) UiKit.toast(this, UpdateCore.checkingText());
+        UpdateManager.check(this, url, (manifest, decision, error) ->
+                handler.post(() -> {
+                    if (!alive()) return;
+                    if (error != null) {
+                        if (!manual) return;
+                        new AlertDialog.Builder(this)
+                                .setTitle("检查更新没成功")
+                                .setMessage(error)
+                                .setPositiveButton("再试一次",
+                                        (d, w) -> checkForUpdate(true))
+                                .setNeutralButton("更新设置",
+                                        (d, w) -> showUpdateSettings())
+                                .setNegativeButton("关闭", null)
+                                .show();
+                        return;
+                    }
+                    if (decision == UpdateCore.Decision.UP_TO_DATE) {
+                        AppState.prefs(this).edit().remove(
+                                "update_available_code").apply();
+                        refreshUpdateBadge();
+                        if (!manual) return;
+                        new AlertDialog.Builder(this)
+                                .setTitle("检查更新")
+                                .setMessage(UpdateCore.upToDateText(
+                                        UpdateManager
+                                                .currentVersionName(this)))
+                                .setPositiveButton("好了", null)
+                                .show();
+                        return;
+                    }
+                    pendingUpdateManifest = manifest;
+                    AppState.prefs(this).edit().putInt(
+                            "update_available_code",
+                            manifest.versionCode).apply();
+                    refreshUpdateBadge();
+                    showUpdateAvailableDialog(manifest, decision);
+                }));
+    }
+
+    private void showUpdateAvailableDialog(
+            UpdateCore.Manifest manifest,
+            UpdateCore.Decision decision) {
+        String body = UpdateCore.updateAvailableBody(manifest,
+                UpdateManager.currentVersionName(this));
+        if (decision == UpdateCore.Decision.UPDATE_FORCED) {
+            body += "\n\n你现在的版本比较旧，这次建议直接更新。";
+        }
+        if (UpdateManager.wifiOnly(this)
+                && !UpdateManager.onWifi(this)) {
+            body += "\n\n提醒：你设置了只用 Wi-Fi 下载，"
+                    + "现在没连 Wi-Fi，点下载会先让你确认用流量。";
+        }
+        if (!UpdateManager.canInstall(this)) {
+            body += "\n\n" + UpdateCore.installPermissionText();
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(UpdateCore.updateAvailableTitle(manifest))
+                .setMessage(body)
+                .setPositiveButton("下载并安装",
+                        (d, w) -> confirmUpdateDownload(manifest));
+        if (decision == UpdateCore.Decision.UPDATE_FORCED) {
+            builder.setNegativeButton("先不更新", null);
+        } else {
+            builder.setNegativeButton("以后再说", null);
+        }
+        builder.show();
+    }
+
+    private void confirmUpdateDownload(UpdateCore.Manifest manifest) {
+        pendingUpdateManifest = manifest;
+        if (!UpdateManager.canInstall(this)) {
+            awaitingInstallPermission = true;
+            new AlertDialog.Builder(this)
+                    .setTitle("先允许安装新版本")
+                    .setMessage(UpdateCore.installPermissionText())
+                    .setPositiveButton("去允许", (d, w) -> {
+                        try {
+                            startActivity(UpdateManager
+                                    .installPermissionIntent(this));
+                        } catch (Exception e) {
+                            UiKit.toast(this, "打不开那个设置页面，"
+                                    + "请到手机设置里搜「安装未知应用」，"
+                                    + "允许手机服务器。");
+                        }
+                    })
+                    .setNegativeButton("先不更新", (d, w) ->
+                            awaitingInstallPermission = false)
+                    .show();
+            return;
+        }
+        if (UpdateManager.wifiOnly(this)
+                && !UpdateManager.onWifi(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("现在没连 Wi-Fi")
+                    .setMessage("你设置了只用 Wi-Fi 下载更新。"
+                            + "新版本约 "
+                            + UpdateCore.formatSize(manifest.size)
+                            + "，用流量下载会消耗流量。继续吗？")
+                    .setPositiveButton("用流量下载",
+                            (d, w) -> startUpdateDownload(manifest))
+                    .setNegativeButton("等连上 Wi-Fi", null)
+                    .show();
+            return;
+        }
+        startUpdateDownload(manifest);
+    }
+
+    /** Snapshot the site first, then background download with a
+     *  progress dialog the user may dismiss (notification keeps
+     *  showing progress; completion notifies + offers install). */
+    private void startUpdateDownload(UpdateCore.Manifest manifest) {
+        if (UpdateManager.isDownloading()) {
+            UiKit.toast(this, "已经在下载了，看通知栏进度。");
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(16), dp(24), dp(8));
+        updateProgressText = UiKit.label(this,
+                "正在先备份你的网站…", 15, false,
+                UiKit.textPrimary(this));
+        box.addView(updateProgressText);
+        updateProgressBar = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        updateProgressBar.setMax(100);
+        updateProgressBar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        barLp.topMargin = dp(14);
+        updateProgressBar.setLayoutParams(barLp);
+        box.addView(updateProgressBar);
+        updateProgressDialog = new AlertDialog.Builder(this)
+                .setTitle("更新到 v" + manifest.versionName)
+                .setView(box)
+                .setPositiveButton("后台下载", null)
+                .setNegativeButton("取消下载", (d, w) ->
+                        UpdateManager.cancelDownload())
+                .setCancelable(false)
+                .create();
+        updateProgressDialog.show();
+
+        new Thread(() -> {
+            String snapshotText =
+                    UpdateManager.snapshotBeforeUpdate(this);
+            handler.post(() -> {
+                if (!alive()) return;
+                if (updateProgressText != null) {
+                    updateProgressText.setText(snapshotText
+                            + "\n\n开始下载新版本…");
+                }
+            });
+            UpdateManager.download(this, manifest,
+                    new UpdateManager.DownloadListener() {
+                        @Override
+                        public void onProgress(int percent, long done,
+                                               long total) {
+                            handler.post(() -> {
+                                if (!alive()) return;
+                                if (updateProgressBar != null) {
+                                    updateProgressBar
+                                            .setIndeterminate(
+                                                    percent < 0);
+                                    if (percent >= 0) {
+                                        updateProgressBar
+                                                .setProgress(percent);
+                                    }
+                                }
+                                if (updateProgressText != null) {
+                                    updateProgressText.setText(
+                                            UpdateCore.downloadingText(
+                                                    percent, done,
+                                                    total)
+                                            + "\n下完会自动检查文件，"
+                                            + "没问题就弹出安装。");
+                                }
+                            });
+                        }
+
+                        @Override
+                        public void onStatus(String text) {
+                            handler.post(() -> {
+                                if (!alive()) return;
+                                if (updateProgressText != null) {
+                                    updateProgressText.setText(text);
+                                }
+                            });
+                        }
+
+                        @Override
+                        public void onDone(java.io.File apk,
+                                           boolean verified,
+                                           String error) {
+                            handler.post(() -> {
+                                if (updateProgressDialog != null
+                                        && updateProgressDialog
+                                                .isShowing()) {
+                                    updateProgressDialog.dismiss();
+                                }
+                                if (!alive()) return;
+                                if (verified && apk != null) {
+                                    downloadedUpdateApk = apk;
+                                    pendingUpdateManifest = manifest;
+                                    showInstallReadyDialog();
+                                } else {
+                                    new AlertDialog.Builder(
+                                            MainActivity.this)
+                                            .setTitle("下载没完成")
+                                            .setMessage(error == null
+                                                    ? "稍后再试一次，"
+                                                            + "会接着下。"
+                                                    : error)
+                                            .setPositiveButton(
+                                                    "继续下载",
+                                                    (d, w) ->
+                                                            startUpdateDownload(
+                                                                    manifest))
+                                            .setNegativeButton(
+                                                    "关闭", null)
+                                            .show();
+                                }
+                            });
+                        }
+                    });
+        }, "update-snapshot").start();
+    }
+
+    private void showInstallReadyDialog() {
+        String ver = pendingUpdateManifest == null ? ""
+                : pendingUpdateManifest.versionName;
+        new AlertDialog.Builder(this)
+                .setTitle("新版本下载好了")
+                .setMessage("v" + ver + " 已下载并检查通过。"
+                        + "点「安装新版本」，手机会弹出安装确认，"
+                        + "再点「安装」就行。网站、商品、订单都在，"
+                        + "不用重新上传；更新前也已自动备份。")
+                .setPositiveButton("安装新版本", (d, w) -> {
+                    if (downloadedUpdateApk != null
+                            && !UpdateManager.install(this,
+                                    downloadedUpdateApk)) {
+                        UiKit.toast(this, "打不开安装页面，"
+                                + "请确认已允许本应用安装新版本。");
+                    }
+                })
+                .setNegativeButton("稍后安装", null)
+                .show();
+    }
+
+    /**
+     * Update settings (v2.10.2): current version + two switches
+     * only. The update address used to be shown here in plain
+     * text and editable; the user asked for that entry to be
+     * removed entirely so other installers can neither see nor
+     * change where updates come from.
+     */
+    private void showUpdateSettings() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(12), dp(24), dp(4));
+        TextView intro = UiKit.label(this,
+                UpdateCore.currentVersionText(
+                        UpdateManager.currentVersionName(this),
+                        UpdateManager.currentVersionCode(this))
+                        + "\n有新版本时 APP 会通知你，点开就能"
+                        + "在 APP 里下载安装，网站和数据都在，"
+                        + "不用自己找安装包。",
+                14, false, UiKit.textMuted(this));
+        intro.setLineSpacing(0, 1.35f);
+        box.addView(intro);
+        Switch autoSwitch = new Switch(this);
+        autoSwitch.setText("每天自动检查新版本（有新版通知我）");
+        autoSwitch.setChecked(UpdateManager.autoCheck(this));
+        autoSwitch.setPadding(0, dp(14), 0, 0);
+        box.addView(autoSwitch);
+        Switch wifiSwitch = new Switch(this);
+        wifiSwitch.setText("只用 Wi-Fi 下载更新（省流量）");
+        wifiSwitch.setChecked(UpdateManager.wifiOnly(this));
+        wifiSwitch.setPadding(0, dp(10), 0, 0);
+        box.addView(wifiSwitch);
+
+        new AlertDialog.Builder(this)
+                .setTitle("更新设置")
+                .setView(box)
+                .setPositiveButton("保存并检查", (d, w) -> {
+                    saveUpdateSettings(autoSwitch, wifiSwitch);
+                    checkForUpdate(true);
+                })
+                .setNeutralButton("只保存", (d, w) -> {
+                    saveUpdateSettings(autoSwitch, wifiSwitch);
+                    UiKit.toast(this, "更新设置已保存。");
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void saveUpdateSettings(Switch autoSwitch,
+                                    Switch wifiSwitch) {
+        UpdateManager.setAutoCheck(this, autoSwitch.isChecked());
+        UpdateManager.setWifiOnly(this, wifiSwitch.isChecked());
+        refreshUpdateCards();
+    }
+
+
+    private LinearLayout statBox(String caption) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(6), dp(10), dp(6), dp(10));
+        box.setBackground(UiKit.solid(UiKit.surfaceMuted(this), dp(10)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.rightMargin = dp(8);
+        box.setLayoutParams(lp);
+        TextView val = UiKit.label(this, "—", 16, true, UiKit.textPrimary(this));
+        val.setGravity(Gravity.CENTER);
+        box.addView(val);
+        TextView cap = UiKit.label(this, caption, 11.5f, false, UiKit.textMuted(this));
+        cap.setGravity(Gravity.CENTER);
+        cap.setPadding(0, dp(2), 0, 0);
+        box.addView(cap);
+        box.setTag(val);
+        return box;
+    }
+
+    private void buildServerPanel(LinearLayout root) {
+        // ---- Hero dashboard card ----
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(dp(16), dp(16), dp(16), dp(16));
+        hero.setBackground(UiKit.glass(this, 14));
+        hero.setElevation(0);
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroLp.topMargin = dp(10);
+        hero.setLayoutParams(heroLp);
+
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusDot = new UiKit.PulseDot(this);
+        statusRow.addView(statusDot);
+        statusText = UiKit.label(this, "已停止", 18, true, UiKit.textPrimary(this));
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.leftMargin = dp(8);
+        statusText.setLayoutParams(stLp);
+        statusRow.addView(statusText);
+        View spacer = new View(this);
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(
+                0, 1, 1f));
+        statusRow.addView(spacer);
+        statusRow.addView(UiKit.chip(this, "同一 Wi-Fi + 别人也能打开", UiKit.textMuted(this)));
+        hero.addView(statusRow);
+
+        currentSiteText = UiKit.label(this, "", 13, false,
+                UiKit.textMuted(this));
+        currentSiteText.setPadding(0, dp(8), 0, 0);
+        hero.addView(currentSiteText);
+
+        LinearLayout statsRow = new LinearLayout(this);
+        statsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        srLp.topMargin = dp(16);
+        statsRow.setLayoutParams(srLp);
+        LinearLayout upBox = statBox("运行时长");
+        LinearLayout reqBox = statBox("今日/总访问");
+        LinearLayout bytesBox = statBox("已发送");
+        ((LinearLayout.LayoutParams) bytesBox.getLayoutParams()).rightMargin = 0;
+        uptimeVal = (TextView) upBox.getTag();
+        requestsVal = (TextView) reqBox.getTag();
+        requestsVal.setTextSize(13);
+        bytesVal = (TextView) bytesBox.getTag();
+        statsRow.addView(upBox);
+        statsRow.addView(reqBox);
+        statsRow.addView(bytesBox);
+        hero.addView(statsRow);
+
+        statsText = UiKit.label(this, "", 12.5f, false,
+                UiKit.textMuted(this));
+        statsText.setPadding(0, dp(8), 0, 0);
+        hero.addView(statsText);
+        root.addView(hero);
+
+        // Primary actions
+        startStopBtn = UiKit.bigButton(this, "启动网站",
+                Color.parseColor("#1565C0"));
+        startStopBtn.setOnClickListener(v -> toggleServer());
+        root.addView(startStopBtn);
+        Button uploadBtn = UiKit.bigButton(this, "上传源码 zip",
+                Color.parseColor("#2E7D32"));
+        uploadBtn.setOnClickListener(v -> pickZip(null));
+        root.addView(uploadBtn);
+        Button sampleBtn = UiKit.smallButton(this, "先用示例网站试试");
+        sampleBtn.setOnClickListener(v -> useSampleSite());
+        LinearLayout sampleRow = UiKit.row(this);
+        sampleRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        sampleRow.addView(sampleBtn);
+        root.addView(sampleRow);
+
+        // ---- Address card ----
+        LinearLayout addrCard = UiKit.card(this, root, "网站网址");
+        UiKit.help(this, addrCard, "server-address",
+                "本机地址是这台手机自己打开用的；局域网地址给同一 Wi-Fi "
+                + "下的电脑/手机打开。打不开或空白时点下面的「本机自检」，"
+                + "它会告诉你服务器和 PHP 哪一步出了问题。");
+        addrCard.addView(addressBlock("这台手机自己打开的网址", true));
+        addrCard.addView(addressBlock("同一 Wi-Fi 的人打开的网址", false));
+        LinearLayout addrRow = UiKit.row(this);
+        Button copyBtn = UiKit.smallButton(this, "复制网址");
+        copyBtn.setOnClickListener(v -> copyAddress());
+        Button openBtn = UiKit.smallButton(this, "自己先看看");
+        openBtn.setOnClickListener(v -> openInBrowser());
+        Button restartBtn = UiKit.smallButton(this, "重新启动网站");
+        restartBtn.setOnClickListener(v -> {
+            saveSettingsFromUi();
+            ServerService.restart(this);
+            UiKit.toast(this, "正在重新启动网站…");
+        });
+        addrRow.addView(copyBtn);
+        addrRow.addView(openBtn);
+        addrRow.addView(restartBtn);
+        addrCard.addView(addrRow);
+        Button selfCheckBtn = UiKit.smallButton(this,
+                "打不开或空白？检查一下");
+        selfCheckBtn.setOnClickListener(v -> runSelfCheck());
+        addrCard.addView(selfCheckBtn);
+        // v2.5.3: straight into the current site's own admin.
+        // v2.5.5: plus 后台设置 for the auto-login account.
+        LinearLayout adminRow = UiKit.row(this);
+        Button adminBtn = UiKit.smallButton(this, "进入网站后台");
+        adminBtn.setOnClickListener(v -> openSiteAdmin(currentSiteCached()));
+        adminBtn.setOnLongClickListener(v -> {
+            SiteStore.Site s = currentSiteCached();
+            if (s != null) showAdminSettings(s, null);
+            return true;
+        });
+        Button adminSetBtn = UiKit.smallButton(this, "后台设置");
+        adminSetBtn.setOnClickListener(v -> {
+            SiteStore.Site s = currentSiteCached();
+            if (s == null) {
+                UiKit.toast(this, "还没有网站，先上传源码 zip。");
+            } else {
+                showAdminSettings(s, null);
+            }
+        });
+        adminRow.addView(adminBtn);
+        adminRow.addView(adminSetBtn);
+        addrCard.addView(adminRow);
+
+        // ---- Public access card ----
+        LinearLayout publicCard = UiKit.card(this, root, "让别人也能打开（不用同一 Wi-Fi）");
+        UiKit.riskHelp(this, publicCard, "server-public",
+                "开启前建议设置访问密码。",
+                "不用同一个 Wi-Fi：开启后生成外网网址，任何网络都能打开。"
+                + "没有域名时先试访客直接进网站、无提示页的通道"
+                + "（localhost.run、Cloudflare），连不上再用 Pinggy、"
+                + "Serveo（访客第一次会先看到英文提示页，点 Enter site 就能进，"
+                + "这是免费通道的规定关不掉）、bore；开启时会先给各条通道"
+                + "测速选最快的，运行中会探活、断了自动换、快到期提前换新网址；"
+                + "免费通道服务器在国外，慢的时候关掉 VPN、换 Wi-Fi/流量对比；"
+                + "有自己的域名去「域名」页配置固定网址，固定网址没有提示页。"
+                + "开启前强烈建议设置访问密码。");
+        LinearLayout pubStatusRow = UiKit.row(this);
+        publicDot = new UiKit.PulseDot(this);
+        pubStatusRow.addView(publicDot);
+        publicStatusText = UiKit.label(this, "未开启", 17, true,
+                UiKit.textMuted(this));
+        LinearLayout.LayoutParams psLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        psLp.leftMargin = dp(6);
+        publicStatusText.setLayoutParams(psLp);
+        pubStatusRow.addView(publicStatusText);
+        publicCard.addView(pubStatusRow);
+        publicUrlText = UiKit.label(this, "", 14.5f, true, UiKit.accentBlue(this));
+        publicUrlText.setTextIsSelectable(true);
+        UiKit.styleAddress(this, publicUrlText);
+        publicCard.addView(publicUrlText);
+        publicToggleBtn = UiKit.bigButton(this, "让别人也能打开",
+                Color.parseColor("#EF6C00"));
+        publicToggleBtn.setOnClickListener(v -> togglePublicAccess());
+        publicCard.addView(publicToggleBtn);
+        LinearLayout publicRow = UiKit.row(this);
+        Button copyPublicBtn = UiKit.smallButton(this, "复制网址");
+        copyPublicBtn.setOnClickListener(v -> copyPublicAddress());
+        Button sharePublicBtn = UiKit.smallButton(this, "发给别人");
+        sharePublicBtn.setOnClickListener(v -> sharePublicAddress());
+        Button domainBtn = UiKit.smallButton(this, "固定网址设置");
+        domainBtn.setOnClickListener(v -> showTabSub(EasyCore.TAB_MY_SITES,
+                    com.phoneserver.app.core.SubTabCore.SITES_DOMAIN));
+        publicRow.addView(copyPublicBtn);
+        publicRow.addView(sharePublicBtn);
+        publicRow.addView(domainBtn);
+        publicCard.addView(publicRow);
+        publicSwitchBtn = UiKit.smallButton(this,
+                "测速换最快（网址会变）");
+        publicSwitchBtn.setOnClickListener(v -> switchPublicChannel());
+        publicSwitchBtn.setVisibility(View.GONE);
+        publicCard.addView(publicSwitchBtn);
+        Button diagBtn = UiKit.smallButton(this,
+                "连不上？检查一下卡在哪");
+        diagBtn.setOnClickListener(v -> runTunnelDiag());
+        publicCard.addView(diagBtn);
+
+        // ---- Settings card ----
+        LinearLayout settingsCard = UiKit.card(this, root, "网站设置（一般不用改）");
+        settingsCard.addView(UiKit.label(this, "网址后面的数字（端口，一般不用改，比如 8080）",
+                14, false, UiKit.textMuted(this)));
+        portEdit = new EditText(this);
+        portEdit.setInputType(InputType.TYPE_CLASS_NUMBER);
+        portEdit.setText(String.valueOf(AppState.port(this)));
+        settingsCard.addView(portEdit);
+        settingsCard.addView(UiKit.label(this,
+                "访问密码（留空 = 不用密码；每个网站也能单独设，在「站点」页）",
+                14, false, UiKit.textMuted(this)));
+        passwordEdit = new EditText(this);
+        passwordEdit.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passwordEdit.setText(AppState.password(this));
+        passwordEdit.setHint("不填则知道地址的人都能打开（外网尤其建议设置）");
+        settingsCard.addView(passwordEdit);
+        localhostSwitch = addSwitch(settingsCard,
+                "只让这台手机打开（更安全，别人打不开）", AppState.localhostOnly(this));
+        listingSwitch = addSwitch(settingsCard,
+                "没有首页时列出文件（目录列表）", AppState.directoryListing(this));
+        autostartSwitch = addSwitch(settingsCard,
+                "开机自动启动网站（重启手机后自己恢复）", AppState.autostart(this));
+        keepAwakeSwitch = addSwitch(settingsCard,
+                "息屏也不睡（保持唤醒，更耗电）", AppState.keepAwake(this));
+        Button saveBtn = UiKit.smallButton(this, "保存设置（重新启动后生效）");
+        saveBtn.setOnClickListener(v -> {
+            saveSettingsFromUi();
+            UiKit.toast(this, "设置已保存。服务器运行中时，点「重启服务器」生效。");
+            refreshStatus();
+        });
+        settingsCard.addView(saveBtn);
+        Button batteryBtn = UiKit.smallButton(this, "电池优化设置");
+        batteryBtn.setOnClickListener(v -> openBatterySettings());
+        settingsCard.addView(batteryBtn);
+        UiKit.help(this, settingsCard, "server-settings",
+                "如果服务器经常自己停掉，请把「手机服务器」设为不优化/允许后台运行。"
+                + "不同品牌手机名字可能叫“自启动管理”“后台耗电管理”。");
+
+        // ---- PHP runtime card ----
+        LinearLayout phpCard = UiKit.card(this, root, "PHP（网站运行环境）");
+        boolean phpReady = AppState.phpRuntimeAvailable(this);
+        phpCard.addView(UiKit.label(this,
+                phpReady ? "已内置 PHP " + PhpCgiCore.PHP_VERSION
+                        + "，PHP 源码 zip 上传后启动就能直接运行"
+                        : "这台手机的架构不支持 PHP 运行组件（只支持 64 位 ARM 手机）",
+                15, true, UiKit.textPrimary(this)));
+        UiKit.help(this, phpCard, "server-php-runtime",
+                "已带扩展：" + PhpCgiCore.EXTENSIONS + "。"
+                + PhpCgiCore.MISSING_EXTENSIONS + "。"
+                + "需要 MySQL 的站点，APP 会自动在手机里启动数据库并建好库。"
+                + "内存、上传上限、时区、OPcache、伪静态、定时任务都在「站点」页的"
+                + "「PHP 设置」里按站点配置。常驻进程池让页面打开更快。"
+                + "出于安全，exec/system 等执行系统命令的函数默认禁用。");
+        Switch phpDebugSwitch = addSwitch(phpCard,
+                "显示详细报错（调试模式，重新启动后生效；给别人用时请关掉）",
+                AppState.phpDebug(this));
+        phpDebugSwitch.setOnCheckedChangeListener((v, checked) -> {
+            AppState.setPhpDebug(this, checked);
+            UiKit.toast(this, checked
+                    ? "调试模式已开，重启服务器后 PHP 报错会显示在页面上"
+                    : "调试模式已关，重启服务器生效");
+        });
+        Button phpLogBtn = UiKit.smallButton(this, "查看出错记录");
+        phpLogBtn.setOnClickListener(v -> showPhpErrorLog());
+        phpCard.addView(phpLogBtn);
+    }
+
+    private void showPhpErrorLog() {
+        SiteStore.Site site = store.loadSite(AppState.currentSiteId(this));
+        String text;
+        if (site == null) {
+            text = "还没有当前站点。";
+        } else {
+            java.util.List<String> lines =
+                    PhpCgiCore.readErrorLogTail(site.dataDir, 100);
+            text = lines.isEmpty()
+                    ? "还没有 PHP 错误记录。PHP 页面正常运行时这里是空的。"
+                    : String.join("\n", lines);
+        }
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(12.5f);
+        tv.setPadding(dp(20), dp(12), dp(20), dp(12));
+        tv.setTextIsSelectable(true);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("PHP 错误日志（最近 100 行）")
+                .setView(sv)
+                .setPositiveButton("知道了", null)
+                .show();
+    }
+
+    private Switch addSwitch(LinearLayout parent, String text, boolean checked) {
+        Switch sw = new Switch(this);
+        sw.setText(text);
+        sw.setChecked(checked);
+        UiKit.styleSwitch(this, sw);
+        parent.addView(sw);
+        return sw;
+    }
+
+
+    /** One address block: small caption line, URL on its own line below
+        so the port is never split across lines ("…:80\n80/"). */
+    private LinearLayout addressBlock(String caption, boolean local) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(12), 0, 0);
+        box.addView(UiKit.label(this, caption, 12.5f, false,
+                UiKit.textMuted(this)));
+        TextView url = UiKit.label(this, "", 14.5f, true,
+                UiKit.accentBlue(this));
+        url.setTextIsSelectable(true);
+        UiKit.styleAddress(this, url);
+        url.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+        url.setHyphenationFrequency(
+                android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+        box.addView(url);
+        if (local) localAddressText = url; else lanAddressText = url;
+        return box;
+    }
+
+    private void buildSitesPanel(LinearLayout root) {
+        // v2.7: site list lives above (easy sites); here only the
+        // current site's settings, PHP settings and backup.
+        TextView sec = UiKit.label(this, "当前网站的详细设置",
+                15, true, UiKit.textPrimary(this));
+        sec.setPadding(dp(4), dp(18), dp(4), 0);
+        root.addView(sec);
+
+        LinearLayout cfgCard = UiKit.card(this, root, "这个网站的设置");
+        UiKit.help(this, cfgCard, "sites-settings",
+                "保存后重启服务器生效。环境变量和数据库连接配置在「数据库」页管理。");
+        cfgCard.addView(UiKit.label(this, "站点名称", 14, false, UiKit.textMuted(this)));
+        siteNameEdit = new EditText(this);
+        cfgCard.addView(siteNameEdit);
+        cfgCard.addView(UiKit.label(this, "首页文件（留空自动找 index.html）",
+                14, false, UiKit.textMuted(this)));
+        indexFileEdit = new EditText(this);
+        indexFileEdit.setHint("比如 index.html 或 home.html");
+        cfgCard.addView(indexFileEdit);
+        cfgCard.addView(UiKit.label(this, "自定义 404 页面文件",
+                14, false, UiKit.textMuted(this)));
+        custom404Edit = new EditText(this);
+        custom404Edit.setHint("比如 404.html");
+        cfgCard.addView(custom404Edit);
+        spaSwitch = addSwitch(cfgCard,
+                "单页应用模式（SPA：找不到的路径都打开首页，适合 Vue/React 打包站）", false);
+        corsSwitch = addSwitch(cfgCard,
+                "允许跨域访问（CORS：别的网站也能请求这个站点的接口/文件）", false);
+        sitePasswordSwitch = addSwitch(cfgCard,
+                "这个站点单独设访问密码（覆盖全局密码）", false);
+        cfgCard.addView(UiKit.label(this, "站点访问密码（加密保存）",
+                14, false, UiKit.textMuted(this)));
+        sitePasswordEdit = new EditText(this);
+        sitePasswordEdit.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        sitePasswordEdit.setHint("留空表示不修改已保存的站点密码");
+        cfgCard.addView(sitePasswordEdit);
+        Button saveCfgBtn = UiKit.bigButton(this, "保存站点设置",
+                Color.parseColor("#1565C0"));
+        saveCfgBtn.setOnClickListener(v -> saveSiteSettings());
+        cfgCard.addView(saveCfgBtn);
+
+        // Per-site PHP settings / rewrite / cron / logs / phpinfo.
+        phpUi = new PhpUi(this, store);
+        phpUi.buildCard(root);
+
+        LinearLayout backupCard = UiKit.card(this, root, "备份 / 换手机恢复");
+        UiKit.help(this, backupCard, "sites-backup",
+                "导出当前站点整站备份 zip（含网站文件、上传图片/收款码、"
+                + "活数据库 SQLite/MariaDB SQL、站点设置和表行数清单；"
+                + "不含 Keystore 里的密码和密钥）。导入恢复会先预览"
+                + "站点名/日期/商品用户订单行数，确认后先自动留当前"
+                + "快照再原子恢复。每天启动自动留一份快照，保留最近 5 份。");
+        LinearLayout backupRow = UiKit.row(this);
+        Button exportBtn = UiKit.smallButton(this, "导出当前站点备份");
+        exportBtn.setOnClickListener(v -> {
+            SiteStore.Site site = store.loadSite(AppState.currentSiteId(this));
+            if (site == null) {
+                UiKit.toast(this, "还没有站点");
+                return;
+            }
+            pendingExportSiteId = site.id;
+            createDocument(REQ_EXPORT_SITE, BackupCore.exportFileName(
+                    site.name, System.currentTimeMillis()));
+        });
+        Button importBtn = UiKit.smallButton(this, "导入恢复备份");
+        importBtn.setOnClickListener(v -> {
+            pendingRestoreTargetId = AppState.currentSiteId(this);
+            pendingRestoreHasTarget = true;
+            pickFile(REQ_IMPORT_BACKUP, "*/*");
+        });
+        Button autoBtn = UiKit.smallButton(this, "自动备份 / 恢复");
+        autoBtn.setOnClickListener(v -> {
+            SiteStore.Site site = store.loadSite(AppState.currentSiteId(this));
+            if (site == null) UiKit.toast(this, "还没有站点");
+            else showBackupDialog(site);
+        });
+        backupRow.addView(exportBtn);
+        backupRow.addView(importBtn);
+        backupRow.addView(autoBtn);
+        backupCard.addView(backupRow);
+    }
+
+    private void buildLogsPanel(LinearLayout root) {
+        LinearLayout logsCard = UiKit.card(this, root, "运行记录（日志）");
+        UiKit.help(this, logsCard, "logs-run",
+                "访问记录、外网开关、错误原因都在这里。Token 和密码不会写进日志。");
+        // v2.9.2: the box is as tall as its content. Empty is one
+        // short line; entries grow it a few lines at a time, and
+        // past the collapsed limit only the newest few show until
+        // the user expands. It never starts out long.
+        logText = UiKit.label(this, "暂无记录", 12, false,
+                UiPalette.LOG_TEXT);
+        logText.setTypeface(Typeface.MONOSPACE);
+        logText.setPadding(dp(14), dp(10), dp(14), dp(10));
+        logText.setLineSpacing(0, 1.45f);
+        android.graphics.drawable.GradientDrawable codeBg =
+                new android.graphics.drawable.GradientDrawable();
+        codeBg.setColor(UiPalette.LOG_BG);
+        codeBg.setCornerRadius(dp(12));
+        codeBg.setStroke(1, UiKit.stroke(this));
+        logText.setBackground(codeBg);
+        LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        logLp.topMargin = dp(12);
+        logText.setLayoutParams(logLp);
+        logsCard.addView(logText);
+        LinearLayout logRow = UiKit.row(this);
+        Button refreshLogBtn = UiKit.smallButton(this, "刷新记录");
+        refreshLogBtn.setOnClickListener(v -> refreshLogs());
+        logToggleBtn = UiKit.smallButton(this, "展开全部");
+        logToggleBtn.setVisibility(View.GONE);
+        logToggleBtn.setOnClickListener(v -> {
+            logExpanded = !logExpanded;
+            refreshLogs();
+        });
+        Button clearLogBtn = UiKit.smallButton(this, "清空记录");
+        clearLogBtn.setOnClickListener(v -> {
+            AppState.clearLog(this);
+            logExpanded = false;
+            refreshLogs();
+        });
+        logRow.addView(refreshLogBtn);
+        logRow.addView(logToggleBtn);
+        logRow.addView(clearLogBtn);
+        logsCard.addView(logRow);
+        // v2.9.2: the old 使用说明 card under the log made this
+        // page long even with no records; that copy lives in
+        // 我的→帮助 now, so the record page is just the record.
+    }
+
+    // ---- site settings ----------------------------------------------------
+
+    private void loadSiteSettingsIntoUi() {
+        if (siteNameEdit == null) return;
+        SiteStore.Site site = store.loadSite(AppState.currentSiteId(this));
+        if (site == null) {
+            siteNameEdit.setText("");
+            return;
+        }
+        SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
+        siteNameEdit.setText(site.name);
+        indexFileEdit.setText(cfg.indexFile);
+        custom404Edit.setText(cfg.custom404);
+        spaSwitch.setChecked(cfg.spaMode);
+        corsSwitch.setChecked(cfg.cors);
+        sitePasswordSwitch.setChecked(cfg.useSitePassword);
+        sitePasswordEdit.setText("");
+        if (phpUi != null) phpUi.load();
+    }
+
+    private void saveSiteSettings() {
+        SiteStore.Site site = store.loadSite(AppState.currentSiteId(this));
+        if (site == null) {
+            UiKit.toast(this, "还没有站点");
+            return;
+        }
+        String indexErr = SiteConfig.validateRelativeFile(
+                indexFileEdit.getText().toString(), true);
+        String e404Err = SiteConfig.validateRelativeFile(
+                custom404Edit.getText().toString(), true);
+        if (indexErr != null || e404Err != null) {
+            UiKit.toast(this, indexErr != null ? indexErr : e404Err);
+            return;
+        }
+        String newName = siteNameEdit.getText().toString().trim();
+        if (!newName.isEmpty() && !newName.equals(site.name)) {
+            store.renameSite(site.id, newName);
+        }
+        SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
+        cfg.indexFile = indexFileEdit.getText().toString().trim();
+        cfg.custom404 = custom404Edit.getText().toString().trim();
+        if (cfg.custom404.isEmpty()) cfg.custom404 = "404.html";
+        cfg.spaMode = spaSwitch.isChecked();
+        cfg.cors = corsSwitch.isChecked();
+        cfg.useSitePassword = sitePasswordSwitch.isChecked();
+        String typedPass = sitePasswordEdit.getText().toString();
+        try {
+            cfg.save(store.siteDirOf(site));
+        } catch (Exception e) {
+            UiKit.toast(this, ErrorCore.plain("保存失败", e));
+            return;
+        }
+        if (!typedPass.isEmpty()) {
+            if (!SecureStore.put(this, SecureStore.sitePasswordKey(site.id), typedPass)) {
+                UiKit.toast(this, "站点密码加密保存失败，没有存上，请重试。");
+                return;
+            }
+            sitePasswordEdit.setText("");
+        }
+        if (!cfg.useSitePassword) {
+            // Keep the stored password for later; it is simply not applied.
+        }
+        AppState.appendLog(this, "已保存站点设置：" + site.name
+                + "（SPA=" + cfg.spaMode + "，CORS=" + cfg.cors + "）");
+        refreshAll();
+        UiKit.toast(this, ServerService.isRunning()
+                ? "站点设置已保存，点「重启服务器」生效"
+                : "站点设置已保存");
+    }
+
+    // ---- server actions ----------------------------------------------------
+
+    private void toggleServer() {
+        if (ServerService.isRunning()) {
+            ServerService.stop(this);
+            UiKit.toast(this, "正在停止网站…");
+            handler.postDelayed(this::refreshStatus, 600);
+        } else {
+            startSitePlain();
+        }
+    }
+
+    /** Start with zero choices: free address number is picked
+        automatically when the saved one is taken by another app. */
+    private void startSitePlain() {
+        if (ServerService.tunnelRetrying()) {
+            // Already opted in and auto-retrying: retry now, no
+            // confirmation dialog again.
+            ServerService.tunnelOn(this);
+            UiKit.toast(this, "正在重新尝试各条外网通道…");
+            handler.postDelayed(this::refreshStatus, 600);
+            return;
+        }
+        saveSettingsFromUi();
+        SiteStore.Site site = store.loadSite(AppState.currentSiteId(this));
+        if (site == null) {
+            UiKit.toast(this, EasyCore.errorText(
+                    "还没有网站", "先选你的源码 zip。"));
+            return;
+        }
+        ensureFreePort();
+        if (!site.canRun) {
+            new AlertDialog.Builder(this)
+                    .setTitle("这个网站还差一点")
+                    .setMessage(site.note + "\n\n仍然启动吗？能打开的部分"
+                            + "会正常显示，缺东西的页面会给出说明。")
+                    .setPositiveButton("仍然启动", (d, w) -> {
+                        ServerService.start(this);
+                        BackupManager.maybeDailySnapshot(this);
+                        handler.postDelayed(this::refreshStatus, 600);
+                    })
+                    .setNegativeButton("先不启动", null)
+                    .show();
+            return;
+        }
+        ServerService.start(this);
+        BackupManager.maybeDailySnapshot(this);
+        maybeRemindSetup("start");
+        UiKit.toast(this, "正在启动网站，稍等几秒…");
+        handler.postDelayed(this::refreshStatus, 600);
+    }
+
+    private void ensureFreePort() {
+        if (ServerService.isRunning()) return;
+        int port = AppState.port(this);
+        if (portFree(port)) return;
+        for (int p = 8080; p <= 8099; p++) {
+            if (p != port && portFree(p)) {
+                AppState.prefs(this).edit().putInt("port", p).apply();
+                if (portEdit != null) portEdit.setText(String.valueOf(p));
+                AppState.appendLog(this,
+                        "地址数字 " + port + " 被占用，已自动换成 " + p);
+                UiKit.toast(this, "原来的地址数字被别的软件占了，"
+                        + "已自动换一个，网址以页面显示为准。");
+                return;
+            }
+        }
+    }
+
+    private boolean portFree(int port) {
+        try (java.net.ServerSocket ss = new java.net.ServerSocket()) {
+            ss.setReuseAddress(false);
+            ss.bind(new java.net.InetSocketAddress(port));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void togglePublicAccess() {
+        ServerService.TunnelState st = ServerService.tunnelState();
+        if (st == ServerService.TunnelState.ON
+                || st == ServerService.TunnelState.CONNECTING) {
+            ServerService.tunnelOff(this);
+            UiKit.toast(this, "正在关闭，别人马上就打不开了…");
+            handler.postDelayed(this::refreshStatus, 600);
+            return;
+        }
+        saveSettingsFromUi();
+        SiteStore.Site site = store.loadSite(AppState.currentSiteId(this));
+        if (site == null) {
+            UiKit.toast(this, EasyCore.errorText("还没有网站", "先选你的源码 zip。"));
+            return;
+        }
+        boolean custom = "custom".equals(AppState.domainMode(this));
+        boolean hasPassword = !AppState.password(this).trim().isEmpty();
+        String msg = "开启后，任何知道网址的人都能打开你的网站，不用连同一个 Wi-Fi。\n\n"
+                + (custom
+                    ? "· 使用你的固定域名：" + AppState.customDomain(this) + "\n"
+                    : "· 免费网址每次重启都会变（想固定网址去「域名」页配自己的域名）\n")
+                + "· 手机必须一直开机、联网，关机网站就停\n"
+                + "· 敏感文件仍会被拦截，但网站本身是公开的\n"
+                + (hasPassword
+                    ? "· 你已设置访问密码，访客需要输入密码\n"
+                    : "· 你还没设置访问密码，强烈建议先设置\n")
+                + "\n确定开启吗？";
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("让别人也能打开？")
+                .setMessage(msg)
+                .setNegativeButton("取消", null);
+        if (hasPassword) {
+            b.setPositiveButton("开启", (d, w) -> enablePublicAccess());
+        } else {
+            b.setPositiveButton("先设密码", (d, w) -> {
+                goAdvanced(0);
+                handler.postDelayed(() -> {
+                    if (passwordEdit != null) passwordEdit.requestFocus();
+                }, 350);
+                UiKit.toast(this, "在下面填访问密码，点保存，再回来开启。");
+            });
+            b.setNeutralButton("不设密码，直接开启", (d, w) -> enablePublicAccess());
+        }
+        b.show();
+    }
+
+    private void enablePublicAccess() {
+        saveSettingsFromUi();
+        AppState.appendLog(this, "用户开启别人也能打开");
+        ServerService.tunnelOn(this);
+        maybeRemindSetup("public");
+        UiKit.toast(this, "正在生成网址，一般十几秒到一分钟，出来会显示在页面上…");
+        handler.postDelayed(this::refreshStatus, 800);
+    }
+
+    private void switchPublicChannel() {
+        if (ServerService.tunnelState() != ServerService.TunnelState.ON) {
+            UiKit.toast(this, "先开启外网访问，再换通道。");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("测速换最快？")
+                .setMessage("会给各条免费通道测速，换到当前最快的一条"
+                        + "重新生成网址（优先访客直接进网站、没有提示页的）。"
+                        + "新网址出来后要重新发给别人。确定换吗？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("测速换最快", (d, w) -> {
+                    ServerService.tunnelSwitch(this);
+                    UiKit.toast(this, "正在换通道，新网址出来会显示在页面上…");
+                    handler.postDelayed(this::refreshStatus, 800);
+                })
+                .show();
+    }
+
+    private String publicAddressOrToast() {
+        String url = ServerService.tunnelUrl();
+        if (url == null || url.isEmpty()) {
+            UiKit.toast(this, EasyCore.errorText("网址还没生成", "先点「让别人也能打开」，等它显示已开启。"));
+            return null;
+        }
+        return url;
+    }
+
+    private void copyPublicAddress() {
+        String url = publicAddressOrToast();
+        if (url == null) return;
+        if (UiKit.copyText(this, "手机服务器外网地址", url)) {
+            UiKit.toast(this, "网址已复制，粘贴发给别人就行：" + url);
+        } else {
+            UiKit.toast(this, "复制没成功，长按网址手动复制一下：" + url);
+        }
+    }
+
+    private void sharePublicAddress() {
+        String url = publicAddressOrToast();
+        if (url == null) return;
+        ShareKit.shareText(this, "我的网站：" + url, "把网址发给别人");
+    }
+
+    private void useSampleSite() {
+        new Thread(() -> {
+            try {
+                SiteStore.Site sample = store.createSampleSite();
+                SiteStore.ensureSampleDatabase(sample.dataDir);
+                AppState.setCurrentSiteId(this, sample.id);
+                AppState.prefs(this).edit()
+                        .putBoolean("easyHasSite", true).apply();
+                runOnUiThread(() -> {
+                    if (!alive()) return;
+                    refreshAll();
+                    UiKit.toast(this, "已换成示例网站，回首页点「启动网站」看看。");
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    if (alive()) UiKit.toast(this, ErrorCore.plain(
+                            "示例站点创建失败",
+                            e instanceof Exception ? (Exception) e
+                                    : new Exception(e)));
+                });
+            }
+        }).start();
+    }
+
+
+    /** Rounded loading dialog. Cancelable, and a watchdog dismisses it
+        after timeoutMs so the spinner can never spin forever. */
+    private AlertDialog loadingDialog(String message) {
+        return loadingDialog(message, 120_000);
+    }
+
+    private AlertDialog loadingDialog(String message, long timeoutMs) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(24), dp(22), dp(24), dp(22));
+        ProgressBar spinner = new ProgressBar(this);
+        spinner.setIndeterminateTintList(
+                android.content.res.ColorStateList.valueOf(UiKit.accent(this)));
+        box.addView(spinner);
+        TextView tv = UiKit.label(this, message, 15.5f, false,
+                UiKit.textPrimary(this));
+        LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        tvLp.leftMargin = dp(16);
+        tv.setLayoutParams(tvLp);
+        box.addView(tv);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(box).setCancelable(true).create();
+        dialog.show();
+        handler.postDelayed(() -> {
+            if (dialog.isShowing() && alive()) {
+                dismissQuietly(dialog);
+                UiKit.toast(this, "处理超时了：文件可能太大或已损坏。"
+                        + "如果站点已经出现在「站点」页，就是处理完了；"
+                        + "没有的话换个文件再试。");
+                refreshAll();
+            }
+        }, timeoutMs);
+        return dialog;
+    }
+
+    private void dismissQuietly(AlertDialog d) {
+        try {
+            if (d != null && d.isShowing() && !isFinishing()) d.dismiss();
+        } catch (Exception ignored) { }
+    }
+
+    // ---- file picking --------------------------------------------------------
+
+    private void pickZip(String redeployId) {
+        // v2.6.0 anti-loss: replacing source keeps data/ (live db),
+        // and we still snapshot first so any surprise is rollback-able.
+        if (redeployId != null
+                && !(redeployId.equals(lastRedeploySnapshotSiteId)
+                        && System.currentTimeMillis()
+                                - lastRedeploySnapshotAt < 600_000)) {
+            SiteStore.Site site = store.loadSite(redeployId);
+            if (site != null) {
+                new AlertDialog.Builder(this)
+                        .setTitle("换新源码？")
+                        .setMessage("只换网站文件，原来的用户、订单、"
+                                + "商品等数据会保留，不会丢。\n\n"
+                                + "换之前 APP 会先自动留一份整站备份，"
+                                + "万一新源码有问题，能在「备份 / 恢复」"
+                                + "里恢复回来。")
+                        .setPositiveButton("先备份，再选新源码", (d, w) ->
+                                createSnapshotUi(site, "换源码前自动备份",
+                                        () -> {
+                                            lastRedeploySnapshotSiteId =
+                                                    redeployId;
+                                            lastRedeploySnapshotAt =
+                                                    System.currentTimeMillis();
+                                            pickZip(redeployId);
+                                        }))
+                        .setNegativeButton("取消", null)
+                        .show();
+                return;
+            }
+        }
+        pickZipInternal(redeployId);
+    }
+
+    private void pickZipInternal(String redeployId) {
+        redeploySiteId = redeployId;
+        uploadPhase = EasyCore.nextUploadPhase(uploadPhase,
+                EasyCore.UploadEvent.PICK);
+        refreshEasyHome();
+        pickFile(REQ_PICK_ZIP, "*/*");
+    }
+
+    private void pickFile(int requestCode, String type) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(type);
+        // v2.5.1: no MIME-type whitelist for zip picks. Some
+        // file managers report .zip files with odd MIME types, and
+        // the whitelist greyed the user's source out entirely.
+        // Accept any file; handleZipPicked validates zip content
+        // and explains in plain language when it is not a zip.
+        try {
+            startActivityForResult(intent, requestCode);
+        } catch (Exception e) {
+            UiKit.toast(this, ErrorCore.plain("打不开文件选择器", e));
+        }
+    }
+
+    private void createDocument(int requestCode, String fileName) {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(requestCode == REQ_EXPORT_SITE
+                        || requestCode == REQ_EXPORT_MOVE
+                        ? "application/octet-stream"
+                : requestCode == REQ_EXPORT_DB_SQL ? "text/plain"
+                : "application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE, fileName);
+        try {
+            startActivityForResult(intent, requestCode);
+        } catch (Exception e) {
+            UiKit.toast(this, ErrorCore.plain("打不开保存位置选择", e));
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        // v2.6.1: 收款系统 gallery picks go straight to PayWatchUi,
+        // before the zip/import cancel handling below, so cancelling
+        // a QR pick touches nothing else.
+        if (PayWatchUi.isQrPickRequest(requestCode)) {
+            PayWatchUi.onPickResult(this, requestCode, resultCode, data);
+            return;
+        }
+        if (resultCode != RESULT_OK || data == null) {
+            pendingExportSiteId = null;
+            pendingRestoreTargetId = null;
+            pendingRestoreHasTarget = false;
+            pendingExportDbSql = null;
+            pendingExportMariaDb = null;
+            pendingDbImportSite = null;
+            pendingDbImportDbFile = null;
+            pendingDbImportMariaDb = null;
+            if (requestCode == REQ_PICK_ZIP) {
+                uploadPhase = EasyCore.nextUploadPhase(uploadPhase,
+                        EasyCore.UploadEvent.PICK_CANCELLED);
+                redeploySiteId = null;
+                refreshEasyHome();
+            }
+            return;
+        }
+        Uri uri = data.getData();
+        if (uri == null) {
+            if (requestCode == REQ_PICK_ZIP) {
+                uploadPhase = EasyCore.nextUploadPhase(uploadPhase,
+                        EasyCore.UploadEvent.PICK_CANCELLED);
+                redeploySiteId = null;
+                refreshEasyHome();
+            }
+            return;
+        }
+        switch (requestCode) {
+            case REQ_PICK_ZIP:
+                handleZipPicked(uri);
+                break;
+            case REQ_IMPORT_BACKUP:
+                handleBackupPicked(uri);
+                break;
+            case REQ_IMPORT_DB:
+                handleDbImportPicked(uri);
+                break;
+            case REQ_EXPORT_DB:
+                handleDbExport(uri);
+                break;
+            case REQ_EXPORT_SITE:
+                handleSiteExport(uri);
+                break;
+            case REQ_IMPORT_SQL:
+                handleSqlPicked(uri);
+                break;
+            case REQ_EXPORT_DB_SQL:
+                handleDbExportSql(uri);
+                break;
+            case REQ_IMPORT_DB_EASY:
+                handleEasyDbImportPicked(uri);
+                break;
+            case REQ_EXPORT_MOVE:
+                handleMoveExport(uri);
+                break;
+            case REQ_IMPORT_MOVE:
+                handleMovePicked(uri);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void handleSqlPicked(Uri uri) {
+        String database = pendingSqlDatabase;
+        pendingSqlDatabase = null;
+        if (database == null || toolsUi == null) return;
+        new Thread(() -> {
+            try {
+                File tmp = new File(getCacheDir(), "import.sql");
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(tmp)) {
+                    if (in == null) throw new IllegalStateException("读不到这个文件。");
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                handler.post(() -> {
+                    if (!alive() || toolsUi == null) return;
+                    ensurePanel(5);
+                    toolsUi.importSqlFile(database, tmp);
+                });
+            } catch (Exception e) {
+                handler.post(() -> UiKit.toast(this,
+                        ErrorCore.plain("读取 .sql 文件失败", e)));
+            }
+        }, "sql-import").start();
+    }
+
+    /** Cancellable import progress. Cancel/timeout close the input
+        stream and interrupt the worker so the spinner can never
+        outlive the work (v2.5.1). */
+    private AlertDialog importProgressDialog(final String targetId) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(24), dp(22), dp(24), dp(22));
+        ProgressBar spinner = new ProgressBar(this);
+        spinner.setIndeterminateTintList(
+                android.content.res.ColorStateList.valueOf(UiKit.accent(this)));
+        box.addView(spinner);
+        TextView tv = UiKit.label(this,
+                "正在把网站放进来并自动配好，请稍等…", 15, false,
+                UiKit.textPrimary(this));
+        LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        tvLp.leftMargin = dp(16);
+        tv.setLayoutParams(tvLp);
+        box.addView(tv);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(box)
+                .setCancelable(false)
+                .setNegativeButton("取消", (d, w) -> cancelImport(false))
+                .create();
+        dialog.show();
+        importProgressDialog = dialog;
+        Runnable timeout = () -> {
+            if (importBusy.get() && alive()) cancelImport(true);
+        };
+        importTimeoutRunnable = timeout;
+        handler.postDelayed(timeout, 180_000);
+        return dialog;
+    }
+
+    private void cancelImport(boolean timedOut) {
+        importCancelled.set(true);
+        uploadPhase = EasyCore.nextUploadPhase(uploadPhase,
+                timedOut ? EasyCore.UploadEvent.TIMED_OUT
+                        : EasyCore.UploadEvent.CANCELLED);
+        InputStream in = importStream;
+        if (in != null) {
+            try { in.close(); } catch (Exception ignored) { }
+        }
+        Thread t = importThread;
+        if (t != null) t.interrupt();
+        if (importTimeoutRunnable != null) {
+            handler.removeCallbacks(importTimeoutRunnable);
+            importTimeoutRunnable = null;
+        }
+        dismissQuietly(importProgressDialog);
+        importProgressDialog = null;
+        importBusy.set(false);
+        refreshAll();
+        refreshEasyHome();
+        if (alive()) {
+            new AlertDialog.Builder(this)
+                    .setTitle(timedOut ? "处理超时了" : "已取消")
+                    .setMessage(timedOut
+                            ? "这个文件处理了太久，可能太大或已损坏。"
+                                    + "点「重新选择」换个文件再试；"
+                                    + "如果网站已经出现在「我的网站」里，"
+                                    + "就是已经放好了。"
+                            : "这次没有把网站放进来。"
+                                    + "想继续就点「重新选择」。")
+                    .setPositiveButton("重新选择",
+                            (d, w) -> pickZip(null))
+                    .setNegativeButton("知道了", null)
+                    .show();
+        }
+    }
+
+    private void finishImportUi(AlertDialog progress) {
+        if (importTimeoutRunnable != null) {
+            handler.removeCallbacks(importTimeoutRunnable);
+            importTimeoutRunnable = null;
+        }
+        importBusy.set(false);
+        importStream = null;
+        importThread = null;
+        dismissQuietly(progress);
+        if (importProgressDialog == progress) importProgressDialog = null;
+    }
+
+    private void handleZipPicked(Uri uri) {
+        if (!importBusy.compareAndSet(false, true)) {
+            UiKit.toast(this, "上一个文件还在处理中，等它完成再导入。");
+            return;
+        }
+        importCancelled.set(false);
+        uploadPhase = EasyCore.nextUploadPhase(
+                uploadPhase == EasyCore.UploadPhase.PICKING
+                        ? uploadPhase : EasyCore.UploadPhase.PICKING,
+                EasyCore.UploadEvent.SELECTED);
+        refreshEasyHome();
+        String displayName = queryDisplayName(uri);
+        String targetId = redeploySiteId;
+        redeploySiteId = null;
+        AlertDialog progress = importProgressDialog(targetId);
+        Thread worker = new Thread(() -> {
+            try {
+                // Validate zip content, not the file-manager MIME
+                // type: any file may be picked, non-zips get a
+                // plain-language explanation and a retry button.
+                byte[] head = new byte[4];
+                int headLen = 0;
+                try (InputStream hin =
+                             getContentResolver().openInputStream(uri)) {
+                    if (hin == null) {
+                        throw new IllegalStateException("读不到这个文件。");
+                    }
+                    while (headLen < 4) {
+                        int n = hin.read(head, headLen, 4 - headLen);
+                        if (n < 0) break;
+                        headLen += n;
+                    }
+                }
+                String pickError = EasyCore.zipPickError(displayName,
+                        java.util.Arrays.copyOf(head, headLen));
+                if (pickError != null) {
+                    throw new IllegalArgumentException(pickError);
+                }
+                if (importCancelled.get()) return;
+                SiteStore.ImportResult imported;
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IllegalStateException("读不到这个文件。");
+                    importStream = in;
+                    imported = store.importZip(in, displayName, targetId);
+                } catch (IllegalArgumentException | java.util.zip.ZipException e) {
+                    if (importCancelled.get()) return;
+                    // Windows-made zips often carry GBK file names that
+                    // UTF-8 decoding rejects; retry once with GBK.
+                    try (InputStream in2 = getContentResolver().openInputStream(uri)) {
+                        if (in2 == null) throw e;
+                        importStream = in2;
+                        imported = store.importZip(in2, displayName, targetId,
+                                java.nio.charset.Charset.forName("GBK"));
+                        imported.warnings.add("这个 zip 的文件名是 GBK 编码，已自动按中文编码解压。");
+                    }
+                } finally {
+                    importStream = null;
+                }
+                if (importCancelled.get()) return;
+                final SiteStore.ImportResult result = imported;
+                AppState.setCurrentSiteId(this, result.site.id);
+                AppState.prefs(this).edit()
+                        .putBoolean("easyHasSite", true).apply();
+                AppState.appendLog(this, "已放好网站： " + result.site.name
+                        + "（" + result.site.typeLabel + "，"
+                        + result.site.fileCount + " 个文件）");
+                // v2.2 automatic defaults: the beginner chooses
+                // nothing. New sites get the recommended PHP version
+                // and rewrite template; sites that need MySQL get a
+                // database created and wired up right away.
+                SiteDiagCore.Diag diag =
+                        SiteDiagCore.diagnose(result.site.filesDir);
+                String autoNote = "";
+                String dbInfo = null;
+                if (targetId == null) {
+                    try {
+                        SiteConfig cfg = SiteConfig.load(
+                                store.siteDirOf(result.site));
+                        cfg.phpVersion = diag.recommendedPhp;
+                        cfg.rewriteTemplate = diag.autoRewrite;
+                        cfg.save(store.siteDirOf(result.site));
+                    } catch (Exception ignored) { }
+                }
+                boolean isJava = "JAVA".equals(result.site.type);
+                if (diag.needsMysql && !isJava && !importCancelled.get()) {
+                    dbInfo = autoSetupDatabase(result.site);
+                }
+                if (importCancelled.get()) return;
+                if (isJava) {
+                    com.phoneserver.app.core.JavaProjectCore.DetectOptions
+                            jopt = new com.phoneserver.app.core
+                            .JavaProjectCore.DetectOptions();
+                    jopt.bundledJdkMajor = JavaManager.JDK_MAJOR;
+                    com.phoneserver.app.core.JavaProjectCore.ProjectInfo
+                            jinfo = com.phoneserver.app.core.JavaProjectCore
+                            .detect(result.site.filesDir, jopt);
+                    StringBuilder jb = new StringBuilder(jinfo.summary);
+                    for (String r : jinfo.risks) {
+                        jb.append("\n· ").append(r);
+                    }
+                    jb.append("\n\n点启动后 APP 会自动构建、配数据库"
+                            + "和缓存。第一次构建要下载依赖，可能几分钟"
+                            + "到几十分钟，请保持联网插电。");
+                    autoNote = jb.toString();
+                } else {
+                    autoNote = EasyCore.autoDecisionNote(diag.recommendedPhp,
+                            dbInfo != null, diag.autoRewrite);
+                }
+                final String finalAutoNote = autoNote;
+                final String finalDbInfo = dbInfo;
+                final String diagSummary = diag.summary();
+                runOnUiThread(() -> {
+                    if (importCancelled.get()) return;
+                    uploadPhase = EasyCore.nextUploadPhase(uploadPhase,
+                            EasyCore.UploadEvent.SUCCEEDED);
+                    finishImportUi(progress);
+                    if (!alive()) return;
+                    refreshAll();
+                    // Easy mode closes the loop on home: step 2 is
+                    // the big start button waiting there.
+                    showTab(EasyCore.TAB_HOME);
+                    StringBuilder msg = new StringBuilder();
+                    msg.append("网站「").append(result.site.name)
+                            .append("」放好了。\n\n");
+                    msg.append(finalAutoNote).append("\n\n");
+                    msg.append(result.site.note);
+                    if (!diagSummary.isEmpty()) {
+                        msg.append("\n\n").append(diagSummary);
+                    }
+                    if (finalDbInfo != null) {
+                        msg.append("\n\n").append(finalDbInfo);
+                    }
+                    if (!result.warnings.isEmpty()) {
+                        msg.append("\n\n提醒：");
+                        for (String w : result.warnings) msg.append("\n· ").append(w);
+                    }
+                    boolean wasRunning = ServerService.isRunning();
+                    AlertDialog.Builder b = new AlertDialog.Builder(this)
+                            .setTitle(result.site.canRun ? "可以启动了" : "放好了，还差一点")
+                            .setMessage(msg.toString());
+                    if (!wasRunning) {
+                        b.setPositiveButton("回首页点启动", (d, w) ->
+                                showTab(EasyCore.TAB_HOME));
+                        b.setNegativeButton("现在启动", (d, w) -> {
+                            startSitePlain();
+                            showTab(EasyCore.TAB_HOME);
+                        });
+                    } else {
+                        b.setPositiveButton(wasRunning ? "重新启动生效" : "现在启动",
+                                (d, w) -> {
+                                    if (wasRunning) {
+                                        saveSettingsFromUi();
+                                        ServerService.restart(this);
+                                    } else {
+                                        startSitePlain();
+                                    }
+showTab(EasyCore.TAB_HOME);
+                                });
+                        b.setNegativeButton("稍后再说", null);
+                    }
+                    b.show();
+                });
+            } catch (Throwable e) {
+                if (importCancelled.get()) return;
+                try {
+                    AppState.appendLog(this, "导入失败： " + e);
+                } catch (Throwable ignored) { }
+                runOnUiThread(() -> {
+                    if (importCancelled.get()) return;
+                    uploadPhase = EasyCore.nextUploadPhase(uploadPhase,
+                            EasyCore.UploadEvent.FAILED);
+                    finishImportUi(progress);
+                    if (!alive()) return;
+                    refreshEasyHome();
+                    new AlertDialog.Builder(this)
+                            .setTitle("这个文件没放进来")
+                            .setMessage(EasyCore.errorText(
+                                    ErrorCore.plain("这个 zip 处理不了",
+                                            e instanceof Exception
+                                                    ? (Exception) e
+                                                    : new Exception(
+                                                            "文件太大或手机内存不够，"
+                                                            + "先关掉其他 APP 再试。")),
+                                    "确认选的是源码 .zip 文件、文件没损坏，"
+                                            + "再选一次。"))
+                            .setPositiveButton("重新选择",
+                                    (d, w) -> pickZip(targetId))
+                            .setNegativeButton("知道了", null)
+                            .show();
+                });
+            }
+        }, "zip-import");
+        importThread = worker;
+        worker.start();
+    }
+
+    /**
+     * Create the site's database automatically and hand the connection
+     * to the site through its saved settings. Returns plain text for
+     * the result page (including what to type into an install page),
+     * or null when it could not be done. Blocking: call off the UI
+     * thread. Reuses the saved password so redeploys keep working.
+     */
+    private String autoSetupDatabase(SiteStore.Site site) {
+        try {
+            String err = V2Manager.startMaria(this);
+            if (err != null) {
+                AppState.appendLog(this, "自动建数据库失败：" + err);
+                return null;
+            }
+            String dbName = EasyCore.autoDbName(site.id, site.name);
+            java.util.LinkedHashMap<String, String> env = DbCore.parseEnv(
+                    SecureStore.get(this, SecureStore.siteEnvKey(site.id)));
+            String pw = env.getOrDefault("DB_PASS", "");
+            if (!pw.matches("[A-Za-z0-9]{8,}")) {
+                pw = MariaDbCore.generatePassword(20);
+            }
+            V2Manager.mariaQuery(this,
+                    MariaDbCore.createDatabaseSql(dbName, dbName, pw));
+            env.put("DB_HOST", "127.0.0.1");
+            env.put("DB_PORT", "3306");
+            env.put("DB_NAME", dbName);
+            env.put("DB_USER", dbName);
+            env.put("DB_PASS", pw);
+            SecureStore.put(this, SecureStore.siteEnvKey(site.id),
+                    DbCore.serializeEnv(env));
+            AppState.appendLog(this, "已自动建好数据库：" + dbName);
+            // Field names match common install wizards one-to-one
+            // (数据库地址/端口/数据库名/用户名/密码/表前缀), so the
+            // user can copy each line into the matching box.
+            return "网站存数据的地方已经建好并填给网站了。"
+                    + "如果网站打开后还要填安装页，就照下面逐格填：\n"
+                    + "数据库地址：127.0.0.1\n"
+                    + "端口：3306\n"
+                    + "数据库名：" + dbName + "\n"
+                    + "用户名：" + dbName + "\n"
+                    + "密码：" + pw + "\n"
+                    + "表前缀：保持安装页默认的不要改\n"
+                    + "这组信息以后也能在「网站 → 数据库 → "
+                    + "编辑全部环境变量」里再看到。";
+        } catch (Exception e) {
+            AppState.appendLog(this, ErrorCore.plain("自动建数据库失败", e));
+            return null;
+        }
+    }
+
+    // ---- whole-site backup / restore (v2.6.0) ------------------------------
+    //
+    // Beginner entry: simple home card + my-sites per site. Export goes
+    // through the system save dialog (Downloads) or share sheet (send
+    // to yourself); restore previews site/date/table counts, snapshots
+    // the current site first, then swaps atomically and verifies.
+
+    private Button backupDialogButton(LinearLayout content, String label,
+                                      Runnable action) {
+        Button b = UiKit.smallButton(this, label);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        b.setLayoutParams(lp);
+        b.setOnClickListener(v -> action.run());
+        content.addView(b);
+        return b;
+    }
+
+    private void showBackupDialog(SiteStore.Site site) {
+        if (site == null) {
+            UiKit.toast(this, "还没有网站，先上传源码 zip。");
+            return;
+        }
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(12), dp(20), dp(12));
+        File latest = store.latestSnapshot(site.id);
+        content.addView(UiKit.label(this,
+                "整站备份包含网站文件、上传的图片和收款码、"
+                        + "用户/订单/商品等全部数据和站点设置。\n"
+                        + (latest != null
+                                ? "最近自动备份：" + BackupCore.formatWhen(
+                                        latest.lastModified())
+                                        + "（APP 内保留最近 5 份）。"
+                                : "还没有自动备份，启动网站后每天会自动留一份。")
+                        + "\n覆盖安装新版本不会丢数据；卸载 APP 或清除"
+                        + "全部数据会丢，所以重要数据请导出一份存到"
+                        + "手机「下载」或发给自己。",
+                14, false, UiKit.textMuted(this)));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        AlertDialog[] holder = new AlertDialog[1];
+        backupDialogButton(content, "导出整站备份（存到手机「下载」）", () -> {
+            holder[0].dismiss();
+            pendingExportSiteId = site.id;
+            createDocument(REQ_EXPORT_SITE, BackupCore.exportFileName(
+                    site.name, System.currentTimeMillis()));
+        });
+        backupDialogButton(content, "发给自己留一份（微信 / 文件）", () -> {
+            holder[0].dismiss();
+            shareSiteBackup(site);
+        });
+        backupDialogButton(content, "导入备份恢复到这个网站", () -> {
+            holder[0].dismiss();
+            pendingRestoreTargetId = site.id;
+            pendingRestoreHasTarget = true;
+            pickFile(REQ_IMPORT_BACKUP, "*/*");
+        });
+        backupDialogButton(content, "导入备份恢复成一个新网站", () -> {
+            holder[0].dismiss();
+            pendingRestoreTargetId = null;
+            pendingRestoreHasTarget = false;
+            pickFile(REQ_IMPORT_BACKUP, "*/*");
+        });
+        backupDialogButton(content, "立即留一份自动备份", () -> {
+            holder[0].dismiss();
+            createSnapshotUi(site, "手动留一份", null);
+        });
+        backupDialogButton(content, "单独导出 / 导入数据库", () -> {
+            holder[0].dismiss();
+            showDatabaseBackupDialog(site);
+        });
+        List<File> snapshots = store.listSnapshots(site.id);
+        if (!snapshots.isEmpty()) {
+            TextView title = UiKit.label(this,
+                    "自动备份（点一份恢复，恢复前会先备份现在的样子）",
+                    14, true, UiKit.textPrimary(this));
+            title.setPadding(0, dp(16), 0, 0);
+            content.addView(title);
+            for (File snap : snapshots) {
+                backupDialogButton(content,
+                        "恢复 · " + BackupCore.formatWhenShort(
+                                snap.lastModified()) + " · "
+                                + HttpServerCore.humanSize(snap.length()),
+                        () -> {
+                            holder[0].dismiss();
+                            confirmRestoreFile(snap, site, false);
+                        });
+            }
+        }
+        TextView note = UiKit.label(this,
+                "备份里没有 APP 加密保存的密码和密钥，恢复后要重新填一次。"
+                        + "备份文件里有全部数据，请像保管密码一样保管。",
+                12.5f, false, UiKit.textMuted(this));
+        note.setPadding(0, dp(14), 0, 0);
+        content.addView(note);
+        holder[0] = new AlertDialog.Builder(this)
+                .setTitle("「" + site.name + "」备份 / 恢复")
+                .setView(scroll)
+                .setPositiveButton("关闭", null)
+                .create();
+        holder[0].show();
+    }
+
+    private void createSnapshotUi(SiteStore.Site site, String reason,
+                                  Runnable after) {
+        AlertDialog progress = loadingDialog(
+                "正在留整站备份，请稍等…", 600_000);
+        new Thread(() -> {
+            try {
+                File snap = BackupManager.createSnapshot(
+                        this, store, site, reason);
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) return;
+                    easyBackupLoadAt = 0;
+                    refreshAll();
+                    UiKit.toast(this, "已留整站备份："
+                            + BackupCore.formatWhen(snap.lastModified())
+                            + "（保留最近 5 份）");
+                    if (after != null) after.run();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) return;
+                    AlertDialog.Builder b = new AlertDialog.Builder(this)
+                            .setTitle("备份没留成")
+                            .setMessage(ErrorCore.plain("原因", e)
+                                    + "\n\n原网站没有动。检查手机剩余空间"
+                                    + "后，在「备份 / 恢复」里再试一次。"
+                                    + (after != null
+                                            ? "\n换新源码本来就保留数据，"
+                                                    + "也可以不备份直接继续。"
+                                            : ""))
+                            .setPositiveButton("知道了", null);
+                    if (after != null) {
+                        b.setNeutralButton("不备份，继续",
+                                (d, w) -> after.run());
+                    }
+                    b.show();
+                });
+            }
+        }, "site-snapshot").start();
+    }
+
+    private void shareSiteBackup(SiteStore.Site site) {
+        AlertDialog progress = loadingDialog(
+                "正在打包整站备份，请稍等…", 600_000);
+        new Thread(() -> {
+            try {
+                File out = new File(BackupFileProvider.shareDir(this),
+                        BackupCore.exportFileName(site.name,
+                                System.currentTimeMillis()));
+                try (OutputStream os = new FileOutputStream(out)) {
+                    BackupManager.exportSite(this, store, site, os, "export");
+                }
+                AppState.appendLog(this, "已打包整站备份待分享：" + site.name);
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("备份打包好了")
+                            .setMessage("文件：" + out.getName() + "（"
+                                    + HttpServerCore.humanSize(out.length())
+                                    + "）\n\n点「发送」，选微信发给自己，"
+                                    + "或存到手机文件里。以后恢复时在"
+                                    + "「备份 / 恢复」里选这个文件。\n\n"
+                                    + "里面有全部数据，不要发给不相干的人。")
+                            .setPositiveButton("发送", (d, w) ->
+                                    ShareKit.shareFile(this, out,
+                                            "application/zip",
+                                            "把整站备份发给自己"))
+                            .setNegativeButton("先不发", null)
+                            .show();
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) return;
+                    UiKit.toast(this, ErrorCore.plain("打包备份失败", e)
+                            + "。清一清手机空间再试，"
+                            + "或者选「保存到手机「下载」」。");
+                });
+            }
+        }, "site-backup-share").start();
+    }
+
+    /** Fill preview table counts for legacy backups without a manifest. */
+    private void enrichPreview(File backupZip, BackupCore.Preview preview) {
+        if (!preview.tableCounts.isEmpty()) return;
+        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(
+                backupZip, java.nio.charset.StandardCharsets.UTF_8)) {
+            String sqliteEntry = null;
+            for (String e : preview.sqliteEntries) {
+                if (e.startsWith("data/")) { sqliteEntry = e; break; }
+            }
+            if (sqliteEntry == null && !preview.sqliteEntries.isEmpty()) {
+                sqliteEntry = preview.sqliteEntries.get(0);
+            }
+            if (sqliteEntry != null) {
+                java.util.zip.ZipEntry entry = zf.getEntry(sqliteEntry);
+                if (entry != null) {
+                    File tmp = new File(getCacheDir(),
+                            "preview-db-" + System.nanoTime() + ".db");
+                    try (InputStream in = zf.getInputStream(entry);
+                         OutputStream os = new FileOutputStream(tmp)) {
+                        byte[] buf = new byte[32768];
+                        int n;
+                        while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    }
+                    try {
+                        for (DatabaseManager.TableInfo t
+                                : DatabaseManager.listTables(tmp)) {
+                            preview.tableCounts.put(t.name, t.rowCount);
+                        }
+                    } finally {
+                        tmp.delete();
+                    }
+                }
+            }
+            if (preview.tableCounts.isEmpty() && preview.hasMariaSql) {
+                java.util.zip.ZipEntry entry =
+                        zf.getEntry(BackupCore.MARIA_SQL_ENTRY);
+                // Preview counts only: 16MB cap, the ByteArray +
+                // String copies of a 64MB dump can OOM the phone.
+                if (entry != null && entry.getSize() < 16L * 1024 * 1024) {
+                    try (InputStream in = zf.getInputStream(entry)) {
+                        java.io.ByteArrayOutputStream bos =
+                                new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[32768];
+                        int n;
+                        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                        preview.tableCounts.putAll(
+                                BackupCore.parseMariaDumpCounts(
+                                        bos.toString("UTF-8")));
+                    }
+                }
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private String previewText(BackupCore.Preview pv, File backupZip) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("网站：").append(pv.siteName).append('\n');
+        sb.append("备份时间：").append(BackupCore.formatWhen(pv.createdAt))
+                .append('\n');
+        sb.append("备份大小：")
+                .append(HttpServerCore.humanSize(backupZip.length()))
+                .append('\n');
+        sb.append("数据：").append("mariadb".equals(pv.dbType)
+                        ? "数据库（MariaDB）"
+                        : "sqlite+mariadb".equals(pv.dbType)
+                                ? "数据库文件 + MariaDB"
+                                : "sqlite".equals(pv.dbType)
+                                        ? "数据库文件" : "没有数据库")
+                .append('\n');
+        if (!pv.tableCounts.isEmpty()) {
+            sb.append("\n里面有多少数据：\n");
+            int shown = 0;
+            for (java.util.Map.Entry<String, Long> e
+                    : BackupCore.sortedCounts(pv.tableCounts)) {
+                if (shown++ >= 12) {
+                    sb.append("· …还有 ")
+                            .append(pv.tableCounts.size() - 12)
+                            .append(" 张表\n");
+                    break;
+                }
+                sb.append("· ").append(AdminCore.friendlyTableLabel(e.getKey()))
+                        .append("（").append(e.getKey()).append("）：")
+                        .append(e.getValue() < 0 ? "?" : e.getValue())
+                        .append(" 条\n");
+            }
+        } else {
+            sb.append("\n这个备份没有数据清单，恢复后打开网站确认。\n");
+        }
+        return sb.toString().trim();
+    }
+
+    /** Preview + confirm, then restore. deleteAfter for cache copies. */
+    private void confirmRestoreFile(File backupZip,
+                                    SiteStore.Site targetSite,
+                                    boolean deleteAfter) {
+        AlertDialog progress = loadingDialog("正在检查备份文件…", 120_000);
+        new Thread(() -> {
+            try {
+                BackupCore.Preview pv = BackupCore.inspect(backupZip);
+                enrichPreview(backupZip, pv);
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) {
+                        if (deleteAfter) backupZip.delete();
+                        return;
+                    }
+                    AlertDialog.Builder b = new AlertDialog.Builder(this)
+                            .setTitle("恢复这个备份？")
+                            .setMessage(previewText(pv, backupZip)
+                                    + "\n\n"
+                                    + (targetSite != null
+                                            ? "将恢复到「" + targetSite.name
+                                                    + "」，现在的样子会先"
+                                                    + "自动备份，恢复错了能"
+                                                    + "在「备份 / 恢复」的"
+                                                    + "自动备份里回滚。"
+                                            : "将恢复成一个新网站，"
+                                                    + "现在的网站不会动。")
+                                    + "\n恢复后会自动启动并验证首页。")
+                            .setNegativeButton("取消", (d, w) -> {
+                                if (deleteAfter) backupZip.delete();
+                            });
+                    b.setPositiveButton(targetSite != null
+                                    ? "恢复到这个网站" : "恢复成新网站",
+                            (d, w) -> doRestore(backupZip, targetSite,
+                                    deleteAfter));
+                    if (targetSite != null) {
+                        b.setNeutralButton("恢复成新网站",
+                                (d, w) -> doRestore(backupZip, null,
+                                        deleteAfter));
+                    }
+                    b.setOnCancelListener(d -> {
+                        if (deleteAfter) backupZip.delete();
+                    });
+                    b.show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (deleteAfter) backupZip.delete();
+                    if (!alive()) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("这个文件恢复不了")
+                            .setMessage(ErrorCore.plain("没成功", e))
+                            .setPositiveButton("知道了", null)
+                            .show();
+                });
+            }
+        }, "backup-preview").start();
+    }
+
+    private void doRestore(File backupZip, SiteStore.Site targetSite,
+                           boolean deleteAfter) {
+        if (!importBusy.compareAndSet(false, true)) {
+            UiKit.toast(this, "上一个文件还在处理中，等它完成再恢复。");
+            if (deleteAfter) backupZip.delete();
+            return;
+        }
+        AlertDialog progress = loadingDialog(
+                "正在恢复整站备份（先备份现在的样子，再恢复并启动验证）…",
+                900_000);
+        new Thread(() -> {
+            try {
+                BackupManager.RestoreOutcome outcome = BackupManager.restore(
+                        this, store, backupZip, targetSite);
+                runOnUiThread(() -> {
+                    importBusy.set(false);
+                    dismissQuietly(progress);
+                    if (deleteAfter) backupZip.delete();
+                    if (!alive()) return;
+                    cachedSiteAt = 0;
+                    easyBackupLoadAt = 0;
+                    refreshAll();
+                    showTab(EasyCore.TAB_HOME);
+                    StringBuilder msg = new StringBuilder();
+                    msg.append("「").append(outcome.site.name)
+                            .append("」已恢复。\n");
+                    msg.append(previewText(outcome.preview, backupZip))
+                            .append("\n\n");
+                    if (!outcome.mariaNote.isEmpty()) {
+                        msg.append(outcome.mariaNote).append('\n');
+                    }
+                    msg.append(outcome.verifyText).append('\n');
+                    if (outcome.rollbackSnapshot != null) {
+                        msg.append("恢复前的样子已自动备份（")
+                                .append(BackupCore.formatWhen(
+                                        outcome.rollbackSnapshot
+                                                .lastModified()))
+                                .append("），想回去就在「备份 / 恢复」"
+                                        + "的自动备份里选它。\n");
+                    }
+                    msg.append("APP 加密保存的密码和密钥不在备份里，"
+                            + "后台自动登录、收款系统密钥等需要重新填一次。");
+                    new AlertDialog.Builder(this)
+                            .setTitle("恢复完成")
+                            .setMessage(msg.toString())
+                            .setPositiveButton("知道了", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    importBusy.set(false);
+                    dismissQuietly(progress);
+                    if (deleteAfter) backupZip.delete();
+                    if (!alive()) return;
+                    refreshAll();
+                    new AlertDialog.Builder(this)
+                            .setTitle("恢复失败")
+                            .setMessage(ErrorCore.plain(
+                                    "这个备份文件处理不了", e)
+                                    + "\n\n恢复前的自动备份还在"
+                                    + "「备份 / 恢复」的自动备份里，"
+                                    + "可以选它恢复回来。")
+                            .setPositiveButton("知道了", null)
+                            .show();
+                });
+            }
+        }, "site-restore").start();
+    }
+
+    // ---- separate database export / import (v2.6.0) ------------------------
+
+    private void showDatabaseBackupDialog(SiteStore.Site site) {
+        if (site == null) {
+            UiKit.toast(this, "还没有网站，先上传源码 zip。");
+            return;
+        }
+        AlertDialog progress = loadingDialog("正在找这个网站的数据库…",
+                120_000);
+        new Thread(() -> {
+            List<DbCore.DbFile> dbs;
+            String namedDb;
+            try {
+                dbs = BackupManager.liveDatabases(store, site);
+                namedDb = BackupManager.siteDbName(this, site.id);
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (alive()) UiKit.toast(this, "找数据库时出了点问题，"
+                            + "已记在工具→记录。");
+                });
+                try {
+                    AppState.appendLog(this, "找数据库出错（已拦下）："
+                            + e);
+                } catch (Throwable ignored) { }
+                return;
+            }
+            runOnUiThread(() -> {
+                dismissQuietly(progress);
+                if (!alive()) return;
+                LinearLayout content = new LinearLayout(this);
+                content.setOrientation(LinearLayout.VERTICAL);
+                content.setPadding(dp(20), dp(12), dp(20), dp(12));
+                content.addView(UiKit.label(this,
+                        "单独导出数据库，换手机或留底都行。"
+                                + "导入恢复前会自动备份当前数据库，"
+                                + "导错了能回滚。",
+                        14, false, UiKit.textMuted(this)));
+                ScrollView scroll = new ScrollView(this);
+                scroll.addView(content);
+                AlertDialog[] holder = new AlertDialog[1];
+                for (DbCore.DbFile d : dbs) {
+                    TextView label = UiKit.label(this,
+                            "数据库文件：" + d.name + "（"
+                                    + HttpServerCore.humanSize(
+                                            DbCore.sizeWithWal(d.file))
+                                    + "）",
+                            14, true, UiKit.textPrimary(this));
+                    label.setPadding(0, dp(14), 0, 0);
+                    content.addView(label);
+                    backupDialogButton(content, "导出数据库文件", () -> {
+                        holder[0].dismiss();
+                        pendingExportDb = d.file;
+                        createDocument(REQ_EXPORT_DB, d.name);
+                    });
+                    backupDialogButton(content, "导出 SQL 文字版", () -> {
+                        holder[0].dismiss();
+                        pendingExportDbSql = d.file;
+                        pendingExportMariaDb = null;
+                        String base = d.name.replaceAll(
+                                "\\.(db|sqlite|sqlite3)$", "");
+                        createDocument(REQ_EXPORT_DB_SQL, base + ".sql");
+                    });
+                }
+                if (namedDb != null) {
+                    TextView label = UiKit.label(this,
+                            "数据库：" + namedDb + "（MariaDB）",
+                            14, true, UiKit.textPrimary(this));
+                    label.setPadding(0, dp(14), 0, 0);
+                    content.addView(label);
+                    backupDialogButton(content, "导出 SQL 文字版", () -> {
+                        holder[0].dismiss();
+                        pendingExportDbSql = null;
+                        pendingExportMariaDb = namedDb;
+                        createDocument(REQ_EXPORT_DB_SQL, namedDb
+                                + "-数据库-" + new java.text.SimpleDateFormat(
+                                        "yyyyMMdd-HHmm", Locale.ROOT)
+                                        .format(new java.util.Date())
+                                + ".sql");
+                    });
+                }
+                if (dbs.isEmpty() && namedDb == null) {
+                    content.addView(UiKit.label(this,
+                            "这个网站还没有数据库。打开网站用一用，"
+                                    + "注册、加商品之后再来导出。",
+                            14, false, UiKit.textPrimary(this)));
+                }
+                TextView importTitle = UiKit.label(this, "导入恢复",
+                        14, true, UiKit.textPrimary(this));
+                importTitle.setPadding(0, dp(16), 0, 0);
+                content.addView(importTitle);
+                backupDialogButton(content,
+                        "导入数据库文件或 SQL 恢复", () -> {
+                            holder[0].dismiss();
+                            pendingDbImportSite = site;
+                            pendingDbImportDbFile = dbs.isEmpty()
+                                    ? null : dbs.get(0).file;
+                            pendingDbImportMariaDb = namedDb;
+                            pickFile(REQ_IMPORT_DB_EASY, "*/*");
+                        });
+                holder[0] = new AlertDialog.Builder(this)
+                        .setTitle("「" + site.name + "」数据库导出 / 导入")
+                        .setView(scroll)
+                        .setPositiveButton("关闭", null)
+                        .create();
+                holder[0].show();
+            });
+        }, "db-backup-dialog").start();
+    }
+
+    private void handleDbExportSql(Uri uri) {
+        File sqliteFile = pendingExportDbSql;
+        String mariaDb = pendingExportMariaDb;
+        pendingExportDbSql = null;
+        pendingExportMariaDb = null;
+        if (sqliteFile == null && mariaDb == null) {
+            UiKit.toast(this, "要导出的数据库不见了");
+            return;
+        }
+        AlertDialog progress = loadingDialog("正在导出数据库…", 600_000);
+        new Thread(() -> {
+            try {
+                try (OutputStream out =
+                             getContentResolver().openOutputStream(uri)) {
+                    if (out == null) throw new IllegalStateException("写不进去");
+                    if (mariaDb != null) {
+                        String err = V2Manager.startMaria(this);
+                        if (err != null) {
+                            throw new IllegalStateException(err);
+                        }
+                        File tmp = new File(getCacheDir(),
+                                "export-maria-" + System.nanoTime()
+                                        + ".sql");
+                        try {
+                            V2Manager.mariaDump(this, mariaDb, tmp);
+                            // Stream it: reading a big dump into a
+                            // String + getBytes copy OOM-crashes.
+                            try (InputStream in =
+                                         new java.io.FileInputStream(tmp)) {
+                                byte[] buf = new byte[32768];
+                                int n;
+                                while ((n = in.read(buf)) > 0) {
+                                    out.write(buf, 0, n);
+                                }
+                            }
+                        } finally {
+                            tmp.delete();
+                        }
+                    } else {
+                        out.write(DatabaseManager.dumpSql(sqliteFile)
+                                .getBytes(java.nio.charset
+                                        .StandardCharsets.UTF_8));
+                    }
+                }
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (alive()) UiKit.toast(this,
+                            "数据库已导出为 SQL，里面有全部数据，请妥善保管。");
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (alive()) UiKit.toast(this, ErrorCore.plain(
+                            "导出失败",
+                            e instanceof Exception ? (Exception) e
+                                    : new Exception(
+                                            "数据库太大了，手机内存不够。"
+                                            + "改用「导出数据库文件」试试。")));
+                });
+            }
+        }, "db-export-sql").start();
+    }
+
+    private void handleEasyDbImportPicked(Uri uri) {
+        SiteStore.Site site = pendingDbImportSite;
+        File targetDb = pendingDbImportDbFile;
+        String mariaDb = pendingDbImportMariaDb;
+        pendingDbImportSite = null;
+        pendingDbImportDbFile = null;
+        pendingDbImportMariaDb = null;
+        if (site == null) return;
+        AlertDialog progress = loadingDialog("正在检查要导入的数据…",
+                180_000);
+        new Thread(() -> {
+            File tmp = null;
+            try {
+                tmp = BackupManager.copyToCache(this, uri, "db-import",
+                        500L * 1024 * 1024);
+                boolean isSqlite = DbCore.isSqliteFile(tmp);
+                String sqlText = null;
+                String preview;
+                if (isSqlite) {
+                    String integrity = null;
+                    try {
+                        integrity = DatabaseManager.integrityCheck(tmp);
+                    } catch (Exception ignored) { }
+                    if (integrity != null && !"ok".equals(integrity)) {
+                        throw new IllegalStateException(
+                                "这个数据库文件不完整（检查没通过），"
+                                        + "已取消，原数据库没有动。");
+                    }
+                    StringBuilder sb = new StringBuilder("数据库文件，里面有：\n");
+                    int shown = 0;
+                    for (DatabaseManager.TableInfo t
+                            : DatabaseManager.listTables(tmp)) {
+                        if (shown++ >= 12) break;
+                        sb.append("· ")
+                                .append(AdminCore.friendlyTableLabel(t.name))
+                                .append("（").append(t.name).append("）：")
+                                .append(t.rowCount).append(" 条\n");
+                    }
+                    preview = sb.toString().trim();
+                } else {
+                    sqlText = BackupManager.readTextFile(tmp,
+                            64L * 1024 * 1024);
+                    List<String> statements =
+                            BackupCore.splitSqlStatements(sqlText);
+                    if (statements.isEmpty()) {
+                        throw new IllegalStateException(
+                                "这个文件既不是数据库文件，也不是 SQL 数据，"
+                                        + "已取消，原数据库没有动。");
+                    }
+                    java.util.Map<String, Long> counts =
+                            BackupCore.parseMariaDumpCounts(sqlText);
+                    StringBuilder sb = new StringBuilder(
+                            "SQL 数据文件，共 " + statements.size()
+                                    + " 条语句");
+                    if (!counts.isEmpty()) {
+                        sb.append("，里面有：\n");
+                        int shown = 0;
+                        for (java.util.Map.Entry<String, Long> e
+                                : BackupCore.sortedCounts(counts)) {
+                            if (shown++ >= 12) break;
+                            sb.append("· ")
+                                    .append(AdminCore.friendlyTableLabel(
+                                            e.getKey()))
+                                    .append("（").append(e.getKey())
+                                    .append("）：约 ").append(e.getValue())
+                                    .append(" 条\n");
+                        }
+                    }
+                    preview = sb.toString().trim();
+                }
+                final File importFile = tmp;
+                final String importSql = sqlText;
+                final boolean importIsSqlite = isSqlite;
+                final String shownPreview = preview;
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) { importFile.delete(); return; }
+                    new AlertDialog.Builder(this)
+                            .setTitle("导入恢复数据库？")
+                            .setMessage(shownPreview + "\n\n将导入到「"
+                                    + site.name + "」"
+                                    + (targetDb != null
+                                            ? "的数据库 " + targetDb.getName()
+                                            : mariaDb != null
+                                                    ? "的数据库 " + mariaDb
+                                                    : "")
+                                    + "。当前数据库会先自动备份，"
+                                    + "导入错了能回滚。")
+                            .setPositiveButton("导入恢复", (d, w) ->
+                                    doDbImport(site, targetDb, mariaDb,
+                                            importFile, importSql,
+                                            importIsSqlite))
+                            .setNegativeButton("取消",
+                                    (d, w) -> importFile.delete())
+                            .setOnCancelListener(d -> importFile.delete())
+                            .show();
+                });
+            } catch (Throwable e) {
+                if (tmp != null) tmp.delete();
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("这个文件导入不了")
+                            .setMessage(ErrorCore.plain("没成功",
+                                    e instanceof Exception
+                                            ? (Exception) e
+                                            : new Exception(
+                                                    "文件太大了（SQL 上限 64MB），"
+                                                    + "或手机内存不够。"
+                                                    + "原数据库没有动。")))
+                            .setPositiveButton("知道了", null)
+                            .show();
+                });
+            }
+        }, "db-import-preview").start();
+    }
+
+    private void doDbImport(SiteStore.Site site, File targetDb,
+                            String mariaDb, File importFile, String sqlText,
+                            boolean isSqlite) {
+        AlertDialog progress = loadingDialog(
+                "正在导入数据库（先自动备份当前数据库）…", 900_000);
+        new Thread(() -> {
+            try {
+                boolean wasRunning = ServerService.isRunning()
+                        && site.id.equals(AppState.currentSiteId(this));
+                if (wasRunning) {
+                    ServerService.stop(this);
+                    long deadline = System.currentTimeMillis() + 8000;
+                    while (ServerService.isRunning()
+                            && System.currentTimeMillis() < deadline) {
+                        Thread.sleep(200);
+                    }
+                }
+                File backupDir = new File(site.dataDir, "db-backups");
+                String note;
+                if (isSqlite) {
+                    if (targetDb == null && mariaDb != null) {
+                        throw new IllegalStateException(
+                                "这个网站用的是 MariaDB 数据库，"
+                                        + "不能导入数据库文件，请导入 SQL。");
+                    }
+                    File target = targetDb != null ? targetDb
+                            : new File(site.dataDir, "database.sqlite3");
+                    if (target.isFile()) {
+                        DatabaseManager.checkpoint(target);
+                    }
+                    File backup = DbCore.importDatabase(
+                            importFile, target, backupDir);
+                    note = "数据库文件已导入"
+                            + (backup != null
+                                    ? "，原数据库已自动备份。" : "。");
+                } else if (targetDb != null) {
+                    if (sqlText.contains("MariaDB dump")
+                            || sqlText.contains("MySQL dump")) {
+                        throw new IllegalStateException(
+                                "这是 MariaDB/MySQL 的 SQL，"
+                                        + "这个网站的数据库文件用不了，"
+                                        + "原数据库没有动。");
+                    }
+                    DatabaseManager.checkpoint(targetDb);
+                    DbCore.backupDatabase(targetDb, backupDir, 5);
+                    int ran = DatabaseManager.importSql(targetDb, sqlText);
+                    note = "SQL 已导入（" + ran
+                            + " 条语句），原数据库已自动备份。";
+                } else if (mariaDb != null) {
+                    if (sqlText.contains("手机服务器数据库导出（SQLite）")) {
+                        throw new IllegalStateException(
+                                "这是数据库文件的 SQL，这个网站用的是 "
+                                        + "MariaDB，用不了，原数据库没有动。");
+                    }
+                    String err = V2Manager.startMaria(this);
+                    if (err != null) throw new IllegalStateException(err);
+                    backupDir.mkdirs();
+                    File dump = new File(backupDir, "maria-" + mariaDb
+                            + "-" + new java.text.SimpleDateFormat(
+                                    "yyyyMMdd-HHmmss", Locale.ROOT)
+                                    .format(new java.util.Date()) + ".sql");
+                    V2Manager.mariaDump(this, mariaDb, dump);
+                    V2Manager.mariaImport(this, mariaDb, importFile);
+                    note = "SQL 已导入 MariaDB，原数据库已自动备份为 "
+                            + dump.getName() + "。";
+                } else {
+                    throw new IllegalStateException(
+                            "这个网站还没有数据库，先打开网站用一用，"
+                                    + "或用整站备份恢复。");
+                }
+                String verify = wasRunning
+                        ? BackupManager.startAndVerify(this, site) : "";
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    importFile.delete();
+                    if (!alive()) return;
+                    easyDbLoadAt = 0;
+                    refreshAll();
+                    new AlertDialog.Builder(this)
+                            .setTitle("导入完成")
+                            .setMessage(note
+                                    + (verify.isEmpty() ? "" : "\n" + verify))
+                            .setPositiveButton("知道了", null)
+                            .show();
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    importFile.delete();
+                    if (!alive()) return;
+                    refreshAll();
+                    new AlertDialog.Builder(this)
+                            .setTitle("导入失败")
+                            .setMessage(ErrorCore.plain("导入失败",
+                                    e instanceof Exception
+                                            ? (Exception) e
+                                            : new Exception(
+                                                    "文件太大了或手机内存不够。"
+                                                    + "当前数据库的自动备份还在。"))
+                                    + "\n\n当前数据库的自动备份在网站数据区"
+                                    + " db-backups 里，可以恢复回来。")
+                            .setPositiveButton("知道了", null)
+                            .show();
+                });
+            }
+        }, "db-import").start();
+    }
+
+    private void handleBackupPicked(Uri uri) {
+        String targetId = pendingRestoreHasTarget
+                ? pendingRestoreTargetId : null;
+        pendingRestoreTargetId = null;
+        pendingRestoreHasTarget = false;
+        SiteStore.Site target = targetId == null ? null
+                : store.loadSite(targetId);
+        AlertDialog progress = loadingDialog("正在读取备份文件…", 180_000);
+        new Thread(() -> {
+            try {
+                File tmp = BackupManager.copyToCache(this, uri,
+                        "restore-backup", 500L * 1024 * 1024);
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) { tmp.delete(); return; }
+                    confirmRestoreFile(tmp, target, true);
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("这个文件恢复不了")
+                            .setMessage(ErrorCore.plain("没成功",
+                                    e instanceof Exception
+                                            ? (Exception) e
+                                            : new Exception(
+                                                    "备份文件太大了或手机内存不够，"
+                                                    + "现在的网站没有动。")))
+                            .setPositiveButton("知道了", null)
+                            .show();
+                });
+            }
+        }, "backup-picked").start();
+    }
+
+    private void handleDbImportPicked(Uri uri) {
+        // Advanced database tab: SQLite file or SQL, both auto-backup
+        // the current database first (DatabaseUi does the swap).
+        new Thread(() -> {
+            File tmp = null;
+            try {
+                tmp = BackupManager.copyToCache(this, uri, "db-import",
+                        500L * 1024 * 1024);
+                final File importFile = tmp;
+                if (DbCore.isSqliteFile(importFile)) {
+                    String integrity = null;
+                    try {
+                        integrity = DatabaseManager.integrityCheck(importFile);
+                    } catch (Exception ignored) { }
+                    if (integrity != null && !"ok".equals(integrity)) {
+                        importFile.delete();
+                        runOnUiThread(() -> UiKit.toast(this,
+                                "这个文件不是完好的 SQLite 数据库"
+                                + "（完整性检查没通过），已取消，原数据库没动。"));
+                        return;
+                    }
+                    runOnUiThread(() -> {
+                        if (!alive()) { importFile.delete(); return; }
+                        new AlertDialog.Builder(this)
+                            .setTitle("导入替换当前数据库？")
+                            .setMessage("当前数据库会先自动备份，"
+                                    + "再被导入的文件替换。")
+                            .setPositiveButton("导入替换", (d, w) -> {
+                                if (databaseUi != null) {
+                                    databaseUi.importFromFile(importFile);
+                                } else {
+                                    importFile.delete();
+                                }
+                            })
+                            .setNegativeButton("取消",
+                                    (d, w) -> importFile.delete())
+                            .show();
+                    });
+                } else {
+                    String sql = BackupManager.readTextFile(importFile,
+                            64L * 1024 * 1024);
+                    if (BackupCore.splitSqlStatements(sql).isEmpty()) {
+                        importFile.delete();
+                        runOnUiThread(() -> UiKit.toast(this,
+                                "这个文件既不是 SQLite 数据库，也不是 SQL，"
+                                + "已取消，原数据库没动。"));
+                        return;
+                    }
+                    runOnUiThread(() -> {
+                        if (!alive()) { importFile.delete(); return; }
+                        new AlertDialog.Builder(this)
+                            .setTitle("导入 SQL 替换当前数据库？")
+                            .setMessage("当前数据库会先自动备份，"
+                                    + "再导入这个 SQL。导入失败会自动回滚。")
+                            .setPositiveButton("导入替换", (d, w) -> {
+                                if (databaseUi != null) {
+                                    databaseUi.importSqlFromFile(importFile);
+                                } else {
+                                    importFile.delete();
+                                }
+                            })
+                            .setNegativeButton("取消",
+                                    (d, w) -> importFile.delete())
+                            .show();
+                    });
+                }
+            } catch (Throwable e) {
+                if (tmp != null) tmp.delete();
+                runOnUiThread(() -> {
+                    if (alive()) UiKit.toast(this, ErrorCore.plain(
+                            "读取导入文件失败",
+                            e instanceof Exception ? (Exception) e
+                                    : new Exception(
+                                            "文件太大了（SQL 上限 64MB），"
+                                            + "或手机内存不够。"
+                                            + "原数据库没有动。")));
+                });
+            }
+        }, "db-import-advanced").start();
+    }
+
+    private void handleDbExport(Uri uri) {
+        File src = pendingExportDb;
+        pendingExportDb = null;
+        if (src == null || !src.isFile()) {
+            UiKit.toast(this, "要导出的数据库不见了");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                // Flush WAL first so the exported file is complete.
+                DatabaseManager.checkpoint(src);
+                try (OutputStream out =
+                             getContentResolver().openOutputStream(uri);
+                     InputStream in = new java.io.FileInputStream(src)) {
+                    if (out == null) throw new IllegalStateException("写不进去");
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                runOnUiThread(() -> {
+                    if (alive()) UiKit.toast(this,
+                            "数据库已导出：" + src.getName()
+                                    + "，里面有全部数据，请妥善保管。");
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    if (alive()) UiKit.toast(this, ErrorCore.plain(
+                            "导出失败",
+                            e instanceof Exception ? (Exception) e
+                                    : new Exception(e)));
+                });
+            }
+        }, "db-export").start();
+    }
+
+    private void handleSiteExport(Uri uri) {
+        String siteId = pendingExportSiteId;
+        pendingExportSiteId = null;
+        SiteStore.Site site = siteId != null ? store.loadSite(siteId)
+                : store.loadSite(AppState.currentSiteId(this));
+        if (site == null) {
+            UiKit.toast(this, "还没有站点");
+            return;
+        }
+        AlertDialog progress = loadingDialog(
+                "正在打包整站备份，请稍等…", 600_000);
+        new Thread(() -> {
+            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null) throw new IllegalStateException("写不进去");
+                BackupManager.exportSite(this, store, site, out, "export");
+                AppState.appendLog(this, "已导出整站备份：" + site.name);
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (!alive()) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("整站备份已导出")
+                            .setMessage("「" + site.name + "」的整站备份"
+                                    + "已存好，里面有网站文件、图片/收款码"
+                                    + "和全部数据（用户、订单、商品）。\n\n"
+                                    + "请像保管密码一样保管这个文件。"
+                                    + "以后恢复：点「备份 / 恢复」→"
+                                    + "「导入备份恢复」，选这个文件。")
+                            .setPositiveButton("知道了", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    dismissQuietly(progress);
+                    if (alive()) UiKit.toast(this,
+                            ErrorCore.plain("导出失败", e));
+                });
+            }
+        }, "site-export").start();
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(
+                uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) return c.getString(idx);
+            }
+        } catch (Exception ignored) { }
+        String seg = uri.getLastPathSegment();
+        return seg != null ? seg : "我的站点";
+    }
+
+    private void saveSettingsFromUi() {
+        if (portEdit == null) return;
+        int port = AppState.port(this);
+        try {
+            int p = Integer.parseInt(portEdit.getText().toString().trim());
+            if (p >= 1024 && p <= 65535) port = p;
+            else UiKit.toast(this, "端口要在 1024–65535 之间，已保留原来的 " + port);
+        } catch (Exception ignored) {
+            UiKit.toast(this, "端口没看懂，已保留原来的 " + port);
+        }
+        portEdit.setText(String.valueOf(port));
+        AppState.setPassword(this, passwordEdit.getText().toString());
+        AppState.prefs(this).edit()
+                .putInt("port", port)
+                .putBoolean("localhostOnly", localhostSwitch.isChecked())
+                .putBoolean("directoryListing", listingSwitch.isChecked())
+                .putBoolean("autostart", autostartSwitch.isChecked())
+                .putBoolean("keepAwake", keepAwakeSwitch.isChecked())
+                .apply();
+    }
+
+    private String localAddress() {
+        return "http://127.0.0.1:" + AppState.port(this) + "/";
+    }
+
+    private String lanAddress() {
+        if (AppState.localhostOnly(this)) return null;
+        NetCore.LanPick pick = AppState.lanPick();
+        if (pick == null || pick.vpnOnly) return null;
+        return "http://" + pick.ip + ":" + AppState.port(this) + "/";
+    }
+
+    private void copyAddress() {
+        String addr = lanAddress() != null ? lanAddress() : localAddress();
+        if (UiKit.copyText(this, "手机服务器地址", addr)) {
+            UiKit.toast(this, "地址已复制：" + addr);
+        } else {
+            UiKit.toast(this, "复制没成功，长按地址手动复制一下：" + addr);
+        }
+    }
+
+    private void openInBrowser() {
+        openBrowserPath("");
+    }
+
+    /** Open a path on this site in the browser, starting the server
+        first when needed (v2.5.3: also used for the site admin). */
+    private void openBrowserPath(String path) {
+        String url = path == null || path.isEmpty()
+                ? localAddress()
+                : AdminCore.adminUrl(localAddress(), path);
+        if (ServerService.isRunning()) {
+            launchBrowser(url);
+            return;
+        }
+        // Don't send the user to a dead address: start first, then
+        // open once the server is actually listening.
+        UiKit.toast(this, "网站还没启动，正在先启动，稍等几秒自动打开…");
+        ServerService.start(this);
+        openBrowserPathWhenReady(path, null);
+    }
+
+    /** Wait until the server runs (as expectSiteName when given,
+        after a site switch + restart), then open the path. Bounded:
+        gives up with a plain message instead of spinning forever. */
+    private void openBrowserPathWhenReady(String path, String expectSiteName) {
+        waitServerReady(expectSiteName, () -> launchBrowser(
+                path == null || path.isEmpty()
+                        ? localAddress()
+                        : AdminCore.adminUrl(localAddress(), path)));
+    }
+
+    /** Bounded wait for the server, then run on the UI thread. */
+    private void waitServerReady(String expectSiteName, Runnable then) {
+        new Thread(() -> {
+            boolean ready = false;
+            for (int i = 0; i < 60; i++) {
+                if (ServerService.isRunning()
+                        && (expectSiteName == null
+                                || expectSiteName.equals(
+                                        ServerService.runningSiteName()))) {
+                    ready = true;
+                    break;
+                }
+                try { Thread.sleep(250); }
+                catch (InterruptedException e) { return; }
+            }
+            final boolean ok = ready;
+            runOnUiThread(() -> {
+                if (!alive()) return;
+                if (ok) {
+                    then.run();
+                } else {
+                    String err = ServerService.lastError();
+                    UiKit.toast(this, err != null && !err.isEmpty()
+                            ? "网站没启动成功：" + err
+                            : "网站启动得有点慢，稍等几秒再点一次。");
+                }
+            });
+        }, "open-after-start").start();
+    }
+
+    private void launchBrowser(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            UiKit.toast(this, ErrorCore.plain("打不开浏览器", e));
+        }
+    }
+
+    /**
+     * 外网通道诊断: DNS/TCP/SSH-banner/TLS per provider, copyable
+     * report so one screenshot localizes the blocked stage.
+     */
+    private void runTunnelDiag() {
+        UiKit.toast(this, "正在诊断外网通道，约需 10-30 秒…");
+        new Thread(() -> {
+            String report;
+            try {
+                report = TunnelDiag.run();
+            } catch (Exception e) {
+                report = "诊断本身出错：" + e.getClass().getSimpleName()
+                        + ": " + e.getMessage();
+            }
+            final String finalReport = report;
+            AppState.appendLog(this, "外网通道诊断完成");
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                android.widget.ScrollView scroll =
+                        new android.widget.ScrollView(this);
+                TextView tv = new TextView(this);
+                tv.setText(finalReport);
+                tv.setTextIsSelectable(true);
+                tv.setPadding(dp(16), dp(12), dp(16), dp(12));
+                scroll.addView(tv);
+                new AlertDialog.Builder(this)
+                        .setTitle("外网通道诊断结果")
+                        .setView(scroll)
+                        .setPositiveButton("复制结果", (d, w) -> {
+                            UiKit.toast(this, UiKit.copyText(this,
+                                    "外网通道诊断", finalReport)
+                                    ? "诊断结果已复制，发给开发者即可"
+                                    : "复制没成功，长按上面的文字手动复制。");
+                        })
+                        .setNegativeButton("关闭", null)
+                        .show();
+            });
+        }, "tunnel-diag").start();
+    }
+
+    /**
+     * 本机自检: real loopback request to the homepage, interpreted in
+     * plain Chinese (server listening? status? bytes? PHP executed?
+     * newest PHP error?) with a next step. Runs off the main thread.
+     */
+    private void runSelfCheck() {
+        UiKit.toast(this, "正在本机自检，稍等…");
+        final boolean running = ServerService.isRunning();
+        final int port = AppState.port(this);
+        new Thread(() -> {
+          try {
+            SelfCheckCore.Probe probe = null;
+            long homepageMs = -1;
+            if (running) {
+                long t0 = System.currentTimeMillis();
+                probe = probeHomepage(port);
+                homepageMs = System.currentTimeMillis() - t0;
+            }
+            SiteStore.Site site = store.loadSite(AppState.currentSiteId(this));
+            boolean phpSite = site != null && "PHP".equals(site.type);
+            String lastPhpError = "";
+            if (site != null) {
+                java.util.List<String> lines =
+                        PhpCgiCore.readErrorLogTail(site.dataDir, 5);
+                if (!lines.isEmpty()) lastPhpError = lines.get(lines.size() - 1);
+            }
+            String report = SelfCheckCore.diagnose(running, probe, phpSite,
+                    AppState.phpRuntimeAvailable(this), lastPhpError);
+            if (running && probe != null && probe.connected
+                    && probe.status >= 200 && probe.status < 300
+                    && !probe.bodySnippet.isEmpty()) {
+                java.util.List<String> refs = SelfCheckCore.extractLocalRefs(
+                        probe.bodySnippet, "/");
+                java.util.List<String[]> rows = new java.util.ArrayList<>();
+                int limit = Math.min(refs.size(), 14);
+                for (int i = 0; i < limit; i++) {
+                    String ref = refs.get(i);
+                    SelfCheckCore.Probe rp = probePath(port, ref);
+                    rows.add(new String[]{ref,
+                            String.valueOf(rp.connected ? rp.status : -1),
+                            String.valueOf(rp.bodyBytes)});
+                }
+                report += SelfCheckCore.assetReport(rows);
+            }
+            if (site != null) {
+                SiteConfig scfg = SiteConfig.load(store.siteDirOf(site));
+                report += SelfCheckCore.phpReport(phpSite,
+                        AppState.phpRuntimeAvailable(this), scfg.phpPool,
+                        scfg.phpOpcache, homepageMs,
+                        com.phoneserver.app.core.SiteDiagCore
+                                .diagnose(site.filesDir).summary());
+            }
+            AppState.appendLog(this, "本机自检：" + report.replace("\n", " "));
+            final String finalReport = report;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                TextView tv = new TextView(this);
+                tv.setText(finalReport);
+                tv.setTextSize(14f);
+                tv.setPadding(dp(20), dp(12), dp(20), dp(12));
+                tv.setTextIsSelectable(true);
+                ScrollView sv = new ScrollView(this);
+                sv.addView(tv);
+                new AlertDialog.Builder(this)
+                        .setTitle("本机自检结果")
+                        .setView(sv)
+                        .setPositiveButton("知道了", null)
+                        .setNeutralButton("浏览器打开首页",
+                                (d, w) -> openInBrowser())
+                        .show();
+            });
+          } catch (Throwable e) {
+            try {
+                AppState.appendLog(this, "本机自检出错（已拦下）："
+                        + e);
+            } catch (Throwable ignored) { }
+            runOnUiThread(() -> {
+                if (alive()) UiKit.toast(this,
+                        "自检没跑完，已记在工具→记录。"
+                        + "网站本身不受影响。");
+            });
+          }
+        }, "self-check").start();
+    }
+
+    private SelfCheckCore.Probe probeHomepage(int port) {
+        return probePath(port, "/");
+    }
+
+    private SelfCheckCore.Probe probePath(int port, String path) {
+        SelfCheckCore.Probe probe = new SelfCheckCore.Probe();
+        java.net.Socket socket = new java.net.Socket();
+        try {
+            socket.connect(new java.net.InetSocketAddress("127.0.0.1", port), 5000);
+            socket.setSoTimeout(15000);
+            OutputStream out = socket.getOutputStream();
+            String safePath = path.replace(" ", "%20")
+                    .replace("\r", "").replace("\n", "");
+            out.write(("GET " + safePath + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nAccept: text/html,*/*\r\n"
+                    + "User-Agent: PhoneServer-SelfCheck\r\n"
+                    + "Connection: close\r\n\r\n")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.flush();
+            InputStream in = socket.getInputStream();
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            byte[] chunk = new byte[16384];
+            int n;
+            while ((n = in.read(chunk)) >= 0) {
+                buf.write(chunk, 0, n);
+                if (buf.size() > 1024 * 1024) break;
+            }
+            return SelfCheckCore.parseResponse(buf.toByteArray());
+        } catch (Exception e) {
+            probe.connectError = e.getMessage() != null
+                    ? e.getMessage() : String.valueOf(e);
+            return probe;
+        } finally {
+            try { socket.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    private void openBatterySettings() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                UiKit.toast(this, "已经是不优化状态了，服务器不容易被系统杀掉。");
+                return;
+            }
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception e2) {
+                UiKit.toast(this, "请到系统设置里手动允许「手机服务器」后台运行。");
+            }
+        }
+    }
+
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+        }
+    }
+
+    // ---- refresh ---------------------------------------------------------
+
+    /** Light refresh: only the visible tab is rebuilt. v1.3 rebuilt the
+        site list, re-read logs and refreshed the domain page on every
+        resume, all on the main thread. */
+    private void refreshAll() {
+        cachedSiteAt = 0; // force site re-read after data-changing actions
+        lastStatusSig = null;
+        refreshStatus();
+        if (currentTab == EasyCore.TAB_MY_SITES) {
+            refreshEasySiteList();
+            if (panelBuilt[1]) loadSiteSettingsIntoUi();
+            if (domainUi != null) domainUi.refresh();
+        } else if (currentTab == EasyCore.TAB_TOOLS && panelBuilt[4]) {
+            refreshLogs();
+        }
+    }
+
+    /** Current site, cached 5s so the 1s ticker does no file IO. */
+    private SiteStore.Site currentSiteCached() {
+        String id = AppState.currentSiteId(this);
+        long now = System.currentTimeMillis();
+        if (cachedSite != null && id.equals(cachedSiteId)
+                && now - cachedSiteAt < 5000) {
+            return cachedSite;
+        }
+        cachedSite = store.loadSite(id);
+        cachedSiteId = id;
+        cachedSiteAt = now;
+        return cachedSite;
+    }
+
+    private void refreshStatus() {
+        if (statusText == null && easyStatusText == null) return;
+        boolean running = ServerService.isRunning();
+        SiteStore.Site site = currentSiteCached();
+        // Signature gate: when nothing but the clock/counters moved,
+        // update only those three numbers and return. The full path
+        // (address strings, public-status switch, prefs reads) runs
+        // on real state changes, not every second.
+        String sig = running + "|" + (site == null ? "" : site.id)
+                + "|" + AppState.port(this)
+                + "|" + AppState.localhostOnly(this)
+                + "|" + ServerService.tunnelState()
+                + "|" + ServerService.tunnelUrl()
+                + "|" + ServerService.tunnelError()
+                + "|" + ServerService.tunnelProgress()
+                + "|" + AppState.domainMode(this)
+                + "|" + AppState.customDomain(this)
+                + "|" + ServerService.lastError();
+        if (sig.equals(lastStatusSig)) {
+            if (running && uptimeVal != null) {
+                long upSec = ServerService.uptimeMs() / 1000;
+                UiKit.setTextIfChanged(uptimeVal, String.format(Locale.ROOT,
+                        "%d:%02d:%02d", upSec / 3600,
+                        (upSec % 3600) / 60, upSec % 60));
+                UiKit.setTextIfChanged(requestsVal,
+                        DashboardCore.visitText(VisitStats.today(this),
+                                VisitStats.total(this)));
+                UiKit.setTextIfChanged(bytesVal, HttpServerCore.humanSize(
+                        ServerService.bytesServed()));
+            }
+            return;
+        }
+        lastStatusSig = sig;
+        if (statusText != null && running) {
+            UiKit.setTextIfChanged(statusText, "运行中");
+            statusDot.setState(UiKit.success(this), true);
+            UiKit.setTextIfChanged(startStopBtn, "停止网站");
+            long upSec = ServerService.uptimeMs() / 1000;
+            UiKit.setTextIfChanged(uptimeVal, String.format(Locale.ROOT,
+                    "%d:%02d:%02d", upSec / 3600, (upSec % 3600) / 60, upSec % 60));
+            UiKit.setTextIfChanged(requestsVal,
+                    DashboardCore.visitText(VisitStats.today(this),
+                            VisitStats.total(this)));
+            UiKit.setTextIfChanged(bytesVal,
+                    HttpServerCore.humanSize(ServerService.bytesServed()));
+            UiKit.setTextIfChanged(statsText, "");
+        } else if (statusText != null) {
+            UiKit.setTextIfChanged(statusText, "已停止");
+            statusDot.setState(UiKit.danger(this), false);
+            UiKit.setTextIfChanged(startStopBtn, "启动网站");
+            UiKit.setTextIfChanged(uptimeVal, "—");
+            UiKit.setTextIfChanged(requestsVal,
+                    DashboardCore.visitText(VisitStats.today(this),
+                            VisitStats.total(this)));
+            UiKit.setTextIfChanged(bytesVal, "—");
+            String err = ServerService.lastError();
+            UiKit.setTextIfChanged(statsText, err != null && !err.isEmpty()
+                    ? "上次启动失败：" + err : "");
+        }
+        if (currentSiteText != null) {
+            UiKit.setTextIfChanged(currentSiteText, site == null
+                    ? "当前网站：还没有（先选源码 zip）"
+                    : "当前网站：" + site.name + "（" + site.typeLabel + "，"
+                    + site.fileCount + " 个文件，"
+                    + HttpServerCore.humanSize(site.totalBytes) + "）");
+        }
+        if (localAddressText != null) {
+            UiKit.setTextIfChanged(localAddressText, localAddress());
+        }
+        String lan = lanAddress();
+        NetCore.LanPick pick = AppState.lanPick();
+        if (lanAddressText != null) UiKit.setTextIfChanged(
+                lanAddressText, lan != null ? lan
+                : AppState.localhostOnly(this)
+                ? "仅本机模式，其他设备打不开"
+                : pick != null && pick.vpnOnly
+                ? "未检测到 Wi-Fi 地址（现在只有 VPN 地址 " + pick.ip
+                        + "，同一 Wi-Fi 的设备打不开；连上 Wi-Fi 后这里会自动显示）"
+                : "未检测到，请确认已连 Wi-Fi");
+        refreshPublicStatus();
+        refreshEasyHome();
+    }
+
+    private void refreshPublicStatus() {
+        if (publicStatusText == null) return;
+        if (publicSwitchBtn != null) {
+            publicSwitchBtn.setVisibility(
+                    ServerService.tunnelState() == ServerService.TunnelState.ON
+                    && !"custom".equals(ServerService.tunnelProviderId())
+                    ? View.VISIBLE : View.GONE);
+        }
+        ServerService.TunnelState st = ServerService.tunnelState();
+        boolean custom = DomainCore.isCustomConfigured(
+                AppState.domainMode(this), AppState.customDomain(this));
+        switch (st) {
+            case ON:
+                UiKit.setTextIfChanged(publicStatusText, custom
+                        ? "已开启 · 固定网址 · 没有提示页"
+                        : "已开启 · " + ServerService.tunnelSpeedNote());
+                UiKit.setTextColorIfChanged(publicStatusText, UiKit.textPrimary(this));
+                publicDot.setState(UiKit.success(this), true);
+                UiKit.setTextIfChanged(publicUrlText, ServerService.tunnelUrl()
+                        + (ServerService.tunnelLimitNote().isEmpty() ? ""
+                            : "\n" + ServerService.tunnelLimitNote()));
+                UiKit.setTextIfChanged(publicToggleBtn, "关闭（别人就打不开了）");
+                break;
+            case CONNECTING:
+                UiKit.setTextIfChanged(publicStatusText, "连接中…");
+                UiKit.setTextColorIfChanged(publicStatusText, UiKit.textPrimary(this));
+                publicDot.setState(UiKit.warning(this), true);
+                String progress = ServerService.tunnelProgress();
+                UiKit.setTextIfChanged(publicUrlText,
+                        (progress == null || progress.isEmpty()
+                            ? "正在生成网址…" : progress)
+                        + "可以点「取消开启」停下。");
+                UiKit.setTextIfChanged(publicToggleBtn, "取消开启");
+                break;
+            case FAILED:
+                boolean retrying = ServerService.tunnelRetrying();
+                UiKit.setTextIfChanged(publicStatusText,
+                        retrying ? "暂时连不上，自动重试中" : "开启失败");
+                UiKit.setTextColorIfChanged(publicStatusText, UiKit.textPrimary(this));
+                publicDot.setState(retrying ? UiKit.warning(this)
+                        : UiKit.danger(this), retrying);
+                String err = ServerService.tunnelError();
+                UiKit.setTextIfChanged(publicUrlText,
+                        (retrying ? ServerService.tunnelRetryNote()
+                                + "\n" : "")
+                        + (err != null && !err.isEmpty()
+                        ? err : "请检查网络后重试。"));
+                UiKit.setTextIfChanged(publicToggleBtn,
+                        retrying ? "不等了，现在就重试"
+                                : "再试一次生成网址");
+                break;
+            default:
+                UiKit.setTextIfChanged(publicStatusText, "未开启");
+                UiKit.setTextColorIfChanged(publicStatusText, UiKit.textMuted(this));
+                publicDot.setState(UiKit.textMuted(this), false);
+                // One short line; the long version lives in the
+                // folded 「说明」above (v2.0 showed it as a blue
+                // paragraph — the screenshot complaint).
+                UiKit.setTextIfChanged(publicUrlText, custom
+                        ? "固定网址：" + AppState.customDomain(this)
+                        : "开启后自动生成网址，别人不用连你家 Wi-Fi 也能打开");
+                UiKit.setTextIfChanged(publicToggleBtn, "让别人也能打开");
+                break;
+        }
+    }
+
+    private void refreshSiteList() {
+        if (siteListLayout == null) return;
+        siteListLayout.removeAllViews();
+        List<SiteStore.Site> sites = store.listSites();
+        String currentId = AppState.currentSiteId(this);
+        if (sites.isEmpty()) {
+            siteListLayout.addView(UiKit.emptyState(this, UiKit.ICON_GLOBE,
+                    "还没有站点",
+                    "点上面的「上传源码 zip」，把你的网站放进来。"));
+            return;
+        }
+        for (SiteStore.Site site : sites) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(16), dp(14), dp(16), dp(12));
+            row.setBackground(UiKit.glass(this, 20));
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.topMargin = dp(12);
+            row.setLayoutParams(rowLp);
+            boolean isCurrent = site.id.equals(currentId);
+            LinearLayout nameRow = new LinearLayout(this);
+            nameRow.setOrientation(LinearLayout.HORIZONTAL);
+            nameRow.setGravity(Gravity.CENTER_VERTICAL);
+            nameRow.addView(UiKit.icon(this, UiKit.ICON_GLOBE, 20,
+                    isCurrent ? UiKit.accent(this) : UiKit.textMuted(this)));
+            TextView nameTv = UiKit.label(this,
+                    site.name + "  ·  " + site.typeLabel,
+                    16, true, UiKit.textPrimary(this));
+            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            nameLp.leftMargin = dp(8);
+            nameTv.setLayoutParams(nameLp);
+            nameRow.addView(nameTv);
+            if (isCurrent) {
+                nameRow.addView(UiKit.chip(this, "当前", UiKit.success(this)));
+            }
+            row.addView(nameRow);
+            row.addView(UiKit.label(this,
+                    site.fileCount + " 个文件 · "
+                            + HttpServerCore.humanSize(site.totalBytes)
+                            + (site.canRun ? " · 可直接运行" : " · 还不能完整运行"),
+                    13, false, UiKit.textMuted(this)));
+            TextView note = UiKit.label(this, site.note, 13, false,
+                    UiKit.textMuted(this));
+            note.setPadding(0, dp(4), 0, 0);
+            row.addView(note);
+            LinearLayout btnRow = UiKit.row(this);
+            Button useBtn = UiKit.smallButton(this, isCurrent ? "当前站点" : "设为当前");
+            useBtn.setEnabled(!isCurrent);
+            useBtn.setOnClickListener(v -> {
+                AppState.setCurrentSiteId(this, site.id);
+                refreshAll();
+                UiKit.toast(this, ServerService.isRunning()
+                        ? "已切换站点，点「重启服务器」后生效。"
+                        : "已切换到「" + site.name + "」");
+            });
+            Button filesBtn = UiKit.smallButton(this, "文件");
+            filesBtn.setOnClickListener(v -> showFiles(site));
+            Button dbBtn = UiKit.smallButton(this, "数据库");
+            dbBtn.setOnClickListener(v -> {
+                AppState.setCurrentSiteId(this, site.id);
+                refreshAll();
+                showTab(EasyCore.TAB_MY_SITES);
+            });
+            Button redeployBtn = UiKit.smallButton(this, "重新部署");
+            redeployBtn.setOnClickListener(v -> pickZip(site.id));
+            Button deleteBtn = UiKit.smallButton(this, "删除");
+            deleteBtn.setOnClickListener(v -> confirmDelete(site));
+            btnRow.addView(useBtn);
+            btnRow.addView(filesBtn);
+            btnRow.addView(dbBtn);
+            btnRow.addView(redeployBtn);
+            btnRow.addView(deleteBtn);
+            row.addView(btnRow);
+            siteListLayout.addView(row);
+        }
+    }
+
+    private void showFiles(SiteStore.Site site) {
+        if (site == null) return;
+        new Thread(() -> {
+          try {
+            List<String> files = store.listFiles(site, 300);
+            StringBuilder sb = new StringBuilder();
+            for (String f : files) sb.append(f).append("\n");
+            if (files.size() >= 300) sb.append("…（只显示前 300 项）");
+            if (files.isEmpty()) sb.append("（没有文件）");
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                new AlertDialog.Builder(this)
+                    .setTitle(site.name + " 的文件")
+                    .setMessage(sb.toString())
+                    .setPositiveButton("关闭", null)
+                    .show();
+            });
+          } catch (Throwable e) {
+            runOnUiThread(() -> {
+                if (alive()) UiKit.toast(this,
+                        "列文件时出了点问题，网站不受影响。");
+            });
+          }
+        }).start();
+    }
+
+    private void confirmDelete(SiteStore.Site site) {
+        new AlertDialog.Builder(this)
+                .setTitle("删除网站「" + site.name + "」？")
+                .setMessage("删除前 APP 会先自动留一份整站备份，"
+                        + "备份不会跟着网站一起删，以后能在「我的网站」"
+                        + "下面的「已删除网站的自动备份」里恢复回来。\n\n"
+                        + "但自动备份只在这台手机里。卸载 APP 或清除"
+                        + "全部数据，备份也会没。重要网站请先点"
+                        + "「备份 / 恢复」导出一份存到「下载」或发给自己。")
+                .setPositiveButton("先备份，再删除", (d, w) -> {
+                    AlertDialog progress = loadingDialog(
+                            "正在留整站备份，然后删除…", 600_000);
+                    new Thread(() -> {
+                        File snap = null;
+                        String snapError = null;
+                        try {
+                            snap = BackupManager.createSnapshot(this, store,
+                                    site, "删除前自动备份");
+                        } catch (Exception e) {
+                            snapError = ErrorCore.plain("备份没留成", e);
+                        }
+                        if (snapError != null) {
+                            final String err = snapError;
+                            runOnUiThread(() -> {
+                                dismissQuietly(progress);
+                                if (!alive()) return;
+                                new AlertDialog.Builder(this)
+                                        .setTitle("备份没留成")
+                                        .setMessage("原因：" + err
+                                                + "\n\n没有备份就删除，"
+                                                + "数据就找不回来了。"
+                                                + "还要删除吗？")
+                                        .setPositiveButton("仍要删除",
+                                                (d2, w2) -> doDeleteSite(
+                                                        site, null))
+                                        .setNegativeButton("先不删", null)
+                                        .show();
+                            });
+                            return;
+                        }
+                        final File kept = snap;
+                        runOnUiThread(() -> {
+                            dismissQuietly(progress);
+                            doDeleteSite(site, kept);
+                        });
+                    }, "delete-snapshot").start();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void doDeleteSite(SiteStore.Site site, File keptSnapshot) {
+        boolean wasCurrent = site.id.equals(AppState.currentSiteId(this));
+        if (wasCurrent && ServerService.isRunning()) ServerService.stop(this);
+        UiKit.toast(this, "正在删除「" + site.name + "」…");
+        new Thread(() -> {
+          try {
+            store.deleteSite(site.id);
+            SecureStore.remove(this, SecureStore.siteEnvKey(site.id));
+            SecureStore.remove(this, SecureStore.sitePasswordKey(site.id));
+            if (wasCurrent) {
+                List<SiteStore.Site> rest = store.listSites();
+                AppState.setCurrentSiteId(this,
+                        rest.isEmpty() ? "" : rest.get(0).id);
+            }
+            AppState.appendLog(this, "已删除站点：" + site.name
+                    + (keptSnapshot != null
+                            ? "（整站自动备份已保留，可恢复）" : ""));
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                cachedSiteAt = 0;
+                easyBackupLoadAt = 0;
+                refreshAll();
+                refreshEasySiteList();
+                UiKit.toast(this, keptSnapshot != null
+                        ? "已删除「" + site.name + "」，自动备份已保留，"
+                                + "在「我的网站」下面能恢复。"
+                        : "已删除「" + site.name + "」");
+            });
+          } catch (Throwable e) {
+            try {
+                AppState.appendLog(this, "删除站点出错（已拦下）："
+                        + e);
+            } catch (Throwable ignored) { }
+            runOnUiThread(() -> {
+                if (alive()) {
+                    refreshAll();
+                    UiKit.toast(this, "删除时出了点问题，"
+                            + "已记在工具→记录。先确认网站还在不在，"
+                            + "自动备份在「我的网站」下面能恢复。");
+                }
+            });
+          }
+        }, "site-delete").start();
+    }
+
+    private void refreshLogs() {
+        if (logText == null) return;
+        // v2.9.2: was readLogLines(80) all rendered at once, so
+        // the card started out a screenful long even when the
+        // entries were nothing the user cared about. Now the box
+        // grows with content: empty is one line, a few entries
+        // show in full, more show the newest few + expand.
+        List<String> lines = com.phoneserver.app.core.ListDisplayCore
+                .nonBlank(AppState.readLogLines(this,
+                        com.phoneserver.app.core.ListDisplayCore
+                                .LOG_EXPANDED));
+        UiKit.setTextIfChanged(logText,
+                com.phoneserver.app.core.ListDisplayCore
+                        .logText(lines, logExpanded));
+        if (logToggleBtn != null) {
+            boolean show = com.phoneserver.app.core.ListDisplayCore
+                    .needsToggle(lines.size(),
+                            com.phoneserver.app.core.ListDisplayCore
+                                    .LOG_COLLAPSED);
+            logToggleBtn.setVisibility(
+                    show ? View.VISIBLE : View.GONE);
+            if (show) {
+                logToggleBtn.setText(
+                        com.phoneserver.app.core.ListDisplayCore
+                                .toggleLabel(lines.size(), logExpanded,
+                                        com.phoneserver.app.core
+                                                .ListDisplayCore
+                                                .LOG_COLLAPSED));
+            }
+        }
+    }
+}

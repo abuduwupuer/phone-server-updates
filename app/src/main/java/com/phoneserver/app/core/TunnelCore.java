@@ -1,0 +1,450 @@
+package com.phoneserver.app.core;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Pure-Java helpers for public-access tunnels. v1.5: several free,
+ * account-less providers are tried in order until one yields a URL,
+ * because any single provider (notably Cloudflare Quick Tunnel from
+ * mainland-China mobile networks) can be unreachable. Kept Android-free
+ * so the desktop test suite can verify the parsing logic that decides
+ * which URL we show the user.
+ */
+public final class TunnelCore {
+
+    /** Public quick-tunnel hostnames look like https://word-word.trycloudflare.com */
+    private static final Pattern QUICK_TUNNEL_URL =
+            Pattern.compile("https://([a-z0-9][a-z0-9-]*)\\.trycloudflare\\.com\\b");
+
+    /** Hosts that appear in cloudflared logs but are NOT the public site URL. */
+    private static final String[] NON_SITE_HOSTS = {"api", "www", "developers"};
+
+    private TunnelCore() { }
+
+    /**
+     * Extract the public site URL from one line of cloudflared output.
+     * Returns null when the line has no usable URL. The API endpoint
+     * (api.trycloudflare.com) is explicitly rejected: it shows up in error
+     * messages and must never be presented as the site address.
+     */
+    public static String parsePublicUrl(String line) {
+        if (line == null) return null;
+        Matcher m = QUICK_TUNNEL_URL.matcher(line);
+        while (m.find()) {
+            String host = m.group(1);
+            boolean skip = false;
+            for (String bad : NON_SITE_HOSTS) {
+                if (bad.equals(host)) { skip = true; break; }
+            }
+            if (!skip) return "https://" + host + ".trycloudflare.com";
+        }
+        return null;
+    }
+
+    /** Command line for an account-less Quick Tunnel to the local server. */
+    public static List<String> buildCommand(String binaryPath, int localPort) {
+        List<String> cmd = new ArrayList<>();
+        cmd.add(binaryPath);
+        cmd.add("tunnel");
+        // http2 (TCP) is far more reliable than QUIC/UDP on home and mobile
+        // networks; QUIC is frequently blocked and then the URL serves 530.
+        cmd.add("--protocol");
+        cmd.add("http2");
+        // Broken/partial IPv6 on mobile networks is a common cause of
+        // edge dial failures; the quick-tunnel API + edge work over IPv4.
+        cmd.add("--edge-ip-version");
+        cmd.add("4");
+        cmd.add("--no-autoupdate");
+        cmd.add("--url");
+        cmd.add("http://127.0.0.1:" + localPort);
+        return cmd;
+    }
+
+    /**
+     * Command line for a named (own-domain) tunnel. The token is passed via
+     * the TUNNEL_TOKEN environment variable, never on the command line, so
+     * it cannot leak through process listings or logs.
+     */
+    public static List<String> buildNamedCommand(String binaryPath) {
+        List<String> cmd = new ArrayList<>();
+        cmd.add(binaryPath);
+        cmd.add("tunnel");
+        cmd.add("--protocol");
+        cmd.add("http2");
+        cmd.add("--edge-ip-version");
+        cmd.add("4");
+        cmd.add("--no-autoupdate");
+        cmd.add("run");
+        return cmd;
+    }
+
+    /** True when a log line means the tunnel connection is actually up. */
+    public static boolean isConnectedLine(String line) {
+        if (line == null) return false;
+        String s = line.toLowerCase();
+        return s.contains("connection established")
+                || s.contains("registered tunnel connection");
+    }
+
+    /**
+     * Turn a raw cloudflared failure line into plain Chinese the user can act
+     * on. Returns null when the line is not a recognizable failure.
+     */
+    public static String friendlyError(String line) {
+        if (line == null) return null;
+        String s = line.toLowerCase();
+        if (s.contains("failed to request quick tunnel")
+                || s.contains("failed to request quicktunnel")) {
+            return "向 Cloudflare 申请外网网址失败。请检查手机网络（关掉 VPN 再试，或换个 Wi-Fi/流量）。";
+        }
+        if (s.contains("no such host") || s.contains("server misbehaving")
+                || s.contains("dial tcp") && s.contains("lookup")) {
+            return "网络域名解析失败（DNS）。请检查手机网络，关掉 VPN/代理再试。";
+        }
+        if (s.contains("connection refused") && s.contains("127.0.0.1")) {
+            return "本地服务器没有在运行，外网通道连不上它。请先启动服务器再开启外网访问。";
+        }
+        if (s.contains("permission denied") || s.contains("operation not permitted")) {
+            return "系统不允许运行外网通道组件。这台手机的系统限制较严，请把截图发给开发者。";
+        }
+        if (s.contains("tls:") || s.contains("certificate")) {
+            return "安全连接（TLS）失败，可能是网络被拦截或手机时间不对。请校对手机时间并换个网络再试。";
+        }
+        if (s.contains("invalid tunnel secret") || s.contains("unauthorized")
+                || s.contains("authentication") && s.contains("fail")
+                || s.contains("token") && (s.contains("invalid") || s.contains("expired"))) {
+            return "域名隧道的 Token 不对或已失效。去 Cloudflare Zero Trust 里重新复制 Token，粘贴到「域名」页再试。";
+        }
+        if (s.contains("429") || s.contains("too many requests")
+                || s.contains("rate limit")) {
+            return "免费外网通道被限流了。等几分钟再试，或不要频繁开关。";
+        }
+        return null;
+    }
+
+    // ---- multi-provider free tunnels (v1.5) -------------------------------
+
+    /** One free, account-less public tunnel provider. */
+    public static final class Provider {
+        public final String id;
+        public final String label;
+        /** Plain-Chinese lifetime/limit note shown with the URL. */
+        public final String limitNote;
+        /** Per-attempt timeout; the next provider starts after this. */
+        public final long timeoutMs;
+        /** True when a browser visitor first sees the provider's own
+         *  warning/screening page (Pinggy/Serveo free tiers). Verified
+         *  2026-12-25: Pinggy docs say the free screening page can only
+         *  be skipped by API clients sending X-Pinggy-No-Screen or a
+         *  custom User-Agent; ordinary browsers cannot, only Pro
+         *  removes it. Serveo free likewise. localhost.run and
+         *  Cloudflare Quick Tunnel show no such page. */
+        public final boolean visitorScreen;
+        Provider(String id, String label, String limitNote, long timeoutMs,
+                 boolean visitorScreen) {
+            this.id = id; this.label = label;
+            this.limitNote = limitNote; this.timeoutMs = timeoutMs;
+            this.visitorScreen = visitorScreen;
+        }
+        /** One plain line for the UI: will visitors see a prompt page? */
+        public String screenNote() {
+            return visitorScreen
+                    ? "访客第一次打开会先看到通道的英文提示页，点红色的"
+                      + "「Enter site」就能进你的网站（这是免费通道的"
+                      + "规定，关不掉；点「换一条通道」可试无提示页的）"
+                    : "访客打开直接进你的网站，没有提示页";
+        }
+    }
+
+    /**
+     * Attempt order for free mode. SSH-over-443 providers first: port 443
+     * passes mobile/carrier firewalls that block SSH 22, QUIC/UDP and the
+     * Cloudflare quick-tunnel API. Cloudflare stays in the list (best URL
+     * quality when reachable); bore is the last-resort raw TCP channel
+     * (plain http URL with a random port).
+     */
+    public static List<Provider> freeProviders() {
+        List<Provider> list = new ArrayList<>();
+        // v2.6.2: no-screen channels first so visitors land straight
+        // on the site. localhost.run (SSH 22) and Cloudflare may be
+        // blocked on some networks; then Pinggy (SSH 443, most likely
+        // to connect, but free tier shows a screening page) and
+        // Serveo (also a warning page, 10-minute anonymous limit)
+        // are the fallback, bore (plain http) last.
+        list.add(new Provider("localhostrun", "localhost.run 通道",
+                "免费网址每次重启都会变，速度有限制；访客打开直接进网站，"
+                + "没有提示页", 25000, false));
+        list.add(new Provider("cloudflare", "Cloudflare 通道",
+                "免费网址每次重启都会变；访客打开直接进网站，没有提示页",
+                30000, false));
+        list.add(new Provider("pinggy", "Pinggy 通道",
+                "免费网址约 60 分钟有效，到期会自动换新网址（记得重新发给别人）；"
+                + "访客第一次打开会先看到 Pinggy 的英文提示页，"
+                + "点红色的「Enter site」就能进", 30000, true));
+        list.add(new Provider("serveo", "Serveo 通道",
+                "免账号网址约 10 分钟有效，到期会自动换新网址（记得重新发给别人）；"
+                + "访客第一次打开会先看到 Serveo 的警告页，点继续即可",
+                25000, true));
+        list.add(new Provider("bore", "bore 通道",
+                "网址是 http（不是 https）带随机端口，每次重启都会变；"
+                + "访客打开直接进网站，没有提示页", 20000, false));
+        return list;
+    }
+
+    public static Provider providerById(String id) {
+        if (id == null) return null;
+        for (Provider p : freeProviders()) if (p.id.equals(id)) return p;
+        return null;
+    }
+
+    /**
+     * Order for 「换一条通道」: start from the provider after the
+     * current one and wrap around, so switching always tries a
+     * different channel first but can still fall back to all.
+     */
+    public static List<Provider> rotatedProviders(String currentId) {
+        List<Provider> all = freeProviders();
+        int idx = -1;
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).id.equals(currentId)) { idx = i; break; }
+        }
+        if (idx < 0) return all;
+        List<Provider> out = new ArrayList<>();
+        for (int i = 1; i <= all.size(); i++) {
+            out.add(all.get((idx + i) % all.size()));
+        }
+        return out;
+    }
+
+
+    // ---- v2.6.3 speed race / health --------------------------------------
+    /** Endpoint probed (TCP connect timing) before choosing a channel. */
+    public static String probeHost(String id) {
+        if (id == null) return null;
+        switch (id) {
+            case "localhostrun": return "localhost.run";
+            case "cloudflare": return "api.trycloudflare.com";
+            case "pinggy": return "free.pinggy.io";
+            case "serveo": return "serveo.net";
+            case "bore": return "bore.pub";
+            default: return null;
+        }
+    }
+    public static int probePort(String id) {
+        if (id == null) return 443;
+        switch (id) {
+            case "localhostrun": return 22;
+            case "bore": return 7835;
+            default: return 443;
+        }
+    }
+    /**
+     * Race order from measured TCP-connect latency (ms; missing/negative =
+     * unreachable in probe). No-screen channels get no penalty, screening
+     * channels +400ms equivalent, bore (plain http) +600, the remembered
+     * fastest channel -150, and an excluded channel (manual switch /
+     * auto-switch away) is pushed last. Unreachable-in-probe channels are
+     * still tried after reachable ones (probe can false-negative).
+     */
+    public static List<Provider> raceOrder(Map<String, Long> latencyMs,
+                                           String preferredId,
+                                           String excludeId) {
+        List<Provider> all = freeProviders();
+        all.sort((a, b) -> {
+            long sa = raceScore(a, latencyMs, preferredId, excludeId);
+            long sb = raceScore(b, latencyMs, preferredId, excludeId);
+            return Long.compare(sa, sb);
+        });
+        return all;
+    }
+    static long raceScore(Provider p, Map<String, Long> latencyMs,
+                          String preferredId, String excludeId) {
+        Long ms = latencyMs == null ? null : latencyMs.get(p.id);
+        long score = (ms == null || ms < 0) ? 100_000L : ms;
+        if (p.visitorScreen) score += 400;
+        if ("bore".equals(p.id)) score += 600;
+        if (p.id.equals(preferredId)) score -= 150;
+        if (p.id.equals(excludeId)) score += 1_000_000L;
+        return score;
+    }
+    /** Plain speed rating for a measured round-trip. */
+    public static String ratingFor(long ms) {
+        if (ms < 0) return "还没测速";
+        if (ms <= 300) return "很快";
+        if (ms <= 800) return "正常";
+        if (ms <= 2000) return "偏慢";
+        return "很慢";
+    }
+    public static String speedNote(String label, long ms, boolean screen) {
+        if (ms < 0) return label + " · 正在测速…";
+        return label + " · 延迟约 " + ms + " 毫秒（" + ratingFor(ms) + "）"
+                + (screen ? " · 访客先点 Enter site" : " · 访客直接进网站");
+    }
+    /** Free-channel lifetime; 0 = no known fixed expiry. */
+    public static long lifetimeMs(String id) {
+        if ("pinggy".equals(id)) return 60L * 60 * 1000;
+        if ("serveo".equals(id)) return 10L * 60 * 1000;
+        return 0;
+    }
+    /** Renew (fresh URL) this long after connecting, before expiry. */
+    public static long renewAfterMs(String id) {
+        long life = lifetimeMs(id);
+        return life == 0 ? 0 : life - 5L * 60 * 1000;
+    }
+    /** Auto-switch after this many consecutive health-probe failures. */
+    public static boolean shouldAutoSwitch(int consecutiveFailures) {
+        return consecutiveFailures >= 3;
+    }
+
+    private static final Pattern PINGGY_URL = Pattern.compile(
+            "https://[a-z0-9][a-z0-9-]*\\.(?:a\\.free\\.pinggy\\.link|free\\.pinggy\\.net|run\\.pinggy-free\\.link|a\\.pinggy\\.link|pinggy\\.link)\\b");
+    private static final Pattern LOCALHOST_RUN_URL = Pattern.compile(
+            "https://[a-z0-9][a-z0-9-]*\\.lhr\\.life\\b");
+    private static final Pattern SERVEO_URL = Pattern.compile(
+            "https://[a-z0-9][a-z0-9-]*\\.(?:serveousercontent\\.com|serveo\\.net)\\b");
+
+    /**
+     * Extract the public URL for a provider from one line of its output.
+     * Returns null when the line carries no usable URL for that provider.
+     * Banner/documentation URLs of the provider itself are rejected by
+     * matching only the tunnel hostname shapes.
+     */
+    public static String parseProviderUrl(String providerId, String line) {
+        if (line == null || providerId == null) return null;
+        switch (providerId) {
+            case "cloudflare":
+                return parsePublicUrl(line);
+            case "pinggy": {
+                Matcher m = PINGGY_URL.matcher(line);
+                return m.find() ? m.group() : null;
+            }
+            case "localhostrun": {
+                Matcher m = LOCALHOST_RUN_URL.matcher(line);
+                return m.find() ? m.group() : null;
+            }
+            case "serveo": {
+                Matcher m = SERVEO_URL.matcher(line);
+                while (m.find()) {
+                    String url = m.group();
+                    // serveo.net itself / www are the provider site, not a tunnel.
+                    if (!url.equals("https://serveo.net")
+                            && !url.startsWith("https://www.")) return url;
+                }
+                return null;
+            }
+            default:
+                return null;
+        }
+    }
+
+    /** bore protocol: null-delimited JSON frames on bore.pub:7835. */
+    public static String boreHelloFrame() { return "{\"Hello\":0}"; }
+    public static String boreAcceptFrame(String uuid) {
+        return "{\"Accept\":\"" + uuid + "\"}";
+    }
+
+    /** Parse a bore server frame. Returns "hello:<port>", "conn:<uuid>",
+        "heartbeat", "error:<msg>", "challenge", or null if unrecognized. */
+    public static String parseBoreFrame(String frame) {
+        if (frame == null) return null;
+        String f = frame.trim();
+        if (f.equals("\"Heartbeat\"")) return "heartbeat";
+        Matcher hello = Pattern.compile("\\{\"Hello\":(\\d+)\\}").matcher(f);
+        if (hello.matches()) return "hello:" + hello.group(1);
+        Matcher conn = Pattern.compile(
+                "\\{\"Connection\":\"([0-9a-fA-F-]{36})\"\\}").matcher(f);
+        if (conn.matches()) return "conn:" + conn.group(1);
+        Matcher err = Pattern.compile("\\{\"Error\":\"(.*)\"\\}").matcher(f);
+        if (err.matches()) return "error:" + err.group(1);
+        if (f.startsWith("{\"Challenge\":")) return "challenge";
+        return null;
+    }
+
+    /**
+     * Plain-Chinese reason for an SSH tunnel failure, from the raw
+     * exception/output text. Never returns null: the fallback keeps a
+     * trimmed raw detail so the log/report stays diagnosable.
+     */
+    public static String friendlySshError(String raw) {
+        String s = raw == null ? "" : raw.toLowerCase();
+        if (s.contains("unknownhost") || s.contains("no such host")
+                || s.contains("unable to resolve") || s.contains("name or service")) {
+            return "域名解析失败（DNS），当前网络可能拦截了这个通道";
+        }
+        if (s.contains("hostkey") || s.contains("host key")
+                || s.contains("reject hostkey") || s.contains("fingerprint")) {
+            return "通道服务器身份校验没通过（主机密钥对不上），已拒绝连接以防冒充";
+        }
+        if (s.contains("auth fail") || s.contains("authentication failed")
+                || s.contains("permission denied")) {
+            return "通道拒绝了免账号登录（可能临时限流）";
+        }
+        if (s.contains("timeout") || s.contains("timed out")) {
+            return "连接超时，当前网络可能连不上这个通道";
+        }
+        if (s.contains("connection refused")) {
+            return "连接被拒绝，当前网络可能拦截了这个通道";
+        }
+        if (s.contains("network is unreachable") || s.contains("no route")) {
+            return "网络不通（没有可用网络或被 VPN/代理拦截）";
+        }
+        if (s.contains("forward") && (s.contains("fail") || s.contains("denied")
+                || s.contains("not allowed"))) {
+            return "通道不允许转发（可能临时限流）";
+        }
+        String detail = raw == null ? "" : raw.trim();
+        if (detail.length() > 120) detail = detail.substring(0, 120);
+        return detail.isEmpty() ? "连接失败（没有更多信息）"
+                : "连接失败：" + detail;
+    }
+
+    /** "第 2/5 个通道（localhost.run 通道）…" progress line for the UI. */
+    public static String attemptProgress(int index, int total, Provider p) {
+        return "正在尝试第 " + (index + 1) + "/" + total + " 个通道（"
+                + p.label + (p.visitorScreen ? "，访客会看到提示页"
+                        : "，访客直接进网站")
+                + "），连不上会自动换下一个…";
+    }
+
+    /** Final all-providers-failed summary, one line per provider. */
+    public static String failureSummary(List<String> providerReasons) {
+        StringBuilder sb = new StringBuilder(
+                "所有免费外网通道都连不上（本地/局域网访问不受影响）。逐个原因：\n");
+        for (String r : providerReasons) sb.append("· ").append(r).append("\n");
+        sb.append("不用手动重试：APP 会在后台自动重试，网络一恢复"
+                + "（比如关掉 VPN、换 Wi-Fi/流量）会立刻再试，连上后"
+                + "发通知告诉你新网址。一直连不上就点外网卡片里的"
+                + "「外网通道诊断」，把诊断结果复制发给开发者。");
+        return sb.toString();
+    }
+
+    // ---- v2.10.8 automatic retry after all channels fail ----
+
+    /**
+     * Backoff before retry attempt N (1-based): 1, 2, 5, then
+     * 10 minutes forever. The whole chain itself takes a while
+     * and probes five endpoints, so a flat short interval would
+     * burn battery and hammer free providers; 10 minutes is the
+     * steady state, and a network change retries immediately
+     * regardless of the timer.
+     */
+    public static long retryDelayMs(int attempt) {
+        if (attempt <= 1) return 60_000L;
+        if (attempt == 2) return 2 * 60_000L;
+        if (attempt == 3) return 5 * 60_000L;
+        return 10 * 60_000L;
+    }
+
+    /** "约 2 分钟后自动重试（第 2 次）" for UI / notification. */
+    public static String retryNote(int attempt, long delayMs) {
+        long min = Math.max(1, Math.round(delayMs / 60000.0));
+        return "外网暂时连不上，正在自动重试：约 " + min
+                + " 分钟后再试（第 " + attempt + " 次），"
+                + "网络恢复会立刻重试，连上后通知你新网址。"
+                + "本地/局域网访问不受影响。";
+    }
+}
