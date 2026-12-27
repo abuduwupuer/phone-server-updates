@@ -2698,7 +2698,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.4.4\"")
+                                    "android:versionName=\"3.4.5\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3515,9 +3515,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.4.4\"")
+                                    "android:versionName=\"3.4.5\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"67\"")
+                                    "android:versionCode=\"68\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4057,7 +4057,10 @@ public class TestMain {
                                     .formatLatency(-1).equals("—")
                             && com.phoneserver.app.core.DashboardCore
                                     .formatLatency(210)
-                                    .equals("210 毫秒（很快）"),
+                                    .equals("210 毫秒")
+                            && com.phoneserver.app.core.DashboardCore
+                                    .formatLatency(2460)
+                                    .equals("2.5 秒"),
                     com.phoneserver.app.core.DashboardCore
                             .formatLatency(210));
             check("dashboard battery + memory percent",
@@ -5068,9 +5071,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.4.4\"")
+                            "android:versionName=\"3.4.5\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"67\"")
+                                    "android:versionCode=\"68\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
