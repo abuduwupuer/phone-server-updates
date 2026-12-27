@@ -696,7 +696,7 @@ public class ServerService extends Service {
     /**
      * Open public access. Custom-domain mode uses the Cloudflare named
      * tunnel only. Free mode tries several account-less providers in
-     * order (localhost.run -> Cloudflare -> Pinggy -> Serveo -> bore; no-screen first)
+     * strict tiers (localhost.run/Cloudflare -> bore -> Serveo -> Pinggy last; no-screen first, speed never promotes a warning-page channel)
      * until one yields a URL: from mainland mobile networks any single
      * provider can be unreachable, which is exactly how v1.4 failed.
      * Runs on its own thread; generation checks make sure a superseded
@@ -749,8 +749,8 @@ public class ServerService extends Service {
         tunnelProgress = "正在开启外网访问，会依次尝试多个免费通道…";
         AppState.appendLog(this,
                 "正在开启外网访问（先试无提示页的 localhost.run、"
-                + "Cloudflare，连不上再用 Pinggy、Serveo、bore，"
-                + "哪个通就用哪个）…");
+                + "Cloudflare、bore，都连不上才用有提示页的"
+                + "Serveo、Pinggy）…");
         updateNotification();
         Thread t = new Thread(() -> runFreeTunnelChain(gen, startAfterId), "tunnel-chain");
         t.setDaemon(true);
@@ -764,11 +764,11 @@ public class ServerService extends Service {
     private void runFreeTunnelChain(int gen, String startAfterId) {
         // v2.6.3 channel race: probe every provider endpoint in
         // parallel (TCP connect timing, IPv4 first), then attempt in
-        // measured-fastest order (no-screen channels preferred, the
-        // remembered fastest gets a bonus, a manually-excluded channel
-        // goes last). Sequential blind attempts wasted up to a minute
+        // strict-tier order (v3.4.4: no-screen first regardless of
+        // speed, Pinggy last only; latency sorts within a tier).
+        // Sequential blind attempts wasted up to a minute
         // on dead channels before reaching the one that works.
-        tunnelProgress = "正在给各条外网通道测速，选最快的…";
+        tunnelProgress = "正在给各条外网通道测速，先选无提示页的…";
         updateNotification();
         java.util.Map<String, Long> latency = probeProviders();
         if (!tunnelGenCurrent(gen)) return;
