@@ -4604,9 +4604,10 @@ public class MainActivity extends Activity {
                 "开启前建议设置访问密码。",
                 "不用同一个 Wi-Fi：开启后生成外网网址，任何网络都能打开。"
                 + "没有域名时先试访客直接进网站、无提示页的通道"
-                + "（localhost.run、Cloudflare），连不上再用 Pinggy、"
-                + "Serveo（访客第一次会先看到英文提示页，点 Enter site 就能进，"
-                + "这是免费通道的规定关不掉）、bore；开启时会先给各条通道"
+                + "（localhost.run、Cloudflare、tunnelmole、bore），"
+                + "都连不上才用有提示页的 Serveo、Pinggy"
+                + "（访客第一次会先看到英文提示页，点 Enter site 就能进，"
+                + "这是免费通道的规定关不掉）；开启时会先给各条通道"
                 + "测速选最快的，运行中会探活、断了自动换、快到期提前换新网址；"
                 + "免费通道服务器在国外，慢的时候关掉 VPN、换 Wi-Fi/流量对比；"
                 + "有自己的域名去「域名」页配置固定网址，固定网址没有提示页。"
