@@ -1200,14 +1200,14 @@ public class TestMain {
                     providers.size() == 5
                             && providers.get(0).id.equals("localhostrun")
                             && providers.get(1).id.equals("cloudflare")
-                            && providers.get(2).id.equals("pinggy")
+                            && providers.get(2).id.equals("bore")
                             && providers.get(3).id.equals("serveo")
-                            && providers.get(4).id.equals("bore")
+                            && providers.get(4).id.equals("pinggy")
                             && !providers.get(0).visitorScreen
                             && !providers.get(1).visitorScreen
-                            && providers.get(2).visitorScreen
+                            && !providers.get(2).visitorScreen
                             && providers.get(3).visitorScreen
-                            && !providers.get(4).visitorScreen
+                            && providers.get(4).visitorScreen
                             && providers.stream().allMatch(pr -> pr.timeoutMs > 0
                                     && !pr.limitNote.isEmpty()),
                     providers.toString());
@@ -1223,10 +1223,10 @@ public class TestMain {
                     "");
             check("rotated providers switch channel wraps",
                     TunnelCore.rotatedProviders("pinggy").get(0).id
-                            .equals("serveo")
+                            .equals("localhostrun")
                             && TunnelCore.rotatedProviders("pinggy").size() == 5
                             && TunnelCore.rotatedProviders("bore").get(0).id
-                                    .equals("localhostrun")
+                                    .equals("serveo")
                             && TunnelCore.rotatedProviders(null).get(0).id
                                     .equals("localhostrun")
                             && TunnelCore.rotatedProviders("localhostrun")
@@ -1235,7 +1235,7 @@ public class TestMain {
             check("attempt progress mentions screen",
                     TunnelCore.attemptProgress(0, 5, providers.get(0))
                             .contains("访客直接进网站")
-                            && TunnelCore.attemptProgress(2, 5, providers.get(2))
+                            && TunnelCore.attemptProgress(4, 5, providers.get(4))
                                     .contains("提示页"),
                     "");
             // v2.10.8: all-channels-failed auto-retry backoff
@@ -2698,7 +2698,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.4.3\"")
+                                    "android:versionName=\"3.4.4\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -2875,19 +2875,37 @@ public class TestMain {
             lat.put("bore", 100L);
             java.util.List<TunnelCore.Provider> order =
                     TunnelCore.raceOrder(lat, "", null);
-            check("race fastest reachable first, screen penalty",
-                    order.get(0).id.equals("pinggy")
+            // v3.4.4 strict tiers: fast Pinggy must NOT beat slower
+            // no-screen channels; Pinggy is last resort only.
+            check("race no-screen tier first, pinggy last despite speed",
+                    order.get(0).id.equals("localhostrun")
+                            && order.get(1).id.equals("cloudflare")
+                            && order.get(2).id.equals("bore")
+                            && order.get(3).id.equals("serveo")
                             && order.get(order.size() - 1).id
-                                    .equals("cloudflare"),
+                                    .equals("pinggy"),
                     order.toString());
+            java.util.Map<String, Long> lat2 = new java.util.HashMap<>();
+            lat2.put("pinggy", 50L); lat2.put("localhostrun", -1L);
+            lat2.put("cloudflare", 3000L); lat2.put("serveo", 60L);
+            lat2.put("bore", -1L);
+            java.util.List<TunnelCore.Provider> order2 =
+                    TunnelCore.raceOrder(lat2, "pinggy", null);
+            check("race preferred pinggy still last, unprobed no-screen before it",
+                    order2.get(0).id.equals("cloudflare")
+                            && order2.get(order2.size() - 1).id
+                                    .equals("pinggy")
+                            && order2.get(2).id.equals("bore")
+                            && order2.get(3).id.equals("serveo"),
+                    order2.toString());
             java.util.List<TunnelCore.Provider> excl =
                     TunnelCore.raceOrder(lat, "", "pinggy");
             check("race exclude pushed last",
                     excl.get(excl.size() - 1).id.equals("pinggy")
                             && !excl.get(0).id.equals("pinggy"), "");
-            check("race preferred bonus",
+            check("race preferred bonus within tier only",
                     TunnelCore.raceOrder(lat, "localhostrun", null)
-                            .get(0).id.equals("pinggy"), "");
+                            .get(0).id.equals("localhostrun"), "");
             check("rating bands",
                     TunnelCore.ratingFor(100).equals("很快")
                             && TunnelCore.ratingFor(500).equals("正常")
@@ -3497,9 +3515,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.4.3\"")
+                                    "android:versionName=\"3.4.4\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"66\"")
+                                    "android:versionCode=\"67\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -5050,9 +5068,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.4.3\"")
+                            "android:versionName=\"3.4.4\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"66\"")
+                                    "android:versionCode=\"67\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
