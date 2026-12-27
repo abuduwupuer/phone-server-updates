@@ -169,17 +169,23 @@ public final class TunnelCore {
      */
     public static List<Provider> freeProviders() {
         List<Provider> list = new ArrayList<>();
-        // v3.4.4: no-screen channels first, always. localhost.run
-        // and Cloudflare (https, no screen), then bore (http, no
-        // screen), then Serveo (warning page), Pinggy LAST only:
-        // its free Enter-site screening page must never be the
-        // default when any no-screen channel can connect.
+        // v3.4.4: no-screen channels first, always. localhost.run,
+        // Cloudflare and tunnelmole (https, no screen; tunnelmole
+        // added v3.4.6 after the others all failed on the user's
+        // network - free, no signup, no warning page), then bore
+        // (http, no screen), then Serveo (warning page), Pinggy
+        // LAST only: its free Enter-site screening page must never
+        // be the default when any no-screen channel can connect.
         list.add(new Provider("localhostrun", "localhost.run 通道",
                 "免费网址每次重启都会变，速度有限制；访客打开直接进网站，"
                 + "没有提示页", 25000, false));
         list.add(new Provider("cloudflare", "Cloudflare 通道",
                 "免费网址每次重启都会变；访客打开直接进网站，没有提示页",
                 30000, false));
+        list.add(new Provider("tunnelmole", "tunnelmole 通道",
+                "免费网址每次重启都会变，最长约 12 小时；访客打开直接进"
+                + "网站，没有提示页。免费版每小时最多开 10 次，APP 会"
+                + "自动控制重试次数，不用手动反复开关", 25000, false));
         list.add(new Provider("bore", "bore 通道",
                 "网址是 http（不是 https）带随机端口，每次重启都会变；"
                 + "访客打开直接进网站，没有提示页", 20000, false));
@@ -230,6 +236,7 @@ public final class TunnelCore {
             case "pinggy": return "free.pinggy.io";
             case "serveo": return "serveo.net";
             case "bore": return "bore.pub";
+            case "tunnelmole": return "service.tunnelmole.com";
             default: return null;
         }
     }
@@ -238,12 +245,13 @@ public final class TunnelCore {
         switch (id) {
             case "localhostrun": return 22;
             case "bore": return 7835;
+            case "tunnelmole": return 8083;
             default: return 443;
         }
     }
     /**
      * Race order: STRICT tiers, latency only within a tier (v3.4.4).
-     * Tier 0: no-screen https (localhost.run, Cloudflare).
+     * Tier 0: no-screen https (localhost.run, Cloudflare, tunnelmole).
      * Tier 1: bore (no screen, plain http).
      * Tier 2: Serveo (warning page). Tier 3: Pinggy (Enter-site
      * screening page) - last resort only, however fast it probes.
@@ -275,7 +283,7 @@ public final class TunnelCore {
         if ("pinggy".equals(p.id)) return 3;
         if (p.visitorScreen) return 2;
         if ("bore".equals(p.id)) return 1;
-        return 0;
+        return 0; // localhost.run / Cloudflare / tunnelmole
     }
     static long raceScore(Provider p, Map<String, Long> latencyMs,
                           String preferredId, String excludeId) {
@@ -301,6 +309,7 @@ public final class TunnelCore {
     public static long lifetimeMs(String id) {
         if ("pinggy".equals(id)) return 60L * 60 * 1000;
         if ("serveo".equals(id)) return 10L * 60 * 1000;
+        if ("tunnelmole".equals(id)) return 12L * 60 * 60 * 1000;
         return 0;
     }
     /** Renew (fresh URL) this long after connecting, before expiry. */
@@ -317,6 +326,8 @@ public final class TunnelCore {
             "https://[a-z0-9][a-z0-9-]*\\.(?:a\\.free\\.pinggy\\.link|free\\.pinggy\\.net|run\\.pinggy-free\\.link|a\\.pinggy\\.link|pinggy\\.link)\\b");
     private static final Pattern LOCALHOST_RUN_URL = Pattern.compile(
             "https://[a-z0-9][a-z0-9-]*\\.lhr\\.life\\b");
+    private static final Pattern TUNNELMOLE_URL = Pattern.compile(
+            "https://[a-z0-9][a-z0-9-]*\\.tunnelmole\\.net\\b");
     private static final Pattern SERVEO_URL = Pattern.compile(
             "https://[a-z0-9][a-z0-9-]*\\.(?:serveousercontent\\.com|serveo\\.net)\\b");
 
@@ -337,6 +348,10 @@ public final class TunnelCore {
             }
             case "localhostrun": {
                 Matcher m = LOCALHOST_RUN_URL.matcher(line);
+                return m.find() ? m.group() : null;
+            }
+            case "tunnelmole": {
+                Matcher m = TUNNELMOLE_URL.matcher(line);
                 return m.find() ? m.group() : null;
             }
             case "serveo": {
@@ -433,6 +448,32 @@ public final class TunnelCore {
                 + "发通知告诉你新网址。一直连不上就点外网卡片里的"
                 + "「外网通道诊断」，把诊断结果复制发给开发者。");
         return sb.toString();
+    }
+
+    // ---- v3.4.6 tunnelmole free-quota gate ----
+
+    /**
+     * tunnelmole free tier allows 10 tunnels/hour. The all-channels
+     * retry chain reruns every 1/2/5/10 minutes, which would burn
+     * that quota (and a quota rejection helps nobody), so tunnelmole
+     * attempts are spaced at least 10 minutes apart: at most ~6 per
+     * hour from this app, leaving headroom. Other channels are not
+     * gated. Returns ms still to wait, 0 = may attempt now.
+     */
+    public static final long TUNNELMOLE_MIN_INTERVAL_MS = 10L * 60 * 1000;
+
+    public static long tunnelmoleWaitMs(long lastAttemptAtMs, long nowMs) {
+        if (lastAttemptAtMs <= 0) return 0;
+        long wait = lastAttemptAtMs + TUNNELMOLE_MIN_INTERVAL_MS - nowMs;
+        return wait > 0 ? wait : 0;
+    }
+
+    /** "tunnelmole 通道冷却中…" reason while the quota gate is closed. */
+    public static String tunnelmoleCooldownNote(long waitMs) {
+        long min = Math.max(1, (waitMs + 59999) / 60000);
+        return "为避免超过免费额度（每小时最多开 10 次），tunnelmole "
+                + "通道冷却中，约 " + min + " 分钟后再试它；"
+                + "这次先自动试其他通道";
     }
 
     // ---- v2.10.8 automatic retry after all channels fail ----
