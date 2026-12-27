@@ -1,17 +1,17 @@
 {
-  "versionCode": 63,
-  "versionName": "3.4.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
+  "versionCode": 64,
+  "versionName": "3.4.1",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.1/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.1/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.1/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.1/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.1/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.1/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.1/phone-server-debug.apk"
   ],
-  "sha256": "5cdbe39ecbfd1b6f125556d57b9d5baf64cc713f456926b5ba1e7074b2f126de",
-  "size": 127173171,
-  "notes": "3.4.0 正式版：安全加固（访问密码与FTP限速、收款去重）、深色控制台界面、首页启动大按钮与精简、移除Apache/Lighttpd引擎减小体积。覆盖安装不要卸载，网站和商品数据保留。",
+  "sha256": "908d5f54abf149407e7c571f292a21df5c00791f9516c31025de1713855b1771",
+  "size": 127181363,
+  "notes": "3.4.1：新增免费域名自动更新（网站→域名填 DNSHE 免费域名和 API 钥匙，外网网址变化时自动指向新网址），含 3.4.0 全部内容。覆盖安装不要卸载，网站和商品数据保留。",
   "minVersionCode": 40
 }
