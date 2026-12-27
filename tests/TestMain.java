@@ -302,26 +302,42 @@ public class TestMain {
         check("freedns validate",
                 FreeDomainCore.validateFreeDomain("guaguashangcheng.de5.net") == null
                 && FreeDomainCore.validateFreeDomain("bad") != null
-                && FreeDomainCore.validateApiToken("adns_12345678") == null
-                && FreeDomainCore.validateApiToken("") != null, "");
-        String zones = "{\"data\":{\"zones\":[{\"id\":\"1234567890\","
-                + "\"zone_name\":\"guaguashangcheng.de5.net\"}]}}";
-        check("freedns zone find",
-                "1234567890".equals(FreeDomainCore.findZoneId(zones,
+                && FreeDomainCore.validateCredential("cfsd_12345678", "API Key") == null
+                && FreeDomainCore.validateCredential("adns_12345678", "API Key") != null
+                && FreeDomainCore.validateCredential("", "API Secret") != null, "");
+        String subs = "{\"success\":true,\"count\":2,\"subdomains\":["
+                + "{\"id\":7,\"subdomain\":\"other\",\"rootdomain\":\"de5.net\","
+                + "\"full_domain\":\"other.de5.net\",\"status\":\"active\"},"
+                + "{\"id\":42,\"subdomain\":\"guaguashangcheng\","
+                + "\"rootdomain\":\"de5.net\","
+                + "\"full_domain\":\"guaguashangcheng.de5.net\","
+                + "\"status\":\"active\"}]}";
+        check("freedns subdomain find",
+                "42".equals(FreeDomainCore.findSubdomainId(subs,
                         "guaguashangcheng.de5.net"))
-                && FreeDomainCore.findZoneId(zones, "other.de5.net") == null, "");
-        String recs = "{\"data\":{\"records\":[{\"id\":\"123456789012\","
-                + "\"name\":\"@\",\"type\":\"CNAME\","
-                + "\"value\":\"old.trycloudflare.com\",\"ttl\":600}]}}";
-        String[] cur = FreeDomainCore.findAtCname(recs);
+                && FreeDomainCore.findSubdomainId(subs, "nope.de5.net") == null, "");
+        String recs = "{\"success\":true,\"records\":["
+                + "{\"id\":738492016583241,\"name\":\"guaguashangcheng.de5.net\","
+                + "\"type\":\"CNAME\",\"content\":\"cloud11808.sfycn.cn\","
+                + "\"ttl\":600},"
+                + "{\"id\":9,\"name\":\"www.guaguashangcheng.de5.net\","
+                + "\"type\":\"CNAME\",\"content\":\"x.example.com\"}]}";
+        String[] cur = FreeDomainCore.findApexRecord(recs,
+                "guaguashangcheng.de5.net", "CNAME");
         check("freedns record find", cur != null
-                && "123456789012".equals(cur[0])
-                && "old.trycloudflare.com".equals(cur[1])
-                && FreeDomainCore.findAtCname("{}") == null, "");
-        check("freedns record body ttl60",
-                FreeDomainCore.recordBody("h.example.com").contains("\"ttl\":60")
-                && FreeDomainCore.recordBody("h.example.com")
-                        .contains("\"value\":\"h.example.com\""), "");
+                && "738492016583241".equals(cur[0])
+                && "cloud11808.sfycn.cn".equals(cur[1])
+                && FreeDomainCore.findApexRecord("{}", "a.de5.net", "CNAME") == null
+                && FreeDomainCore.findApexRecord(recs,
+                        "guaguashangcheng.de5.net", "A") == null, "");
+        check("freedns bodies",
+                FreeDomainCore.createBody("42", "h.example.com")
+                        .contains("\"subdomain_id\":42")
+                && FreeDomainCore.createBody("42", "h.example.com")
+                        .contains("\"content\":\"h.example.com\"")
+                && FreeDomainCore.modifyBody("738492016583241", "h.example.com")
+                        .contains("\"id\":738492016583241")
+                && FreeDomainCore.deleteBody("9").contains("\"id\":9"), "");
         check("freedns error plain chinese",
                 FreeDomainCore.plainApiError(401, "{}").contains("钥匙")
                 && FreeDomainCore.plainApiError(409, "{}").contains("旧记录"), "");
@@ -2617,7 +2633,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.4.1\"")
+                                    "android:versionName=\"3.4.2\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3416,9 +3432,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.4.1\"")
+                                    "android:versionName=\"3.4.2\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"64\"")
+                                    "android:versionCode=\"65\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4969,9 +4985,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.4.1\"")
+                            "android:versionName=\"3.4.2\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"64\"")
+                                    "android:versionCode=\"65\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(

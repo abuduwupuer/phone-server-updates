@@ -22,7 +22,8 @@ import java.util.Locale;
  *  via SecureStore, never logged. All network work on caller thread. */
 public final class FreeDomainSync {
     private static final String PREFS = "phone_server";
-    public static final String SECRET = "dnshe_api_token";
+    public static final String SECRET = "dnshe_api_key";
+    public static final String SECRET2 = "dnshe_api_secret";
     private static volatile String lastHost = "";
     private static volatile boolean running = false;
 
@@ -40,7 +41,8 @@ public final class FreeDomainSync {
         lastHost = "";
     }
     public static boolean configured(Context c) {
-        return !domain(c).isEmpty() && SecureStore.has(c, SECRET);
+        return !domain(c).isEmpty() && SecureStore.has(c, SECRET)
+                && SecureStore.has(c, SECRET2);
     }
     public static String status(Context c) {
         return prefs(c).getString("freeDomainStatus", "还没同步过");
@@ -87,38 +89,68 @@ public final class FreeDomainSync {
 
     static String syncNow(Context ctx, String host) throws Exception {
         String domain = domain(ctx);
-        String token = SecureStore.get(ctx, SECRET);
+        String key = SecureStore.get(ctx, SECRET);
+        String secret = SecureStore.get(ctx, SECRET2);
         String err = FreeDomainCore.validateFreeDomain(domain);
         if (err != null) return err;
-        err = FreeDomainCore.validateApiToken(token);
+        err = FreeDomainCore.validateCredential(key, "API Key");
+        if (err != null) return err;
+        err = FreeDomainCore.validateCredential(secret, "API Secret");
         if (err != null) return err;
         if (host == null) return "外网网址还没生成，先开启外网访问再同步。";
 
-        Resp zones = req("GET", "/v1/zones?q="
-                + URLEncoder.encode(domain, "UTF-8") + "&per_page=20",
-                token, null);
-        if (zones.code >= 400)
-            return FreeDomainCore.plainApiError(zones.code, zones.body);
-        String zoneId = FreeDomainCore.findZoneId(zones.body, domain);
-        if (zoneId == null) return "没找到这个免费域名，确认域名填对了、"
+        String prefix = domain.contains(".")
+                ? domain.substring(0, domain.indexOf('.')) : domain;
+        Resp list = req("GET", "&endpoint=subdomains&action=list&search="
+                + URLEncoder.encode(prefix, "UTF-8") + "&per_page=100",
+                key, secret, null);
+        if (list.code >= 400)
+            return FreeDomainCore.plainApiError(list.code, list.body);
+        String subId = FreeDomainCore.findSubdomainId(list.body, domain);
+        if (subId == null) {
+            // search may filter oddly; retry unfiltered list once
+            Resp all = req("GET",
+                    "&endpoint=subdomains&action=list&per_page=200",
+                    key, secret, null);
+            if (all.code < 400)
+                subId = FreeDomainCore.findSubdomainId(all.body, domain);
+        }
+        if (subId == null) return "没找到这个免费域名，确认域名填对了、"
                 + "且在同一个 DNSHE 账号下。";
 
-        Resp recs = req("GET", "/v1/zones/" + zoneId
-                + "/records?type=CNAME&per_page=100", token, null);
+        Resp recs = req("GET", "&endpoint=dns_records&action=list"
+                + "&subdomain_id=" + subId, key, secret, null);
         if (recs.code >= 400)
             return FreeDomainCore.plainApiError(recs.code, recs.body);
-        String[] cur = FreeDomainCore.findAtCname(recs.body);
+        String[] cur = FreeDomainCore.findApexRecord(recs.body, domain,
+                "CNAME");
         if (cur != null && host.equalsIgnoreCase(
                 cur[1].endsWith(".") ? cur[1].substring(0, cur[1].length() - 1)
                         : cur[1])) {
             lastHost = host;
             return "已同步：" + domain + " 已指向 " + host + "，不用改";
         }
+        if (cur == null) {
+            // apex A/AAAA blocks CNAME: remove it, this domain is meant
+            // to point at the tunnel
+            for (String t : new String[]{"A", "AAAA"}) {
+                String[] conflict = FreeDomainCore.findApexRecord(
+                        recs.body, domain, t);
+                if (conflict != null) {
+                    Resp d = req("POST",
+                            "&endpoint=dns_records&action=delete",
+                            key, secret,
+                            FreeDomainCore.deleteBody(conflict[0]));
+                    if (d.code >= 400)
+                        return FreeDomainCore.plainApiError(d.code, d.body);
+                }
+            }
+        }
         Resp w = cur == null
-                ? req("POST", "/v1/zones/" + zoneId + "/records", token,
-                        FreeDomainCore.recordBody(host))
-                : req("PATCH", "/v1/zones/" + zoneId + "/records/" + cur[0],
-                        token, FreeDomainCore.recordBody(host));
+                ? req("POST", "&endpoint=dns_records&action=create",
+                        key, secret, FreeDomainCore.createBody(subId, host))
+                : req("POST", "&endpoint=dns_records&action=modify",
+                        key, secret, FreeDomainCore.modifyBody(cur[0], host));
         if (w.code >= 400)
             return FreeDomainCore.plainApiError(w.code, w.body);
         lastHost = host;
@@ -128,16 +160,17 @@ public final class FreeDomainSync {
 
     private static final class Resp { int code; String body; }
 
-    private static Resp req(String method, String route, String token,
-                            String json) throws Exception {
+    private static Resp req(String method, String route, String key,
+                            String secret, String json) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(
                 FreeDomainCore.API_BASE + route).openConnection();
         c.setConnectTimeout(10000); c.setReadTimeout(15000);
         c.setRequestMethod(method);
-        c.setRequestProperty("Authorization", "Bearer " + token);
+        c.setRequestProperty("X-API-Key", key.trim());
+        c.setRequestProperty("X-API-Secret", secret.trim());
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) "
-                + "PhoneServer/3.3.0");
+                + "PhoneServer/3.4.2");
         if (json != null) {
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
