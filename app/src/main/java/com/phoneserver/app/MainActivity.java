@@ -230,6 +230,7 @@ public class MainActivity extends Activity {
     private TextView easyAddressText;
     private TextView easyAddressCaption;
     private android.widget.ImageView easyQrView;
+    private boolean qrOpen;
     private String easyQrUrl = "";
     private LinearLayout easySiteListLayout;
     private String lastEasySig;
@@ -1062,6 +1063,8 @@ public class MainActivity extends Activity {
         dashSummaryText = UiKit.label(this, "", 13.5f, false,
                 UiKit.textPrimary(this));
         dashSummaryText.setPadding(0, dp(4), 0, 0);
+        // The workbench below shows the same numbers.
+        dashSummaryText.setVisibility(View.GONE);
         hero.addView(dashSummaryText);
         easyPowerBtn = UiKit.bigButton(this, "启动网站",
                 Color.parseColor("#1565C0"));
@@ -1093,11 +1096,14 @@ public class MainActivity extends Activity {
         qrLp.topMargin = dp(14);
         easyQrView.setLayoutParams(qrLp);
         easyAddressCard.addView(easyQrView);
-        TextView qrCap = UiKit.label(this, "扫一扫也能打开", 12.5f,
-                false, UiKit.textMuted(this));
-        qrCap.setGravity(Gravity.CENTER);
-        qrCap.setPadding(0, dp(6), 0, 0);
-        easyAddressCard.addView(qrCap);
+        easyQrView.setVisibility(View.GONE);
+        Button qrBtn = UiKit.smallButton(this, "显示二维码");
+        qrBtn.setOnClickListener(v -> {
+            qrOpen = !qrOpen;
+            easyQrView.setVisibility(qrOpen ? View.VISIBLE : View.GONE);
+            qrBtn.setText(qrOpen ? "收起二维码" : "显示二维码");
+        });
+        easyAddressCard.addView(qrBtn);
         LinearLayout addrRow = UiKit.row(this);
         Button copyBtn = UiKit.smallButton(this, "复制网址");
         copyBtn.setOnClickListener(v -> copyEasyAddress());
@@ -1149,18 +1155,7 @@ public class MainActivity extends Activity {
         LinearLayout moreRow = UiKit.row(this);
         Button checkBtn = UiKit.smallButton(this, "打不开？检查一下");
         checkBtn.setOnClickListener(v -> runSelfCheck());
-        Button stopBtn = UiKit.smallButton(this, "停止网站");
-        stopBtn.setOnClickListener(v -> {
-            if (ServerService.isRunning()) {
-                ServerService.stop(this);
-                UiKit.toast(this, "正在停止网站…");
-                handler.postDelayed(this::refreshStatus, 600);
-            } else {
-                UiKit.toast(this, "网站本来就没在运行。");
-            }
-        });
         moreRow.addView(checkBtn);
-        moreRow.addView(stopBtn);
         root.addView(moreRow);
     }
 
@@ -1218,14 +1213,11 @@ public class MainActivity extends Activity {
 
     private void buildQuickGrid(LinearLayout root) {
         LinearLayout card = UiKit.card(this, root, "快捷操作");
-        String[] labels = {"启动网站", "上传源码", "进入后台",
-                "复制网址", "收款系统", "备份恢复", "开店向导",
-                "检查更新"};
-        int[] icons = {UiKit.ICON_PLAY, UiKit.ICON_UPLOAD,
-                UiKit.ICON_GLOBE, UiKit.ICON_COPY, UiKit.ICON_BOLT,
-                UiKit.ICON_SHIELD, UiKit.ICON_CHECK,
-                UiKit.ICON_REFRESH};
-        for (int row = 0; row < 2; row++) {
+        String[] labels = {"进入后台", "备份恢复", "开店向导", "检查更新"};
+        int[] icons = {UiKit.ICON_GLOBE, UiKit.ICON_SHIELD,
+                UiKit.ICON_CHECK, UiKit.ICON_REFRESH};
+        final int[] actions = {2, 5, 6, 7};
+        for (int row = 0; row < 1; row++) {
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams lineLp =
@@ -1251,8 +1243,7 @@ public class MainActivity extends Activity {
                 tv.setGravity(Gravity.CENTER);
                 tv.setPadding(0, dp(6), 0, 0);
                 cell.addView(tv);
-                if (i == 0) dashStartStopLabel = tv;
-                final int action = i;
+                final int action = actions[i];
                 cell.setOnClickListener(v -> quickAction(action));
                 line.addView(cell);
             }
@@ -1521,7 +1512,7 @@ public class MainActivity extends Activity {
             easyQrUrl = "";
             return;
         }
-        if (easyQrView != null) easyQrView.setVisibility(View.VISIBLE);
+        if (easyQrView != null) easyQrView.setVisibility(qrOpen ? View.VISIBLE : View.GONE);
         String addr = easyDisplayAddress();
         boolean pub = ServerService.tunnelState()
                 == ServerService.TunnelState.ON;

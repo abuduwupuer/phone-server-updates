@@ -117,9 +117,15 @@ public final class VisitStats {
                 recordRequest(app, method, path, ua);
     }
 
+    /** Log parsing off the caller; counts catch up on the next tick. */
+    private static void pollLater(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        FLUSHER.execute(() -> pollEngineLogs(app, false));
+    }
+
     public static long today(Context ctx) {
         try {
-            pollEngineLogs(ctx, false);
+            pollLater(ctx);
             synchronized (VisitStats.class) {
                 return ensure(ctx).todayOn(todayStr());
             }
@@ -130,7 +136,7 @@ public final class VisitStats {
 
     public static long total(Context ctx) {
         try {
-            pollEngineLogs(ctx, false);
+            pollLater(ctx);
             synchronized (VisitStats.class) {
                 return ensure(ctx).total();
             }
