@@ -1,17 +1,17 @@
 {
-  "versionCode": 58,
-  "versionName": "2.10.9",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
+  "versionCode": 63,
+  "versionName": "3.4.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.0/phone-server-debug.apk"
   ],
-  "sha256": "71acffc92abe46c44781c2165323ea48add333cdd5a55de0cd4353cd17b859fb",
-  "size": 135664372,
-  "notes": "通知左侧图标彻底去掉绿色来源：删除主题单色图标层、通知图标改用桌面极光图标、通知渠道换新避免系统缓存旧图标",
+  "sha256": "5cdbe39ecbfd1b6f125556d57b9d5baf64cc713f456926b5ba1e7074b2f126de",
+  "size": 127173171,
+  "notes": "3.4.0 正式版：安全加固（访问密码与FTP限速、收款去重）、深色控制台界面、首页启动大按钮与精简、移除Apache/Lighttpd引擎减小体积。覆盖安装不要卸载，网站和商品数据保留。",
   "minVersionCode": 40
 }
