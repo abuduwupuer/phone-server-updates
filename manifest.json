@@ -1,17 +1,17 @@
 {
-  "versionCode": 65,
-  "versionName": "3.4.2",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.2/phone-server-debug.apk",
+  "versionCode": 66,
+  "versionName": "3.4.3",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.3/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.2/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.2/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.2/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.2/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.2/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.2/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.3/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.3/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.3/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.3/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.3/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.3/phone-server-debug.apk"
   ],
-  "sha256": "8c20f85e9b8b2ae1649302507f1d6660a089de4d55b4a3f2435d6704f090df4c",
+  "sha256": "054a1902119c3075999f6f788184e8c1b579e4da9dc7f525726484334ff35ffb",
   "size": 127181363,
-  "notes": "3.4.2：修复免费域名自动更新（改用 DNSHE 免费域名专用接口，填 Key 和 Secret 两样钥匙）。覆盖安装不要卸载，网站和商品数据保留。",
+  "notes": "3.4.3：免费域名改走 Cloudflare 跳转（域名托管到 Cloudflare 后，填 API Token，打开域名自动跳到商城当前网址，外网网址变化自动更新，不用绑卡）。覆盖安装不要卸载，网站和商品数据保留。",
   "minVersionCode": 40
 }
