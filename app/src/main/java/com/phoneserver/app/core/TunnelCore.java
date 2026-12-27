@@ -169,29 +169,28 @@ public final class TunnelCore {
      */
     public static List<Provider> freeProviders() {
         List<Provider> list = new ArrayList<>();
-        // v2.6.2: no-screen channels first so visitors land straight
-        // on the site. localhost.run (SSH 22) and Cloudflare may be
-        // blocked on some networks; then Pinggy (SSH 443, most likely
-        // to connect, but free tier shows a screening page) and
-        // Serveo (also a warning page, 10-minute anonymous limit)
-        // are the fallback, bore (plain http) last.
+        // v3.4.4: no-screen channels first, always. localhost.run
+        // and Cloudflare (https, no screen), then bore (http, no
+        // screen), then Serveo (warning page), Pinggy LAST only:
+        // its free Enter-site screening page must never be the
+        // default when any no-screen channel can connect.
         list.add(new Provider("localhostrun", "localhost.run 通道",
                 "免费网址每次重启都会变，速度有限制；访客打开直接进网站，"
                 + "没有提示页", 25000, false));
         list.add(new Provider("cloudflare", "Cloudflare 通道",
                 "免费网址每次重启都会变；访客打开直接进网站，没有提示页",
                 30000, false));
-        list.add(new Provider("pinggy", "Pinggy 通道",
-                "免费网址约 60 分钟有效，到期会自动换新网址（记得重新发给别人）；"
-                + "访客第一次打开会先看到 Pinggy 的英文提示页，"
-                + "点红色的「Enter site」就能进", 30000, true));
+        list.add(new Provider("bore", "bore 通道",
+                "网址是 http（不是 https）带随机端口，每次重启都会变；"
+                + "访客打开直接进网站，没有提示页", 20000, false));
         list.add(new Provider("serveo", "Serveo 通道",
                 "免账号网址约 10 分钟有效，到期会自动换新网址（记得重新发给别人）；"
                 + "访客第一次打开会先看到 Serveo 的警告页，点继续即可",
                 25000, true));
-        list.add(new Provider("bore", "bore 通道",
-                "网址是 http（不是 https）带随机端口，每次重启都会变；"
-                + "访客打开直接进网站，没有提示页", 20000, false));
+        list.add(new Provider("pinggy", "Pinggy 通道",
+                "免费网址约 60 分钟有效，到期会自动换新网址（记得重新发给别人）；"
+                + "访客第一次打开会先看到 Pinggy 的英文提示页，"
+                + "点红色的「Enter site」就能进", 30000, true));
         return list;
     }
 
@@ -243,32 +242,46 @@ public final class TunnelCore {
         }
     }
     /**
-     * Race order from measured TCP-connect latency (ms; missing/negative =
-     * unreachable in probe). No-screen channels get no penalty, screening
-     * channels +400ms equivalent, bore (plain http) +600, the remembered
-     * fastest channel -150, and an excluded channel (manual switch /
-     * auto-switch away) is pushed last. Unreachable-in-probe channels are
-     * still tried after reachable ones (probe can false-negative).
+     * Race order: STRICT tiers, latency only within a tier (v3.4.4).
+     * Tier 0: no-screen https (localhost.run, Cloudflare).
+     * Tier 1: bore (no screen, plain http).
+     * Tier 2: Serveo (warning page). Tier 3: Pinggy (Enter-site
+     * screening page) - last resort only, however fast it probes.
+     * The old +400ms penalty let fast Pinggy (SSH 443) beat slower
+     * no-screen channels, so visitors hit the warning page even
+     * though a no-screen channel was reachable; the remembered
+     * fastest bonus compounded it. Preferred bonus now applies
+     * only within its tier. Excluded (manual switch) goes after
+     * all tiers but is still tried if everything else fails.
+     * Unreachable-in-probe channels sort after reachable ones
+     * within their tier (probe can false-negative), never jumping
+     * a tier: a reachable Pinggy must not pre-empt even an
+     * unprobed no-screen channel, which gets its real attempt.
      */
     public static List<Provider> raceOrder(Map<String, Long> latencyMs,
                                            String preferredId,
                                            String excludeId) {
         List<Provider> all = freeProviders();
         all.sort((a, b) -> {
-            long sa = raceScore(a, latencyMs, preferredId, excludeId);
-            long sb = raceScore(b, latencyMs, preferredId, excludeId);
-            return Long.compare(sa, sb);
+            int ta = raceTier(a, excludeId), tb = raceTier(b, excludeId);
+            if (ta != tb) return Integer.compare(ta, tb);
+            return Long.compare(raceScore(a, latencyMs, preferredId, excludeId),
+                    raceScore(b, latencyMs, preferredId, excludeId));
         });
         return all;
+    }
+    static int raceTier(Provider p, String excludeId) {
+        if (p.id.equals(excludeId)) return 99;
+        if ("pinggy".equals(p.id)) return 3;
+        if (p.visitorScreen) return 2;
+        if ("bore".equals(p.id)) return 1;
+        return 0;
     }
     static long raceScore(Provider p, Map<String, Long> latencyMs,
                           String preferredId, String excludeId) {
         Long ms = latencyMs == null ? null : latencyMs.get(p.id);
         long score = (ms == null || ms < 0) ? 100_000L : ms;
-        if (p.visitorScreen) score += 400;
-        if ("bore".equals(p.id)) score += 600;
         if (p.id.equals(preferredId)) score -= 150;
-        if (p.id.equals(excludeId)) score += 1_000_000L;
         return score;
     }
     /** Plain speed rating for a measured round-trip. */
