@@ -1,6 +1,7 @@
 import com.phoneserver.app.core.HttpServerCore;
 import com.phoneserver.app.core.SiteStore;
 import com.phoneserver.app.core.TunnelCore;
+import com.phoneserver.app.core.TunnelmoleTunnel;
 import com.phoneserver.app.core.DbCore;
 import com.phoneserver.app.core.DomainCore;
 import com.phoneserver.app.core.FreeDomainCore;
@@ -1197,17 +1198,19 @@ public class TestMain {
             java.util.List<TunnelCore.Provider> providers =
                     TunnelCore.freeProviders();
             check("free providers no-screen first pinggy fallback",
-                    providers.size() == 5
+                    providers.size() == 6
                             && providers.get(0).id.equals("localhostrun")
                             && providers.get(1).id.equals("cloudflare")
-                            && providers.get(2).id.equals("bore")
-                            && providers.get(3).id.equals("serveo")
-                            && providers.get(4).id.equals("pinggy")
+                            && providers.get(2).id.equals("tunnelmole")
+                            && providers.get(3).id.equals("bore")
+                            && providers.get(4).id.equals("serveo")
+                            && providers.get(5).id.equals("pinggy")
                             && !providers.get(0).visitorScreen
                             && !providers.get(1).visitorScreen
                             && !providers.get(2).visitorScreen
-                            && providers.get(3).visitorScreen
+                            && !providers.get(3).visitorScreen
                             && providers.get(4).visitorScreen
+                            && providers.get(5).visitorScreen
                             && providers.stream().allMatch(pr -> pr.timeoutMs > 0
                                     && !pr.limitNote.isEmpty()),
                     providers.toString());
@@ -1224,7 +1227,9 @@ public class TestMain {
             check("rotated providers switch channel wraps",
                     TunnelCore.rotatedProviders("pinggy").get(0).id
                             .equals("localhostrun")
-                            && TunnelCore.rotatedProviders("pinggy").size() == 5
+                            && TunnelCore.rotatedProviders("pinggy").size() == 6
+                            && TunnelCore.rotatedProviders("tunnelmole")
+                                    .get(0).id.equals("bore")
                             && TunnelCore.rotatedProviders("bore").get(0).id
                                     .equals("serveo")
                             && TunnelCore.rotatedProviders(null).get(0).id
@@ -1233,9 +1238,9 @@ public class TestMain {
                                     .get(0).id.equals("cloudflare"),
                     "");
             check("attempt progress mentions screen",
-                    TunnelCore.attemptProgress(0, 5, providers.get(0))
+                    TunnelCore.attemptProgress(0, 6, providers.get(0))
                             .contains("访客直接进网站")
-                            && TunnelCore.attemptProgress(4, 5, providers.get(4))
+                            && TunnelCore.attemptProgress(5, 6, providers.get(5))
                                     .contains("提示页"),
                     "");
             // v2.10.8: all-channels-failed auto-retry backoff
@@ -1365,6 +1370,337 @@ public class TestMain {
                                     "{\"Challenge\":\"123e4567-e89b-12d3-a456-426614174000\"}"))
                             && TunnelCore.boreHelloFrame().equals("{\"Hello\":0}"),
                     "");
+            // ---- v3.4.6: tunnelmole channel ----
+            check("tunnelmole provider no-screen + quota note",
+                    TunnelCore.providerById("tunnelmole") != null
+                            && !TunnelCore.providerById("tunnelmole")
+                                    .visitorScreen
+                            && TunnelCore.providerById("tunnelmole")
+                                    .screenNote().contains("没有提示页")
+                            && TunnelCore.providerById("tunnelmole")
+                                    .limitNote.contains("12 小时")
+                            && TunnelCore.providerById("tunnelmole")
+                                    .limitNote.contains("每小时最多开 10 次")
+                            && "https://abc-123.tunnelmole.net".equals(
+                                    TunnelCore.parseProviderUrl("tunnelmole",
+                                            "x https://abc-123.tunnelmole.net y"))
+                            && TunnelCore.parseProviderUrl("tunnelmole",
+                                    "https://tunnelmole.com/pricing") == null,
+                    "");
+            check("tunnelmole quota gate spaces attempts 10min",
+                    TunnelCore.tunnelmoleWaitMs(0, 1000000L) == 0
+                            && TunnelCore.tunnelmoleWaitMs(1000000L, 1000000L)
+                                    == 600000L
+                            && TunnelCore.tunnelmoleWaitMs(1000000L,
+                                    1000000L + 599999L) == 1
+                            && TunnelCore.tunnelmoleWaitMs(1000000L,
+                                    1000000L + 600000L) == 0
+                            && TunnelCore.tunnelmoleCooldownNote(600000L)
+                                    .contains("冷却")
+                            && TunnelCore.tunnelmoleCooldownNote(600000L)
+                                    .contains("10 次"),
+                    "");
+            check("tunnelmole ws accept key rfc6455 example",
+                    "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=".equals(
+                            TunnelmoleTunnel.acceptKey(
+                                    "dGhlIHNhbXBsZSBub25jZQ==")),
+                    TunnelmoleTunnel.acceptKey("dGhlIHNhbXBsZSBub25jZQ=="));
+            {
+                byte[] tmMask = {1, 2, 3, 4};
+                boolean tmFrames = true;
+                for (int tmLen : new int[]{0, 5, 125, 126, 200, 65535,
+                        65536, 70000}) {
+                    byte[] tmPayload = new byte[tmLen];
+                    for (int i = 0; i < tmLen; i++) {
+                        tmPayload[i] = (byte) (i % 251);
+                    }
+                    byte[] tmWire = TunnelmoleTunnel.encodeFrame(
+                            1, tmPayload, tmMask);
+                    // Client frames must be masked.
+                    if ((tmWire[1] & 0x80) == 0) tmFrames = false;
+                    TunnelmoleTunnel.Frame tmDecoded =
+                            TunnelmoleTunnel.decodeFrame(
+                                    new ByteArrayInputStream(tmWire));
+                    if (!tmDecoded.fin || tmDecoded.opcode != 1
+                            || !Arrays.equals(tmPayload, tmDecoded.payload)) {
+                        tmFrames = false;
+                    }
+                }
+                // Unmasked server frame + ping frame decode.
+                TunnelmoleTunnel.Frame tmPing = TunnelmoleTunnel.decodeFrame(
+                        new ByteArrayInputStream(
+                                serverFrame(true, 9, "hi".getBytes(
+                                        StandardCharsets.UTF_8))));
+                tmFrames = tmFrames && tmPing.opcode == 9
+                        && "hi".equals(new String(tmPing.payload,
+                                StandardCharsets.UTF_8));
+                check("tunnelmole ws frame codec sizes+mask+ping",
+                        tmFrames, "");
+            }
+            {
+                Map<String, Object> tmInit = TunnelmoleTunnel
+                        .parseJsonObject(TunnelmoleTunnel
+                                .buildInitialiseMessage("client-1"));
+                Map<String, Object> tmMsg = TunnelmoleTunnel.parseJsonObject(
+                        "{\"type\":\"forwardedRequest\",\"requestId\":\"r1\","
+                        + "\"url\":\"https://a.tunnelmole.net/x?y=1\","
+                        + "\"method\":\"POST\",\"body\":\"YT0x\","
+                        + "\"headers\":{\"host\":\"a.tunnelmole.net\","
+                        + "\"x-list\":[\"1\",\"2\"],\"n\":42}}");
+                String tmResp = TunnelmoleTunnel.buildForwardedResponse(
+                        "r1", "https://a.tunnelmole.net/x?y=1", 201,
+                        Map.of("content-type", "text/html"),
+                        "你好\"x\"".getBytes(StandardCharsets.UTF_8));
+                Map<String, Object> tmRespMap =
+                        TunnelmoleTunnel.parseJsonObject(tmResp);
+                check("tunnelmole json messages roundtrip",
+                        "initialise".equals(tmInit.get("type"))
+                                && "client-1".equals(tmInit.get("clientId"))
+                                && tmInit.get("connectionInfo") instanceof Map
+                                && "forwardedRequest".equals(tmMsg.get("type"))
+                                && ((Map<?, ?>) tmMsg.get("headers"))
+                                        .get("x-list") instanceof List
+                                && "forwardedResponse".equals(
+                                        tmRespMap.get("type"))
+                                && ((Number) tmRespMap.get("statusCode"))
+                                        .intValue() == 201
+                                && "你好\"x\"".equals(new String(
+                                        Base64.getDecoder().decode(
+                                                (String) tmRespMap.get("body")),
+                                        StandardCharsets.UTF_8))
+                                && "/x?y=1".equals(TunnelmoleTunnel
+                                        .requestTarget(
+                                                "https://a.tunnelmole.net/x?y=1"))
+                                && "/".equals(TunnelmoleTunnel.requestTarget(
+                                        "https://a.tunnelmole.net"))
+                                && "/p".equals(TunnelmoleTunnel
+                                        .requestTarget("/p")),
+                        tmResp);
+            }
+            check("tunnelmole error messages chinese",
+                    TunnelmoleTunnel.errorReasonForMessage(Map.of(
+                            "type", "hostnameAlreadyTaken"))
+                            .contains("已被占用")
+                            && TunnelmoleTunnel.errorReasonForMessage(Map.of(
+                                    "type", "tooManyDomains"))
+                                    .contains("免费额度已用完")
+                            && TunnelmoleTunnel.errorReasonForMessage(Map.of(
+                                    "type", "clientMessage",
+                                    "message", "hello"))
+                                    .contains("hello")
+                            && TunnelmoleTunnel.errorReasonForMessage(Map.of(
+                                    "type", "clientDisconnect"))
+                                    .contains("断开")
+                            && TunnelmoleTunnel.errorReasonForMessage(Map.of(
+                                    "type", "hostnameAssigned")) == null,
+                    "");
+            {
+                // Local site down -> readable 502, not a hang.
+                java.net.ServerSocket tmDead = new java.net.ServerSocket(
+                        0, 50, java.net.InetAddress.getByName("::1"));
+                int tmDeadPort = tmDead.getLocalPort();
+                tmDead.close();
+                Map<String, Object> tmReq = new LinkedHashMap<>();
+                tmReq.put("type", "forwardedRequest");
+                tmReq.put("requestId", "r-dead");
+                tmReq.put("url", "https://a.tunnelmole.net/");
+                tmReq.put("method", "GET");
+                tmReq.put("headers", Map.of("host", "a.tunnelmole.net"));
+                tmReq.put("body", "");
+                Map<String, Object> tmOut = TunnelmoleTunnel
+                        .parseJsonObject(TunnelmoleTunnel
+                                .handleForwardedRequest(tmReq, "::1",
+                                        tmDeadPort));
+                check("tunnelmole local down gives 502",
+                        ((Number) tmOut.get("statusCode")).intValue() == 502
+                                && "r-dead".equals(tmOut.get("requestId")),
+                        tmOut.toString());
+            }
+            {
+                // End to end against a fake tunnelmole server + fake
+                // local site on loopback: handshake, initialise,
+                // hostnameAssigned, ping->pong, fragmented
+                // forwardedRequest, chunked local response with two
+                // Set-Cookie headers, forwardedResponse.
+                // IPv6 loopback: this sandbox intercepts IPv4 TCP.
+                java.net.ServerSocket tmLocal = new java.net.ServerSocket(
+                        0, 50, java.net.InetAddress.getByName("::1"));
+                java.net.ServerSocket tmWs = new java.net.ServerSocket(
+                        0, 50, java.net.InetAddress.getByName("::1"));
+                String[] tmLocalRequest = {""};
+                String[] tmInitSeen = {""};
+                String[] tmPongSeen = {""};
+                String[] tmResponseSeen = {""};
+                String[] tmServerError = {""};
+                Thread tmLocalThread = new Thread(() -> {
+                    try (java.net.Socket c = tmLocal.accept()) {
+                        c.setSoTimeout(10000);
+                        InputStream cin = c.getInputStream();
+                        String head = readHttpHeadTest(cin);
+                        int tmLen = 0;
+                        for (String line : head.split("\r\n")) {
+                            if (line.toLowerCase().startsWith(
+                                    "content-length:")) {
+                                tmLen = Integer.parseInt(
+                                        line.substring(15).trim());
+                            }
+                        }
+                        byte[] tmBody = cin.readNBytes(tmLen);
+                        tmLocalRequest[0] = head + new String(tmBody,
+                                StandardCharsets.UTF_8);
+                        String chunk = "5\r\nhello\r\n0\r\n\r\n";
+                        c.getOutputStream().write((
+                                "HTTP/1.1 200 OK\r\n"
+                                + "Content-Type: text/plain\r\n"
+                                + "Set-Cookie: a=1; Path=/\r\n"
+                                + "Set-Cookie: b=2; Path=/\r\n"
+                                + "Transfer-Encoding: chunked\r\n\r\n"
+                                + chunk).getBytes(StandardCharsets.UTF_8));
+                        c.getOutputStream().flush();
+                    } catch (Exception e) {
+                        tmServerError[0] = "local: " + e;
+                    }
+                });
+                tmLocalThread.setDaemon(true);
+                tmLocalThread.start();
+                Thread tmWsThread = new Thread(() -> {
+                    try (java.net.Socket c = tmWs.accept()) {
+                        c.setSoTimeout(10000);
+                        InputStream cin = new BufferedInputStream(
+                                c.getInputStream());
+                        OutputStream cout = c.getOutputStream();
+                        String head = readHttpHeadTest(cin);
+                        String tmKey = "";
+                        for (String line : head.split("\r\n")) {
+                            if (line.toLowerCase().startsWith(
+                                    "sec-websocket-key:")) {
+                                tmKey = line.substring(18).trim();
+                            }
+                        }
+                        cout.write(("HTTP/1.1 101 Switching Protocols\r\n"
+                                + "Upgrade: websocket\r\n"
+                                + "Connection: Upgrade\r\n"
+                                + "Sec-WebSocket-Accept: "
+                                + TunnelmoleTunnel.acceptKey(tmKey)
+                                + "\r\n\r\n").getBytes(
+                                        StandardCharsets.UTF_8));
+                        cout.flush();
+                        TunnelmoleTunnel.Frame tmInitFrame =
+                                TunnelmoleTunnel.decodeFrame(cin);
+                        tmInitSeen[0] = new String(tmInitFrame.payload,
+                                StandardCharsets.UTF_8);
+                        cout.write(serverFrame(true, 1,
+                                ("{\"type\":\"hostnameAssigned\","
+                                + "\"hostname\":\"test123.tunnelmole.net\"}")
+                                .getBytes(StandardCharsets.UTF_8)));
+                        cout.write(serverFrame(true, 9,
+                                "hi".getBytes(StandardCharsets.UTF_8)));
+                        cout.flush();
+                        TunnelmoleTunnel.Frame tmPong =
+                                TunnelmoleTunnel.decodeFrame(cin);
+                        tmPongSeen[0] = tmPong.opcode + ":"
+                                + new String(tmPong.payload,
+                                        StandardCharsets.UTF_8);
+                        String tmFwd = "{\"type\":\"forwardedRequest\","
+                                + "\"requestId\":\"req-9\","
+                                + "\"url\":\"https://test123.tunnelmole.net"
+                                + "/submit?x=1\",\"method\":\"POST\","
+                                + "\"headers\":{\"host\":"
+                                + "\"test123.tunnelmole.net\","
+                                + "\"content-type\":"
+                                + "\"application/x-www-form-urlencoded\"},"
+                                + "\"body\":\""
+                                + Base64.getEncoder().encodeToString(
+                                        "a=1".getBytes(
+                                                StandardCharsets.UTF_8))
+                                + "\"}";
+                        byte[] tmFwdBytes = tmFwd.getBytes(
+                                StandardCharsets.UTF_8);
+                        int tmHalf = tmFwdBytes.length / 2;
+                        cout.write(serverFrame(false, 1,
+                                Arrays.copyOfRange(tmFwdBytes, 0, tmHalf)));
+                        cout.write(serverFrame(true, 0,
+                                Arrays.copyOfRange(tmFwdBytes, tmHalf,
+                                        tmFwdBytes.length)));
+                        cout.flush();
+                        TunnelmoleTunnel.Frame tmRespFrame =
+                                TunnelmoleTunnel.decodeFrame(cin);
+                        tmResponseSeen[0] = new String(tmRespFrame.payload,
+                                StandardCharsets.UTF_8);
+                        // Wait for the client close frame / EOF.
+                        try {
+                            TunnelmoleTunnel.decodeFrame(cin);
+                        } catch (Exception ignored) { }
+                    } catch (Exception e) {
+                        tmServerError[0] = "ws: " + e;
+                    }
+                });
+                tmWsThread.setDaemon(true);
+                tmWsThread.start();
+                String[] tmClosed = {""};
+                TunnelmoleTunnel tmMole = new TunnelmoleTunnel(
+                        "::1", tmWs.getLocalPort(), false,
+                        "::1", tmLocal.getLocalPort(),
+                        reason -> tmClosed[0] = reason);
+                tmMole.connect(10000);
+                tmWsThread.join(10000);
+                tmLocalThread.join(10000);
+                Map<String, Object> tmRespMap = tmResponseSeen[0].isEmpty()
+                        ? Map.of()
+                        : TunnelmoleTunnel.parseJsonObject(tmResponseSeen[0]);
+                Object tmCookies = tmRespMap.get("headers") instanceof Map
+                        ? ((Map<?, ?>) tmRespMap.get("headers"))
+                                .get("Set-Cookie") : null;
+                check("tunnelmole e2e fake server handshake+forward",
+                        "https://test123.tunnelmole.net".equals(tmMole.url())
+                                && tmInitSeen[0].contains(
+                                        "\"type\":\"initialise\"")
+                                && "10:hi".equals(tmPongSeen[0])
+                                && tmLocalRequest[0].startsWith(
+                                        "POST /submit?x=1 HTTP/1.1")
+                                && tmLocalRequest[0].contains(
+                                        "X-Forwarded-Host: "
+                                        + "test123.tunnelmole.net")
+                                && tmLocalRequest[0].endsWith("a=1")
+                                && "forwardedResponse".equals(
+                                        tmRespMap.get("type"))
+                                && "req-9".equals(tmRespMap.get("requestId"))
+                                && ((Number) tmRespMap.get("statusCode"))
+                                        .intValue() == 200
+                                && "hello".equals(new String(
+                                        Base64.getDecoder().decode(
+                                                (String) tmRespMap.get("body")),
+                                        StandardCharsets.UTF_8))
+                                && tmCookies instanceof List
+                                && ((List<?>) tmCookies).size() == 2,
+                        tmServerError[0] + " | " + tmLocalRequest[0]
+                                + " | " + tmResponseSeen[0]);
+                tmMole.close();
+                Thread.sleep(300);
+                check("tunnelmole user close no onClosed callback",
+                        tmClosed[0].isEmpty(), tmClosed[0]);
+                tmLocal.close();
+                tmWs.close();
+            }
+            {
+                // Wiring: ServerService attempts tunnelmole behind the
+                // quota gate and closes it on stop; UI + diag mention it.
+                Path tmBase = Path.of("app/src/main/java/com/phoneserver/app");
+                String tmSvc = Files.readString(
+                        tmBase.resolve("ServerService.java"));
+                String tmMain = Files.readString(
+                        tmBase.resolve("MainActivity.java"));
+                String tmDiag = Files.readString(
+                        tmBase.resolve("TunnelDiag.java"));
+                check("tunnelmole wiring service+ui+diag",
+                        tmSvc.contains("case \"tunnelmole\"")
+                                && tmSvc.contains("tunnelmoleWaitMs(")
+                                && tmSvc.contains("tunnelmoleLastAttemptAt")
+                                && tmSvc.contains("mole.close()")
+                                && tmMain.contains("tunnelmole")
+                                && tmDiag.contains("service.tunnelmole.com"),
+                        "");
+            }
             check("ssh error friendly dns/hostkey/timeout",
                     TunnelCore.friendlySshError("java.net.UnknownHostException: x")
                             .contains("DNS")
@@ -1380,8 +1716,8 @@ public class TestMain {
             check("failure summary lists each provider",
                     summary.contains("Pinggy") && summary.contains("bore")
                             && summary.contains("本地/局域网访问不受影响")
-                            && TunnelCore.attemptProgress(1, 5, providers.get(1))
-                                    .contains("第 2/5 个通道"),
+                            && TunnelCore.attemptProgress(1, 6, providers.get(1))
+                                    .contains("第 2/6 个通道"),
                     summary);
             check("cloudflare command ipv4 http2",
                     TunnelCore.buildCommand("/x/libcloudflared.so", 8080)
@@ -2698,7 +3034,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.4.5\"")
+                                    "android:versionName=\"3.4.6\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -2872,31 +3208,33 @@ public class TestMain {
             java.util.Map<String, Long> lat = new java.util.HashMap<>();
             lat.put("pinggy", 120L); lat.put("localhostrun", 900L);
             lat.put("cloudflare", -1L); lat.put("serveo", 200L);
-            lat.put("bore", 100L);
+            lat.put("bore", 100L); lat.put("tunnelmole", 1000L);
             java.util.List<TunnelCore.Provider> order =
                     TunnelCore.raceOrder(lat, "", null);
             // v3.4.4 strict tiers: fast Pinggy must NOT beat slower
             // no-screen channels; Pinggy is last resort only.
             check("race no-screen tier first, pinggy last despite speed",
                     order.get(0).id.equals("localhostrun")
-                            && order.get(1).id.equals("cloudflare")
-                            && order.get(2).id.equals("bore")
-                            && order.get(3).id.equals("serveo")
+                            && order.get(1).id.equals("tunnelmole")
+                            && order.get(2).id.equals("cloudflare")
+                            && order.get(3).id.equals("bore")
+                            && order.get(4).id.equals("serveo")
                             && order.get(order.size() - 1).id
                                     .equals("pinggy"),
                     order.toString());
             java.util.Map<String, Long> lat2 = new java.util.HashMap<>();
             lat2.put("pinggy", 50L); lat2.put("localhostrun", -1L);
             lat2.put("cloudflare", 3000L); lat2.put("serveo", 60L);
-            lat2.put("bore", -1L);
+            lat2.put("bore", -1L); lat2.put("tunnelmole", -1L);
             java.util.List<TunnelCore.Provider> order2 =
                     TunnelCore.raceOrder(lat2, "pinggy", null);
             check("race preferred pinggy still last, unprobed no-screen before it",
                     order2.get(0).id.equals("cloudflare")
                             && order2.get(order2.size() - 1).id
                                     .equals("pinggy")
-                            && order2.get(2).id.equals("bore")
-                            && order2.get(3).id.equals("serveo"),
+                            && order2.get(2).id.equals("tunnelmole")
+                            && order2.get(3).id.equals("bore")
+                            && order2.get(4).id.equals("serveo"),
                     order2.toString());
             java.util.List<TunnelCore.Provider> excl =
                     TunnelCore.raceOrder(lat, "", "pinggy");
@@ -2916,6 +3254,10 @@ public class TestMain {
                     TunnelCore.renewAfterMs("pinggy") == 55L * 60 * 1000
                             && TunnelCore.renewAfterMs("serveo")
                                     == 5L * 60 * 1000
+                            && TunnelCore.lifetimeMs("tunnelmole")
+                                    == 12L * 60 * 60 * 1000
+                            && TunnelCore.renewAfterMs("tunnelmole")
+                                    == 12L * 60 * 60 * 1000 - 5L * 60 * 1000
                             && TunnelCore.renewAfterMs("cloudflare") == 0,
                     "");
             check("auto switch threshold",
@@ -2924,6 +3266,9 @@ public class TestMain {
             check("probe endpoints",
                     "free.pinggy.io".equals(TunnelCore.probeHost("pinggy"))
                             && TunnelCore.probePort("pinggy") == 443
+                            && "service.tunnelmole.com".equals(
+                                    TunnelCore.probeHost("tunnelmole"))
+                            && TunnelCore.probePort("tunnelmole") == 8083
                             && TunnelCore.probePort("localhostrun") == 22
                             && TunnelCore.probeHost("nope") == null, "");
             String svc = Files.readString(Path.of(
@@ -3515,9 +3860,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.4.5\"")
+                                    "android:versionName=\"3.4.6\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"68\"")
+                                    "android:versionCode=\"69\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -5071,9 +5416,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.4.5\"")
+                            "android:versionName=\"3.4.6\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"68\"")
+                                    "android:versionCode=\"69\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
@@ -5895,6 +6240,43 @@ public class TestMain {
 
         System.out.println("\n结果: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
+    }
+
+
+    /** Unmasked server-side WS frame for the tunnelmole fake server. */
+    static byte[] serverFrame(boolean fin, int opcode, byte[] payload) {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        buf.write((fin ? 0x80 : 0) | opcode);
+        if (payload.length < 126) {
+            buf.write(payload.length);
+        } else if (payload.length <= 0xffff) {
+            buf.write(126);
+            buf.write((payload.length >>> 8) & 0xff);
+            buf.write(payload.length & 0xff);
+        } else {
+            buf.write(127);
+            for (int i = 7; i >= 0; i--) {
+                buf.write((int) ((long) payload.length >>> (8 * i)) & 0xff);
+            }
+        }
+        buf.write(payload, 0, payload.length);
+        return buf.toByteArray();
+    }
+
+    static String readHttpHeadTest(InputStream in) throws Exception {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        int matched = 0;
+        byte[] end = {'\r', '\n', '\r', '\n'};
+        int b;
+        while ((b = in.read()) >= 0) {
+            buf.write(b);
+            if (b == end[matched]) {
+                if (++matched == 4) break;
+            } else {
+                matched = b == '\r' ? 1 : 0;
+            }
+        }
+        return buf.toString(StandardCharsets.UTF_8);
     }
 
     /** Stream-level HTTP for the v2.10.6 LAN share server test
