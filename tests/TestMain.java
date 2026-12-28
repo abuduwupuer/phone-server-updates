@@ -404,7 +404,7 @@ public class TestMain {
                 FreeDomainCore.plainCfError(403, "{}").contains("权限")
                 && FreeDomainCore.plainCfError(404, "{}").contains("域名"),
                 "");
-        // ---- v3.4.8: Worker reverse proxy ----
+        // ---- v3.4.9: Worker reverse proxy ----
         String zoneAcct = "{\"result\":[{\"id\":\""
                 + "0123456789abcdef0123456789abcdef"
                 + "\",\"name\":\"guaguashangcheng.de5.net\","
@@ -447,6 +447,16 @@ public class TestMain {
         check("worker error plain chinese",
                 FreeDomainCore.plainWorkerError(403)
                         .contains("Workers Scripts"), "");
+        String werr = FreeDomainCore.plainWorkerError("上传 Worker 脚本",
+                403, "{\"errors\":[{\"code\":10000,"
+                + "\"message\":\"Authentication error\"}]}");
+        check("worker error shows stage and cf code",
+                werr.contains("上传 Worker 脚本") && werr.contains("10000")
+                && werr.contains("不是 workers编辑器"), werr);
+        check("workers subdomain name valid",
+                FreeDomainCore.workersSubdomainName(
+                        "guaguashangcheng.de5.net")
+                        .matches("phoneserver-[a-z0-9]+"), "");
         check("freedns error plain chinese",
                 FreeDomainCore.plainApiError(401, "{}").contains("钥匙")
                 && FreeDomainCore.plainApiError(409, "{}").contains("旧记录"), "");
@@ -3077,7 +3087,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.4.8\"")
+                                    "android:versionName=\"3.4.9\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3903,9 +3913,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.4.8\"")
+                                    "android:versionName=\"3.4.9\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"71\"")
+                                    "android:versionCode=\"72\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -5459,9 +5469,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.4.8\"")
+                            "android:versionName=\"3.4.9\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"71\"")
+                                    "android:versionCode=\"72\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
