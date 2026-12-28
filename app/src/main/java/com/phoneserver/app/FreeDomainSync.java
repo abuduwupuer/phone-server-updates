@@ -133,24 +133,25 @@ public final class FreeDomainSync {
         String acct = FreeDomainCore.findAccountId(z.body, domain);
         String workerErr = null;
         if (acct != null) {
+            ensureWorkersSubdomain(acct, token, domain);
             Resp up = reqMultipart("/accounts/" + acct
                     + "/workers/scripts/" + FreeDomainCore.WORKER_NAME,
                     token, FreeDomainCore.workerMetadata(origin),
                     FreeDomainCore.workerScript());
             if (up.code >= 400) {
-                workerErr = FreeDomainCore.plainWorkerError(up.code);
+                workerErr = FreeDomainCore.plainWorkerError("上传 Worker 脚本", up.code, up.body);
             } else {
                 Resp routes = req("GET", "/zones/" + zoneId
                         + "/workers/routes", token, null);
                 if (routes.code >= 400) {
-                    workerErr = FreeDomainCore.plainWorkerError(routes.code);
+                    workerErr = FreeDomainCore.plainWorkerError("读取 Workers 路由", routes.code, routes.body);
                 } else if (FreeDomainCore.findOurRouteId(
                         routes.body, domain) == null) {
                     Resp rw = req("POST", "/zones/" + zoneId
                             + "/workers/routes", token,
                             FreeDomainCore.routeBody(domain));
                     if (rw.code >= 400)
-                        workerErr = FreeDomainCore.plainWorkerError(rw.code);
+                        workerErr = FreeDomainCore.plainWorkerError("创建 Workers 路由", rw.code, rw.body);
                 }
             }
             if (workerErr == null) {
@@ -205,6 +206,24 @@ public final class FreeDomainSync {
                 + "。" + workerErr + pending;
     }
 
+    /** Best effort: a fresh account may have no workers.dev subdomain,
+     *  which can block Worker deployment. Register one if missing;
+     *  failures here are ignored, the upload result decides. */
+    private static void ensureWorkersSubdomain(String acct, String token,
+                                               String domain) {
+        try {
+            Resp cur = req("GET", "/accounts/" + acct
+                    + "/workers/subdomain", token, null);
+            if (cur.code < 400 && cur.body.contains("\"subdomain\""))
+                return;
+            if (cur.code == 404 || cur.code < 400)
+                req("PUT", "/accounts/" + acct + "/workers/subdomain",
+                        token, "{\"subdomain\":\""
+                        + FreeDomainCore.workersSubdomainName(domain)
+                        + "\"}");
+        } catch (Exception ignored) { }
+    }
+
     private static final class Resp { int code; String body; }
 
     private static Resp req(String method, String path, String token,
@@ -216,7 +235,7 @@ public final class FreeDomainSync {
         c.setRequestProperty("Authorization", "Bearer " + token.trim());
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) "
-                + "PhoneServer/3.4.8");
+                + "PhoneServer/3.4.9");
         if (json != null) {
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
