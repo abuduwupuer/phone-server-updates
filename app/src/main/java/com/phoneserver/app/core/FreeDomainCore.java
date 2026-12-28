@@ -329,6 +329,13 @@ public final class FreeDomainCore {
             + "headers.set('X-Forwarded-Host', pub.host);\n"
             + "headers.set('X-Forwarded-Proto', 'https');\n"
             + "headers.delete('cf-connecting-ip');\n"
+            // Double insurance: Pinggy's official screening bypass
+            // header (pinggy.io/docs/http_tunnels/screening). The app
+            // no longer points the Worker at Pinggy when a fixed
+            // domain is set, but a legacy TARGET must still not show
+            // the Enter-site page through the user's own domain.
+            + "if (origin.host.includes('pinggy'))"
+            + " headers.set('X-Pinggy-No-Screen', '1');\n"
             + "let resp;\n"
             + "try {\n"
             + "resp = await fetch(url.toString(), {method: req.method,"
