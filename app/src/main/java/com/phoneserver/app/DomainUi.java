@@ -186,12 +186,13 @@ public final class DomainUi {
         // ---- Cloudflare redirect auto-sync (v3.4.3) ----
         LinearLayout syncCard = UiKit.card(activity, root, "免费域名自动更新");
         UiKit.help(activity, syncCard, "domain-freedns",
-                "域名已托管到 Cloudflare 就填这里：顾客打开你的域名，"
-                + "自动跳到商城当前网址，外网网址变化时 APP 自动更新"
-                + "跳转，顾客永远记同一个域名。Token 在 Cloudflare 网站"
+                "域名已托管到 Cloudflare 就填这里：顾客打开你的域名"
+                + "直接进商城，地址栏一直是你的域名，登录状态不会因为"
+                + "通道网址变化而丢。Token 在 Cloudflare 网站"
                 + "右上角头像 → 我的个人资料 → API 令牌 → 创建令牌，"
-                + "权限选区域 Single Redirect 编辑、区域 DNS 编辑、"
-                + "区域 区域 读取，区域资源选你的域名。Token 加密保存在"
+                + "权限选帐户 Workers Scripts 编辑、区域 Workers Routes 编辑、"
+                + "区域 DNS 编辑、区域 区域 读取、区域 Single Redirect 编辑，"
+                + "区域资源选你的域名。Token 加密保存在"
                 + "手机里，不要发给任何人，也不要截图。");
         syncCard.addView(UiKit.label(activity, "免费域名", 14, false, UiKit.textMuted(activity)));
         freeDomainEdit = new EditText(activity);
