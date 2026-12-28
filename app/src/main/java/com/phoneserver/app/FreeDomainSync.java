@@ -128,6 +128,53 @@ public final class FreeDomainSync {
                 return FreeDomainCore.plainCfError(w.code, w.body);
         }
 
+        // v3.4.8: Worker reverse proxy first - address bar stays on the
+        // free domain so login cookies survive tunnel changes.
+        String acct = FreeDomainCore.findAccountId(z.body, domain);
+        String workerErr = null;
+        if (acct != null) {
+            Resp up = reqMultipart("/accounts/" + acct
+                    + "/workers/scripts/" + FreeDomainCore.WORKER_NAME,
+                    token, FreeDomainCore.workerMetadata(origin),
+                    FreeDomainCore.workerScript());
+            if (up.code >= 400) {
+                workerErr = FreeDomainCore.plainWorkerError(up.code);
+            } else {
+                Resp routes = req("GET", "/zones/" + zoneId
+                        + "/workers/routes", token, null);
+                if (routes.code >= 400) {
+                    workerErr = FreeDomainCore.plainWorkerError(routes.code);
+                } else if (FreeDomainCore.findOurRouteId(
+                        routes.body, domain) == null) {
+                    Resp rw = req("POST", "/zones/" + zoneId
+                            + "/workers/routes", token,
+                            FreeDomainCore.routeBody(domain));
+                    if (rw.code >= 400)
+                        workerErr = FreeDomainCore.plainWorkerError(rw.code);
+                }
+            }
+            if (workerErr == null) {
+                // Remove old redirect rule or it fires before the Worker.
+                String epOld = "/zones/" + zoneId + "/rulesets/phases/"
+                        + "http_request_dynamic_redirect/entrypoint";
+                Resp curOld = req("GET", epOld, token, null);
+                if (curOld.code < 400) {
+                    String rsId = FreeDomainCore.rulesetId(curOld.body);
+                    String ruleId = FreeDomainCore.findOurRuleId(curOld.body);
+                    if (rsId != null && ruleId != null)
+                        req("DELETE", "/zones/" + zoneId + "/rulesets/"
+                                + rsId + "/rules/" + ruleId, token, null);
+                }
+                lastOrigin = origin;
+                String pending = "active".equals(zone[1]) ? ""
+                        : "（域名还在等 DNS 生效）";
+                return "已同步：" + domain + " 直接进商城，地址栏不变，"
+                        + "登录状态不会丢" + pending;
+            }
+        } else {
+            workerErr = "没读到 Cloudflare 帐户信息";
+        }
+
         String ep = "/zones/" + zoneId
                 + "/rulesets/phases/http_request_dynamic_redirect/entrypoint";
         Resp cur = req("GET", ep, token, null);
@@ -154,7 +201,8 @@ public final class FreeDomainSync {
         lastOrigin = origin;
         String pending = "active".equals(zone[1]) ? ""
                 : "（域名还在等 DNS 生效，生效后自动能打开）";
-        return "已同步：" + domain + " 打开会跳到 " + origin + pending;
+        return "已同步（跳转模式）：" + domain + " 打开会跳到 " + origin
+                + "。" + workerErr + pending;
     }
 
     private static final class Resp { int code; String body; }
@@ -168,13 +216,56 @@ public final class FreeDomainSync {
         c.setRequestProperty("Authorization", "Bearer " + token.trim());
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) "
-                + "PhoneServer/3.4.3");
+                + "PhoneServer/3.4.8");
         if (json != null) {
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
             try (OutputStream os = c.getOutputStream()) {
                 os.write(json.getBytes(StandardCharsets.UTF_8));
             }
+        }
+        Resp r = new Resp();
+        r.code = c.getResponseCode();
+        InputStream in = r.code >= 400 ? c.getErrorStream()
+                : c.getInputStream();
+        StringBuilder sb = new StringBuilder();
+        if (in != null) {
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null
+                        && sb.length() < 400000) sb.append(line);
+            }
+        }
+        c.disconnect();
+        r.body = sb.toString();
+        return r;
+    }
+
+    private static Resp reqMultipart(String path, String token,
+            String metadata, String script) throws Exception {
+        String boundary = "----PhoneServerBoundary7MA4YWxk";
+        HttpURLConnection c = (HttpURLConnection) new URL(
+                FreeDomainCore.CF_API + path).openConnection();
+        c.setConnectTimeout(10000); c.setReadTimeout(20000);
+        c.setRequestMethod("PUT");
+        c.setRequestProperty("Authorization", "Bearer " + token.trim());
+        c.setRequestProperty("Accept", "application/json");
+        c.setRequestProperty("Content-Type",
+                "multipart/form-data; boundary=" + boundary);
+        c.setDoOutput(true);
+        String body = "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"metadata\"\r\n"
+                + "Content-Type: application/json\r\n\r\n"
+                + metadata + "\r\n"
+                + "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"worker.js\";"
+                + " filename=\"worker.js\"\r\n"
+                + "Content-Type: application/javascript+module\r\n\r\n"
+                + script + "\r\n"
+                + "--" + boundary + "--\r\n";
+        try (OutputStream os = c.getOutputStream()) {
+            os.write(body.getBytes(StandardCharsets.UTF_8));
         }
         Resp r = new Resp();
         r.code = c.getResponseCode();
