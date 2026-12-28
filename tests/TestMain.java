@@ -3090,7 +3090,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.4.10\"")
+                                    "android:versionName=\"3.4.11\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3935,9 +3935,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.4.10\"")
+                                    "android:versionName=\"3.4.11\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"73\"")
+                                    "android:versionCode=\"74\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4585,6 +4585,18 @@ public class TestMain {
                             && !main28.contains("ad.json")
                             && EasyCore.bannedTermIn(easy28) == null,
                     String.valueOf(EasyCore.bannedTermIn(easy28)));
+            // v3.4.11: quick grid ordered by use, upload first.
+            int qUp = easy28.indexOf("\"上传源码\", \"启动网站\"");
+            check("quick grid upload first, usage order",
+                    qUp >= 0
+                            && easy28.indexOf("\"打开网站\"", qUp) > qUp
+                            && easy28.indexOf("\"进入后台\"", qUp)
+                                    > easy28.indexOf("\"打开网站\"", qUp)
+                            && easy28.indexOf("\"备份恢复\"", qUp)
+                                    > easy28.indexOf("\"收款系统\"", qUp)
+                            && easy28.contains("case 8: openInBrowser()")
+                            && easy28.contains("case 9: togglePublicAccess()"),
+                    String.valueOf(qUp));
             check("small tabs group every page, last one remembered",
                     java.util.Arrays.equals(
                             com.phoneserver.app.core.SubTabCore
@@ -5491,9 +5503,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.4.10\"")
+                            "android:versionName=\"3.4.11\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"73\"")
+                                    "android:versionCode=\"74\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
