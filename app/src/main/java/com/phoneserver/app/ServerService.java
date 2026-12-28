@@ -749,10 +749,15 @@ public class ServerService extends Service {
             return;
         }
         tunnelProgress = "正在开启外网访问，会依次尝试多个免费通道…";
-        AppState.appendLog(this,
-                "正在开启外网访问（先试无提示页的 localhost.run、"
-                + "Cloudflare、tunnelmole、bore，都连不上才用有提示页的"
-                + "Serveo、Pinggy）…");
+        // v3.4.10: fixed domain configured -> warning channels off.
+        AppState.appendLog(this, FreeDomainSync.configured(this)
+                ? "正在开启外网访问（已配置固定域名，只用无提示页的"
+                        + "localhost.run、Cloudflare、tunnelmole、bore，"
+                        + "不用 Pinggy/Serveo；都连不上会自动重试，"
+                        + "固定域名保持上次可用通道）…"
+                : "正在开启外网访问（先试无提示页的 localhost.run、"
+                        + "Cloudflare、tunnelmole、bore，都连不上才用有提示页的"
+                        + "Serveo、Pinggy）…");
         updateNotification();
         Thread t = new Thread(() -> runFreeTunnelChain(gen, startAfterId), "tunnel-chain");
         t.setDaemon(true);
@@ -772,10 +777,12 @@ public class ServerService extends Service {
         // on dead channels before reaching the one that works.
         tunnelProgress = "正在给各条外网通道测速，先选无提示页的…";
         updateNotification();
-        java.util.Map<String, Long> latency = probeProviders();
+        boolean noScreenOnly = FreeDomainSync.configured(this);
+        java.util.Map<String, Long> latency = probeProviders(noScreenOnly);
         if (!tunnelGenCurrent(gen)) return;
         java.util.List<TunnelCore.Provider> providers = TunnelCore.raceOrder(
-                latency, AppState.preferredTunnel(this), startAfterId);
+                latency, AppState.preferredTunnel(this), startAfterId,
+                noScreenOnly);
         StringBuilder raceLog = new StringBuilder("外网通道测速：");
         for (TunnelCore.Provider pr : providers) {
             Long ms = latency.get(pr.id);
@@ -808,8 +815,12 @@ public class ServerService extends Service {
         if (!tunnelGenCurrent(gen)) return;
         String summary = TunnelCore.failureSummary(reasons);
         scheduleTunnelRetry(gen, summary,
-                "所有免费通道都连不上。本地服务器还在运行，"
-                        + "局域网/本机访问不受影响。");
+                noScreenOnly
+                        ? "无提示页通道暂时都连不上，正在自动重试；"
+                                + "固定域名保持上次可用通道，不会跳到"
+                                + "有提示页的通道。本地服务器还在运行。"
+                        : "所有免费通道都连不上。本地服务器还在运行，"
+                                + "局域网/本机访问不受影响。");
     }
 
     /**
@@ -939,11 +950,14 @@ public class ServerService extends Service {
 
 
     /** Parallel TCP-connect timing to each provider endpoint. */
-    private java.util.Map<String, Long> probeProviders() {
+    private java.util.Map<String, Long> probeProviders(
+            boolean noScreenOnly) {
         java.util.Map<String, Long> out =
                 new java.util.concurrent.ConcurrentHashMap<>();
         java.util.List<Thread> threads = new java.util.ArrayList<>();
-        for (TunnelCore.Provider pr : TunnelCore.freeProviders()) {
+        for (TunnelCore.Provider pr : noScreenOnly
+                ? TunnelCore.noScreenProviders()
+                : TunnelCore.freeProviders()) {
             Thread t = new Thread(() -> {
                 long ms = probeTcp(TunnelCore.probeHost(pr.id),
                         TunnelCore.probePort(pr.id), 4000);
