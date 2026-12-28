@@ -249,7 +249,7 @@ public final class FreeDomainSync {
         c.setRequestProperty("Authorization", "Bearer " + token.trim());
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) "
-                + "PhoneServer/3.4.10");
+                + "PhoneServer/3.4.11");
         if (json != null) {
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
