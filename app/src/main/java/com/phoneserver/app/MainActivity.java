@@ -167,6 +167,8 @@ public class MainActivity extends Activity {
     private UiKit.PulseDot easyDot;
     private TextView easyStatusText;
     private TextView easyStepText;
+    private TextView quickPowerLabel;
+    private TextView quickPublicLabel;
     private Button easyPrimaryBtn;
     private Button easyPowerBtn;
     private Button easyUploadBtn;
@@ -471,8 +473,8 @@ public class MainActivity extends Activity {
         headState.setPadding(dp(8), 0, dp(10), 0);
         top.addView(headState);
         headSite = UiKit.label(this, "", 12.5f, false, UiKit.textMuted(this));
-        headSite.setSingleLine(true);
-        headSite.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        // v3.4.11: long site names wrap instead of being cut off.
+        headSite.setSingleLine(false);
         headSite.setGravity(Gravity.END);
         headSite.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -509,7 +511,7 @@ public class MainActivity extends Activity {
             // so it can never squeeze into the next column.
             headSpeedNote = UiKit.label(this, "", 11, false,
                     UiKit.textMuted(this));
-            headSpeedNote.setSingleLine(true);
+            headSpeedNote.setSingleLine(false);
             cell.addView(headSpeedNote);
         }
         row.addView(cell);
@@ -876,10 +878,11 @@ public class MainActivity extends Activity {
     private void registerPanelSubTabs(int idx) {
         switch (idx) {
             case EasyCore.TAB_HOME:
-                // hero/dashboard/quick/primary/hint/upload |
-                // guide/setup/pay | address/more
+                // v3.4.11 home order: hero/upload/primary/hint/
+                // quick/dashboard | address/more(check) |
+                // guide/setup/pay
                 groupChildren(idx, panels[idx], new int[]{
-                        0, 0, 0, 0, 0, 0, 2, 2, 2, 1, 1}, 2);
+                        0, 0, 0, 0, 0, 0, 1, 2, 2, 2, 1}, 0);
                 break;
             case EasyCore.TAB_MY_SITES:
                 registerSubTabView(idx,
@@ -1098,6 +1101,7 @@ public class MainActivity extends Activity {
         easyStepText = UiKit.label(this, "", 13, false,
                 UiKit.textMuted(this));
         easyStepText.setPadding(0, dp(10), 0, 0);
+        easyStepText.setSingleLine(false);
         hero.addView(easyStepText);
         dashSiteText = UiKit.label(this, "", 13.5f, false,
                 UiKit.textMuted(this));
@@ -1115,6 +1119,14 @@ public class MainActivity extends Activity {
         easyPowerBtn.setOnClickListener(v -> toggleServerPower());
         hero.addView(easyPowerBtn);
         root.addView(hero);
+        // v2.5.1: persistent upload entry. It must NOT depend on the
+        // wizard step: with a site present the big button above turns
+        // into start / public / copy, and users reported the easy
+        // mode had no way to upload source at all.
+        easyUploadBtn = UiKit.secondaryBigButton(this, "上传源码 zip");
+        easyUploadBtn.setOnClickListener(v -> pickZip(null));
+        root.addView(easyUploadBtn);
+
         easyPrimaryBtn = UiKit.bigButton(this, "第 1 步：选择源码 zip",
                 Color.parseColor("#1565C0"));
         easyPrimaryBtn.setOnClickListener(v -> easyPrimaryAction());
@@ -1122,15 +1134,21 @@ public class MainActivity extends Activity {
         easyHintText = UiKit.label(this, "", 14, false,
                 UiKit.textMuted(this));
         easyHintText.setPadding(dp(6), dp(10), dp(6), 0);
+        easyHintText.setSingleLine(false);
         root.addView(easyHintText);
+
+        buildQuickGrid(root);
+        buildDashboard(root);
 
         easyAddressCard = UiKit.card(this, root, "网站网址");
         easyAddressCaption = UiKit.label(this, "", 13, false,
                 UiKit.textMuted(this));
+        easyAddressCaption.setSingleLine(false);
         easyAddressCard.addView(easyAddressCaption);
         easyAddressText = UiKit.label(this, "", 16, true,
                 UiKit.accentBlue(this));
         easyAddressText.setTextIsSelectable(true);
+        easyAddressText.setSingleLine(false);
         UiKit.styleAddress(this, easyAddressText);
         easyAddressCard.addView(easyAddressText);
         easyQrView = new android.widget.ImageView(this);
@@ -1142,6 +1160,10 @@ public class MainActivity extends Activity {
         easyAddressCard.addView(easyQrView);
         easyQrView.setVisibility(View.GONE);
         Button qrBtn = UiKit.smallButton(this, "显示二维码");
+        qrBtn.setSingleLine(false);
+        qrBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         qrBtn.setOnClickListener(v -> {
             qrOpen = !qrOpen;
             easyQrView.setVisibility(qrOpen ? View.VISIBLE : View.GONE);
@@ -1155,24 +1177,20 @@ public class MainActivity extends Activity {
         shareBtn.setOnClickListener(v -> shareEasyAddress());
         Button openBtn = UiKit.smallButton(this, "自己先看看");
         openBtn.setOnClickListener(v -> openInBrowser());
+        copyBtn.setSingleLine(false);
+        shareBtn.setSingleLine(false);
+        openBtn.setSingleLine(false);
         addrRow.addView(copyBtn);
         addrRow.addView(shareBtn);
         addrRow.addView(openBtn);
         easyAddressCard.addView(addrRow);
         easySwitchBtn = UiKit.smallButton(this, "测速换最快的网址");
+        easySwitchBtn.setSingleLine(false);
+        easySwitchBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         easySwitchBtn.setOnClickListener(v -> switchPublicChannel());
         easyAddressCard.addView(easySwitchBtn);
-
-        // v2.5.1: persistent upload entry. It must NOT depend on the
-        // wizard step: with a site present the big button above turns
-        // into start / public / copy, and users reported the easy
-        // mode had no way to upload source at all.
-        easyUploadBtn = UiKit.secondaryBigButton(this, "上传源码 zip");
-        easyUploadBtn.setOnClickListener(v -> pickZip(null));
-        root.addView(easyUploadBtn);
-
-        buildDashboard(root);
-        buildQuickGrid(root);
 
         buildGuideCard(root);
         // v2.7 home keeps only daily things. Setup shows as one
@@ -1181,24 +1199,29 @@ public class MainActivity extends Activity {
         homeSetupText = UiKit.label(this, "", 14, false,
                 UiKit.textMuted(this));
         homeSetupText.setPadding(0, dp(8), 0, 0);
+        homeSetupText.setSingleLine(false);
         setupLine.addView(homeSetupText);
         Button setupGoBtn = UiKit.smallButton(this, "去「我的」里开好");
         setupGoBtn.setOnClickListener(v -> showTabSub(EasyCore.TAB_MINE,
                     com.phoneserver.app.core.SubTabCore.MINE_CHECK));
+        setupGoBtn.setSingleLine(false);
         setupLine.addView(setupGoBtn);
         // Payment: one status line, main entry is in 工具.
         LinearLayout payLine = UiKit.card(this, root, "收款");
         easyPayWatchText = UiKit.label(this, PayWatchUi.summary(this),
                 13, false, UiKit.textMuted(this));
         easyPayWatchText.setPadding(0, dp(8), 0, 0);
+        easyPayWatchText.setSingleLine(false);
         payLine.addView(easyPayWatchText);
         Button payGoBtn = UiKit.smallButton(this, "打开收款系统");
         payGoBtn.setOnClickListener(v -> PayWatchUi.show(this));
+        payGoBtn.setSingleLine(false);
         payLine.addView(payGoBtn);
 
         LinearLayout moreRow = UiKit.row(this);
         Button checkBtn = UiKit.smallButton(this, "打不开？检查一下");
         checkBtn.setOnClickListener(v -> runSelfCheck());
+        checkBtn.setSingleLine(false);
         moreRow.addView(checkBtn);
         root.addView(moreRow);
     }
@@ -1234,9 +1257,10 @@ public class MainActivity extends Activity {
                 cell.setLayoutParams(cellLp);
                 TextView name = UiKit.label(this, names[i], 12.5f,
                         false, UiKit.textMuted(this));
+                name.setSingleLine(false);
                 cell.addView(name);
                 dashValues[i] = UiKit.label(this,
-                        DashboardCore.MISSING, 17, true,
+                        DashboardCore.MISSING, 16, true,
                         UiKit.accent(this));
                 dashValues[i].setPadding(0, dp(4), 0, 0);
                 dashValues[i].setSingleLine(false);
@@ -1258,6 +1282,7 @@ public class MainActivity extends Activity {
                                     .NOTE,
                             11, false, UiKit.textMuted(this));
                     note.setPadding(0, dp(2), 0, 0);
+                    note.setSingleLine(false);
                     cell.addView(note);
                 }
                 line.addView(cell);
@@ -1267,12 +1292,21 @@ public class MainActivity extends Activity {
     }
 
     private void buildQuickGrid(LinearLayout root) {
+        // v3.4.11: ordered by how often each is used, upload first:
+        // 上传源码 / 启动停止 / 打开网站 / 外网 / 进入后台 / 复制网址 /
+        // 发给别人 / 收款 / 备份恢复 / 开店向导 / 检查更新 / 打不开检查.
         LinearLayout card = UiKit.card(this, root, "快捷操作");
-        String[] labels = {"进入后台", "备份恢复", "开店向导", "检查更新"};
-        int[] icons = {UiKit.ICON_GLOBE, UiKit.ICON_SHIELD,
-                UiKit.ICON_CHECK, UiKit.ICON_REFRESH};
-        final int[] actions = {2, 5, 6, 7};
-        for (int row = 0; row < 1; row++) {
+        String[] labels = {"上传源码", "启动网站", "打开网站", "开外网",
+                "进入后台", "复制网址", "发给别人", "收款系统",
+                "备份恢复", "开店向导", "检查更新", "打不开检查"};
+        int[] icons = {UiKit.ICON_UPLOAD, UiKit.ICON_PLAY,
+                UiKit.ICON_EXTERNAL, UiKit.ICON_WIFI,
+                UiKit.ICON_GLOBE, UiKit.ICON_COPY,
+                UiKit.ICON_SHARE, UiKit.ICON_BOLT,
+                UiKit.ICON_SHIELD, UiKit.ICON_CHECK,
+                UiKit.ICON_REFRESH, UiKit.ICON_LOGS};
+        final int[] actions = {1, 0, 8, 9, 2, 3, 10, 4, 5, 6, 7, 11};
+        for (int row = 0; row < 3; row++) {
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams lineLp =
@@ -1286,7 +1320,7 @@ public class MainActivity extends Activity {
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
-                cell.setPadding(0, dp(7), 0, dp(7));
+                cell.setPadding(dp(2), dp(7), dp(2), dp(7));
                 cell.setClickable(true);
                 cell.setFocusable(true);
                 UiKit.pressable(cell);
@@ -1297,8 +1331,11 @@ public class MainActivity extends Activity {
                 TextView tv = UiKit.label(this, labels[i], 12.5f,
                         false, UiKit.textPrimary(this));
                 tv.setGravity(Gravity.CENTER);
+                tv.setSingleLine(false);
                 tv.setPadding(0, dp(6), 0, 0);
                 cell.addView(tv);
+                if (i == 1) quickPowerLabel = tv;
+                if (i == 3) quickPublicLabel = tv;
                 final int action = actions[i];
                 cell.setOnClickListener(v -> quickAction(action));
                 line.addView(cell);
@@ -1318,9 +1355,7 @@ public class MainActivity extends Activity {
         switch (action) {
             case 0:
                 if (ServerService.isRunning()) {
-                    ServerService.stop(this);
-                    UiKit.toast(this, "正在停止网站…");
-                    handler.postDelayed(this::refreshStatus, 600);
+                    toggleServerPower();
                 } else if (site == null) {
                     UiKit.toast(this, "还没有网站，先选你的源码 zip。");
                     pickZip(null);
@@ -1349,6 +1384,10 @@ public class MainActivity extends Activity {
                 break;
             case 6: openGuide(); break;
             case 7: checkForUpdate(true); break;
+            case 8: openInBrowser(); break;
+            case 9: togglePublicAccess(); break;
+            case 10: shareEasyAddress(); break;
+            case 11: runSelfCheck(); break;
             default: break;
         }
     }
@@ -1533,6 +1572,16 @@ public class MainActivity extends Activity {
         boolean running = ServerService.isRunning();
         boolean noSite = step == EasyCore.Step.CHOOSE_ZIP;
         UiKit.setTextIfChanged(easyPowerBtn, running ? "停止网站" : "启动网站");
+        if (quickPowerLabel != null) {
+            UiKit.setTextIfChanged(quickPowerLabel,
+                    running ? "停止网站" : "启动网站");
+        }
+        if (quickPublicLabel != null) {
+            UiKit.setTextIfChanged(quickPublicLabel,
+                    ServerService.tunnelState()
+                            == ServerService.TunnelState.ON
+                            ? "关外网" : "开外网");
+        }
         easyPowerBtn.setVisibility(running || !noSite ? View.VISIBLE : View.GONE);
         // The switch already covers "start", so don't show it twice.
         easyPrimaryBtn.setVisibility(step == EasyCore.Step.START_SITE
