@@ -453,6 +453,9 @@ public class TestMain {
         check("worker error shows stage and cf code",
                 werr.contains("上传 Worker 脚本") && werr.contains("10000")
                 && werr.contains("不是 workers编辑器"), werr);
+        check("worker script pinggy no-screen header",
+                ws.contains("X-Pinggy-No-Screen")
+                && ws.contains("origin.host.includes('pinggy')"), "");
         check("workers subdomain name valid",
                 FreeDomainCore.workersSubdomainName(
                         "guaguashangcheng.de5.net")
@@ -3087,7 +3090,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.4.9\"")
+                                    "android:versionName=\"3.4.10\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3294,6 +3297,25 @@ public class TestMain {
             check("race exclude pushed last",
                     excl.get(excl.size() - 1).id.equals("pinggy")
                             && !excl.get(0).id.equals("pinggy"), "");
+            java.util.List<TunnelCore.Provider> fixedOrder =
+                    TunnelCore.raceOrder(lat, "pinggy", null, true);
+            check("fixed domain race excludes warning channels",
+                    fixedOrder.size() == 4
+                            && fixedOrder.stream().noneMatch(
+                                    pr -> pr.visitorScreen)
+                            && TunnelCore.noScreenProviders().size() == 4
+                            && TunnelCore.isWarningProviderId("pinggy")
+                            && TunnelCore.isWarningProviderId("serveo")
+                            && !TunnelCore.isWarningProviderId("tunnelmole"),
+                    fixedOrder.toString());
+            check("warning tunnel url detection",
+                    TunnelCore.isWarningTunnelUrl(
+                            "https://x.run.pinggy-free.link")
+                            && TunnelCore.isWarningTunnelUrl(
+                                    "https://x.serveo.net")
+                            && !TunnelCore.isWarningTunnelUrl(
+                                    "https://x.tunnelmole.net")
+                            && !TunnelCore.isWarningTunnelUrl(null), "");
             check("race preferred bonus within tier only",
                     TunnelCore.raceOrder(lat, "localhostrun", null)
                             .get(0).id.equals("localhostrun"), "");
@@ -3334,7 +3356,7 @@ public class TestMain {
                     "app/src/main/java/com/phoneserver/app/core/HttpServerCore.java"),
                     StandardCharsets.UTF_8);
             check("speed wiring race/health/prewarm/tuning",
-                    svc.contains("probeProviders()")
+                    svc.contains("probeProviders(noScreenOnly)")
                             && svc.contains("raceOrder(")
                             && svc.contains("startHealthLoop(gen)")
                             && svc.contains("prewarmHomepage()")
@@ -3913,9 +3935,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.4.9\"")
+                                    "android:versionName=\"3.4.10\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"72\"")
+                                    "android:versionCode=\"73\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -5469,9 +5491,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.4.9\"")
+                            "android:versionName=\"3.4.10\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"72\"")
+                                    "android:versionCode=\"73\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
