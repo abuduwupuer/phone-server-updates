@@ -399,10 +399,49 @@ public final class FreeDomainCore {
     }
 
     public static String plainWorkerError(int code) {
+        return plainWorkerError("部署 Worker", code, null);
+    }
+
+    /** Stage + Cloudflare error code/message, so a 403 is diagnosable.
+     *  Note: "workers编辑器/Individual Workers Editor" only edits one
+     *  existing Worker and cannot create ours; the group that can is
+     *  account-level "Workers Scripts" Edit. */
+    public static String plainWorkerError(String stage, int code,
+                                          String body) {
+        String detail = cfErrorDetail(body);
+        String suffix = "（" + stage + "失败，状态码 " + code
+                + (detail.isEmpty() ? "" : "，" + detail) + "）";
         if (code == 401 || code == 403)
             return "Token 缺 Worker 权限：去 Cloudflare 编辑这个 Token，"
-                    + "加帐户 Workers Scripts 编辑、区域 Workers Routes 编辑，"
-                    + "保存后回 APP 点立即同步。";
-        return plainCfError(code, null);
+                    + "帐户策略搜 Workers Scripts 勾编辑（不是 workers编辑器，"
+                    + "那个只能改已有 Worker、建不了新的），区域策略搜 "
+                    + "Workers Routes 勾编辑，保存后回 APP 点立即同步。"
+                    + suffix;
+        return plainCfError(code, body) + suffix;
+    }
+
+    /** First CF error code+message from an API error body, or "". */
+    public static String cfErrorDetail(String body) {
+        if (body == null) return "";
+        int i = body.indexOf("\"errors\"");
+        String seg = i >= 0 ? body.substring(i,
+                Math.min(body.length(), i + 600)) : body;
+        Matcher m = Pattern.compile("\"code\"\\s*:\\s*(\\d+)")
+                .matcher(seg);
+        String msg = jsonStr(seg, "message");
+        StringBuilder sb = new StringBuilder();
+        if (m.find()) sb.append("错误码 ").append(m.group(1));
+        if (msg != null && !msg.isEmpty()) {
+            if (sb.length() > 0) sb.append(" ");
+            sb.append(msg.length() > 120 ? msg.substring(0, 120) : msg);
+        }
+        return sb.toString();
+    }
+
+    /** workers.dev subdomain name to auto-register if account has none. */
+    public static String workersSubdomainName(String domain) {
+        String d = DomainCore.normalizeDomain(domain);
+        int h = Math.abs(d.hashCode());
+        return "phoneserver-" + Integer.toString(h, 36);
     }
 }
