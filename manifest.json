@@ -1,17 +1,17 @@
 {
-  "versionCode": 71,
-  "versionName": "3.4.8",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
+  "versionCode": 72,
+  "versionName": "3.4.9",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk"
   ],
-  "sha256": "709a4b242de552f13818cb2db43b77f5cc8fd0c798dc88118d7f8b2c3fbfa915",
+  "sha256": "ecfae947e1c39b7a11fa73232cc248a30de196db593ec82ee72baefc8f6c0a7f",
   "size": 127193651,
-  "notes": "3.4.8：固定域名改 Worker 反向代理，地址栏一直是你的域名，登录状态不再因通道网址变化而丢。Token 需加帐户 Workers Scripts 编辑、区域 Workers Routes 编辑权限。覆盖安装不要卸载，网站和商品数据保留。",
+  "notes": "3.4.9：Worker 同步失败会显示具体哪一步和 Cloudflare 错误码；自动开通 workers.dev 子域。Token 帐户策略须搜 Workers Scripts 勾编辑（不是 workers编辑器）。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
