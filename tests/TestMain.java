@@ -404,6 +404,49 @@ public class TestMain {
                 FreeDomainCore.plainCfError(403, "{}").contains("权限")
                 && FreeDomainCore.plainCfError(404, "{}").contains("域名"),
                 "");
+        // ---- v3.4.8: Worker reverse proxy ----
+        String zoneAcct = "{\"result\":[{\"id\":\""
+                + "0123456789abcdef0123456789abcdef"
+                + "\",\"name\":\"guaguashangcheng.de5.net\","
+                + "\"status\":\"active\",\"account\":{\"id\":\""
+                + "fedcba9876543210fedcba9876543210\",\"name\":\"a\"}}]}";
+        check("cf account id find",
+                "fedcba9876543210fedcba9876543210".equals(
+                        FreeDomainCore.findAccountId(zoneAcct,
+                                "guaguashangcheng.de5.net"))
+                && FreeDomainCore.findAccountId("{}", "a.de5.net") == null,
+                "");
+        String meta = FreeDomainCore.workerMetadata(
+                "https://x.tunnelmole.net");
+        check("worker metadata target binding",
+                meta.contains("\"main_module\":\"worker.js\"")
+                && meta.contains("\"name\":\"TARGET\"")
+                && meta.contains("https://x.tunnelmole.net"), meta);
+        String ws = FreeDomainCore.workerScript();
+        check("worker script proxy rewrites",
+                ws.contains("env.TARGET")
+                && ws.contains("getSetCookie")
+                && ws.contains("Domain=")
+                && ws.contains("location")
+                && ws.contains("X-Forwarded-Host")
+                && ws.contains("text/html")
+                && ws.contains("redirect: 'manual'")
+                && ws.contains("req.body"), "");
+        String routesJson = "{\"result\":[{\"id\":\""
+                + "dddddddddddddddddddddddddddddddd"
+                + "\",\"pattern\":\"guaguashangcheng.de5.net/*\","
+                + "\"script\":\"phoneserver-proxy\"}]}";
+        check("worker route find + body",
+                "dddddddddddddddddddddddddddddddd".equals(
+                        FreeDomainCore.findOurRouteId(routesJson,
+                                "guaguashangcheng.de5.net"))
+                && FreeDomainCore.findOurRouteId("{\"result\":[]}",
+                        "guaguashangcheng.de5.net") == null
+                && FreeDomainCore.routeBody("guaguashangcheng.de5.net")
+                        .contains("phoneserver-proxy"), "");
+        check("worker error plain chinese",
+                FreeDomainCore.plainWorkerError(403)
+                        .contains("Workers Scripts"), "");
         check("freedns error plain chinese",
                 FreeDomainCore.plainApiError(401, "{}").contains("钥匙")
                 && FreeDomainCore.plainApiError(409, "{}").contains("旧记录"), "");
@@ -3034,7 +3077,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.4.7\"")
+                                    "android:versionName=\"3.4.8\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3860,9 +3903,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.4.7\"")
+                                    "android:versionName=\"3.4.8\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"70\"")
+                                    "android:versionCode=\"71\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -5416,9 +5459,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.4.7\"")
+                            "android:versionName=\"3.4.8\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"70\"")
+                                    "android:versionCode=\"71\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
