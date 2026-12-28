@@ -164,7 +164,8 @@ public final class FreeDomainCore {
         if (token == null || token.trim().isEmpty())
             return "还没填 Cloudflare API Token。在 Cloudflare 网站右上角"
                     + "头像 → 我的个人资料 → API 令牌 → 创建令牌，权限选"
-                    + "区域 Single Redirect 编辑、区域 DNS 编辑、区域 区域 读取，"
+                    + "帐户 Workers Scripts 编辑、区域 Workers Routes 编辑、"
+                    + "区域 DNS 编辑、区域 区域 读取、区域 Single Redirect 编辑，"
                     + "区域资源选你的域名，创建后复制粘贴进来。";
         String t = token.trim();
         if (t.startsWith("cfsd_") || t.startsWith("adns_"))
@@ -283,13 +284,125 @@ public final class FreeDomainCore {
     public static String plainCfError(int code, String body) {
         if (code == 401 || code == 403)
             return "Cloudflare Token 不对或权限不够。确认 Token 权限有"
-                    + "区域 Single Redirect 编辑、DNS 编辑、区域 读取，"
-                    + "区域资源选的是这个域名。";
+                    + "帐户 Workers Scripts 编辑、区域 Workers Routes 编辑、"
+                    + "DNS 编辑、区域 读取，区域资源选的是这个域名。";
         if (code == 404)
             return "没找到这个域名，确认域名已添加到 Cloudflare、"
                     + "且 Token 选的区域资源包含它。";
         if (code == 429) return "请求太频繁被限流，等几分钟再点立即同步。";
         if (code >= 500) return "Cloudflare 服务器暂时出错，稍后重试。";
         return "同步失败（状态码 " + code + "），稍后重试。";
+    }
+
+    // ---- Cloudflare Worker reverse proxy (v3.4.8) ----
+    // Address bar stays on the free domain, so login cookies bind to it
+    // and survive tunnel URL changes. Worker forwards to TARGET binding.
+    public static final String WORKER_NAME = "phoneserver-proxy";
+
+    /** Account id from zones response (result[0].account.id), or null. */
+    public static String findAccountId(String json, String domain) {
+        String[] zone = findZone(json, domain);
+        if (zone == null) return null;
+        int i = json.indexOf("\"account\"");
+        if (i < 0) return null;
+        String seg = json.substring(i, Math.min(json.length(), i + 400));
+        String id = jsonStr(seg, "id");
+        return id != null && id.matches("[0-9a-f]{32}") ? id : null;
+    }
+
+    public static String workerMetadata(String origin) {
+        return "{\"main_module\":\"worker.js\","
+                + "\"compatibility_date\":\"2024-11-01\","
+                + "\"bindings\":[{\"type\":\"plain_text\","
+                + "\"name\":\"TARGET\",\"text\":\"" + origin + "\"}]}";
+    }
+
+    public static String workerScript() {
+        return "export default {\n"
+            + "async fetch(req, env) {\n"
+            + "const pub = new URL(req.url);\n"
+            + "const origin = new URL(env.TARGET);\n"
+            + "const url = new URL(req.url);\n"
+            + "url.protocol = origin.protocol;\n"
+            + "url.host = origin.host;\n"
+            + "const headers = new Headers(req.headers);\n"
+            + "headers.set('X-Forwarded-Host', pub.host);\n"
+            + "headers.set('X-Forwarded-Proto', 'https');\n"
+            + "headers.delete('cf-connecting-ip');\n"
+            + "let resp;\n"
+            + "try {\n"
+            + "resp = await fetch(url.toString(), {method: req.method,"
+            + " headers, body: (req.method==='GET'||req.method==='HEAD')"
+            + " ? undefined : req.body, redirect: 'manual',"
+            + " duplex: 'half'});\n"
+            + "} catch (e) {\n"
+            + "return new Response('商城暂时连不上，请稍后再试。',"
+            + " {status: 502, headers: {'content-type':"
+            + " 'text/plain; charset=utf-8'}});\n"
+            + "}\n"
+            + "const out = new Headers(resp.headers);\n"
+            + "const loc = out.get('location');\n"
+            + "if (loc) {\n"
+            + "if (loc.startsWith(origin.origin))"
+            + " out.set('location', pub.origin + loc.slice(origin.origin.length));\n"
+            + "else if (loc.startsWith('//' + origin.host))"
+            + " out.set('location', '//' + pub.host + loc.slice(origin.host.length + 2));\n"
+            + "}\n"
+            + "const cookies = resp.headers.getSetCookie"
+            + " ? resp.headers.getSetCookie() : [];\n"
+            + "if (cookies.length) {\n"
+            + "out.delete('set-cookie');\n"
+            + "for (const c of cookies) {\n"
+            + "let v = c.replace(/;\\s*Domain=[^;]*/i, '');\n"
+            + "if (!/;\\s*Path=/i.test(v)) v += '; Path=/';\n"
+            + "out.append('set-cookie', v);\n"
+            + "}\n"
+            + "}\n"
+            + "const ct = out.get('content-type') || '';\n"
+            + "if (ct.includes('text/html') && resp.body) {\n"
+            + "let text = await resp.text();\n"
+            + "text = text.split(origin.origin).join(pub.origin);\n"
+            + "text = text.split('//' + origin.host).join('//' + pub.host);\n"
+            + "out.delete('content-length');\n"
+            + "return new Response(text, {status: resp.status,"
+            + " statusText: resp.statusText, headers: out});\n"
+            + "}\n"
+            + "return new Response(resp.body, {status: resp.status,"
+            + " statusText: resp.statusText, headers: out});\n"
+            + "}\n"
+            + "};\n";
+    }
+
+    public static String routePattern(String domain) {
+        return DomainCore.normalizeDomain(domain) + "/*";
+    }
+
+    public static String routeBody(String domain) {
+        return "{\"pattern\":\"" + routePattern(domain)
+                + "\",\"script\":\"" + WORKER_NAME + "\"}";
+    }
+
+    /** Existing route id for our pattern+script, or null. */
+    public static String findOurRouteId(String json, String domain) {
+        if (json == null) return null;
+        String pat = routePattern(domain);
+        Matcher m = Pattern.compile(
+                "\"id\"\\s*:\\s*\"([0-9a-f]{32})\"").matcher(json);
+        while (m.find()) {
+            String seg = json.substring(m.start(),
+                    Math.min(json.length(), m.start() + 500));
+            if (pat.equals(jsonStr(seg, "pattern"))
+                    && WORKER_NAME.equals(jsonStr(seg, "script")))
+                return m.group(1);
+        }
+        return null;
+    }
+
+    public static String plainWorkerError(int code) {
+        if (code == 401 || code == 403)
+            return "Token 缺 Worker 权限：去 Cloudflare 编辑这个 Token，"
+                    + "加帐户 Workers Scripts 编辑、区域 Workers Routes 编辑，"
+                    + "保存后回 APP 点立即同步。";
+        return plainCfError(code, null);
     }
 }
