@@ -1,17 +1,17 @@
 {
-  "versionCode": 70,
-  "versionName": "3.4.7",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
+  "versionCode": 71,
+  "versionName": "3.4.8",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.7/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.8/phone-server-debug.apk"
   ],
-  "sha256": "0c4d89a705adf1b0a26a611631b967db415a017a962cc180760533afc6d52abd",
+  "sha256": "709a4b242de552f13818cb2db43b77f5cc8fd0c798dc88118d7f8b2c3fbfa915",
   "size": 127193651,
-  "notes": "3.4.7：首页速度快慢提示加回来了，顶部和工作台速度数值下面小字显示很快/正常/偏慢/很慢，不再挤压截断。覆盖安装不要卸载，网站和商品数据保留。",
+  "notes": "3.4.8：固定域名改 Worker 反向代理，地址栏一直是你的域名，登录状态不再因通道网址变化而丢。Token 需加帐户 Workers Scripts 编辑、区域 Workers Routes 编辑权限。覆盖安装不要卸载，网站和商品数据保留。",
   "minVersionCode": 40
 }
