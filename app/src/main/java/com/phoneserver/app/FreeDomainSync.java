@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 
 import com.phoneserver.app.core.DomainCore;
 import com.phoneserver.app.core.FreeDomainCore;
+import com.phoneserver.app.core.TunnelCore;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
@@ -61,6 +62,14 @@ public final class FreeDomainSync {
     /** Called when tunnel URL appears/changes. No-op if unconfigured. */
     public static void maybeSync(Context ctx, String tunnelUrl) {
         if (!configured(ctx)) return;
+        // v3.4.10: never point the fixed domain at a warning-page
+        // channel. Keep the last good Worker target untouched; the
+        // tunnel chain retries no-screen channels on its own.
+        if (TunnelCore.isWarningTunnelUrl(tunnelUrl)) {
+            AppState.appendLog(ctx, "固定域名保持上次可用通道，"
+                    + "不切换到有提示页的通道（" + tunnelUrl + "）");
+            return;
+        }
         String origin = FreeDomainCore.tunnelOrigin(tunnelUrl);
         if (origin == null || origin.contains(domain(ctx))
                 || origin.equals(lastOrigin) || running) return;
@@ -99,6 +108,9 @@ public final class FreeDomainSync {
         err = FreeDomainCore.validateCfToken(token);
         if (err != null) return err;
         if (origin == null) return "外网网址还没生成，先开启外网访问再同步。";
+        if (TunnelCore.isWarningTunnelUrl(origin))
+            return "当前通道有提示页，固定域名保持上次可用通道，"
+                    + "等无提示页通道连上会自动同步。";
 
         Resp z = req("GET", "/zones?name="
                 + URLEncoder.encode(domain, "UTF-8"), token, null);
@@ -167,6 +179,7 @@ public final class FreeDomainSync {
                                 + rsId + "/rules/" + ruleId, token, null);
                 }
                 lastOrigin = origin;
+                prefs(ctx).edit().putString("freeDomainLastGoodOrigin", origin).apply();
                 String pending = "active".equals(zone[1]) ? ""
                         : "（域名还在等 DNS 生效）";
                 return "已同步：" + domain + " 直接进商城，地址栏不变，"
@@ -200,6 +213,7 @@ public final class FreeDomainSync {
         if (w.code >= 400)
             return FreeDomainCore.plainCfError(w.code, w.body);
         lastOrigin = origin;
+        prefs(ctx).edit().putString("freeDomainLastGoodOrigin", origin).apply();
         String pending = "active".equals(zone[1]) ? ""
                 : "（域名还在等 DNS 生效，生效后自动能打开）";
         return "已同步（跳转模式）：" + domain + " 打开会跳到 " + origin
@@ -235,7 +249,7 @@ public final class FreeDomainSync {
         c.setRequestProperty("Authorization", "Bearer " + token.trim());
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) "
-                + "PhoneServer/3.4.9");
+                + "PhoneServer/3.4.10");
         if (json != null) {
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
