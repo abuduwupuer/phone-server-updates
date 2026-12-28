@@ -200,6 +200,30 @@ public final class TunnelCore {
         return list;
     }
 
+    /** v3.4.10: channels with NO visitor warning page only. When a
+     *  fixed free domain is configured these are the ONLY channels
+     *  allowed: Pinggy/Serveo are disabled outright (not just last),
+     *  because the Worker proxy forwarding to them still served
+     *  their Enter-site screening page on the user's own domain. */
+    public static List<Provider> noScreenProviders() {
+        List<Provider> out = new ArrayList<>();
+        for (Provider pr : freeProviders())
+            if (!pr.visitorScreen) out.add(pr);
+        return out;
+    }
+    public static boolean isWarningProviderId(String id) {
+        Provider pr = providerById(id);
+        return pr != null && pr.visitorScreen;
+    }
+    /** True for a tunnel URL whose visitors hit a warning page
+     *  (Pinggy free / Serveo free hosts), whatever provider made it. */
+    public static boolean isWarningTunnelUrl(String url) {
+        if (url == null) return false;
+        String u = url.toLowerCase(java.util.Locale.ROOT);
+        return u.contains("pinggy") || u.contains("serveo.net")
+                || u.contains("serveousercontent.com");
+    }
+
     public static Provider providerById(String id) {
         if (id == null) return null;
         for (Provider p : freeProviders()) if (p.id.equals(id)) return p;
@@ -269,7 +293,18 @@ public final class TunnelCore {
     public static List<Provider> raceOrder(Map<String, Long> latencyMs,
                                            String preferredId,
                                            String excludeId) {
-        List<Provider> all = freeProviders();
+        return raceOrder(latencyMs, preferredId, excludeId, false);
+    }
+    /** noScreenOnly (fixed domain configured): warning-page channels
+     *  are removed entirely, even as last resort / manual switch.
+     *  If every no-screen channel fails the caller retries with
+     *  backoff instead of ever landing on Pinggy/Serveo. */
+    public static List<Provider> raceOrder(Map<String, Long> latencyMs,
+                                           String preferredId,
+                                           String excludeId,
+                                           boolean noScreenOnly) {
+        List<Provider> all = noScreenOnly
+                ? noScreenProviders() : freeProviders();
         all.sort((a, b) -> {
             int ta = raceTier(a, excludeId), tb = raceTier(b, excludeId);
             if (ta != tb) return Integer.compare(ta, tb);
