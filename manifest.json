@@ -1,17 +1,17 @@
 {
-  "versionCode": 72,
-  "versionName": "3.4.9",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
+  "versionCode": 73,
+  "versionName": "3.4.10",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.9/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk"
   ],
-  "sha256": "ecfae947e1c39b7a11fa73232cc248a30de196db593ec82ee72baefc8f6c0a7f",
-  "size": 127193651,
-  "notes": "3.4.9：Worker 同步失败会显示具体哪一步和 Cloudflare 错误码；自动开通 workers.dev 子域。Token 帐户策略须搜 Workers Scripts 勾编辑（不是 workers编辑器）。覆盖安装不要卸载。",
+  "sha256": "ff755fe4b189f4ae6469e2c2b4be463e282819755896893669e3101fde4669cd",
+  "size": 127197747,
+  "notes": "3.4.10：配置固定域名时彻底禁用 Pinggy/Serveo 警告通道，只用无提示页通道并自动重试，固定域名保持上次可用通道；Worker 转发带 Pinggy 官方免警告请求头双保险。更新后关外网再开，覆盖安装不要卸载。",
   "minVersionCode": 40
 }
