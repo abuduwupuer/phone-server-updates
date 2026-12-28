@@ -1,17 +1,17 @@
 {
-  "versionCode": 73,
-  "versionName": "3.4.10",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
+  "versionCode": 74,
+  "versionName": "3.4.11",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.10/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk"
   ],
-  "sha256": "ff755fe4b189f4ae6469e2c2b4be463e282819755896893669e3101fde4669cd",
+  "sha256": "8e11fff9bc71fd0b7c416e612e2f1471d0525f67229a804ecd8a0227f8294a6d",
   "size": 127197747,
-  "notes": "3.4.10：配置固定域名时彻底禁用 Pinggy/Serveo 警告通道，只用无提示页通道并自动重试，固定域名保持上次可用通道；Worker 转发带 Pinggy 官方免警告请求头双保险。更新后关外网再开，覆盖安装不要卸载。",
+  "notes": "3.4.11：首页整理，上传源码排第一，快捷操作按常用顺序排成 12 个（上传源码、启动/停止、打开网站、开/关外网、进入后台、复制网址、发给别人、收款系统、备份恢复、开店向导、检查更新、打不开检查）；首页文字不再截断，长名字和长网址自动换行。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
