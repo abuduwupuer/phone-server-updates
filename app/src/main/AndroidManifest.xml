@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.phoneserver.app"
-    android:versionCode="71"
-    android:versionName="3.4.8">
+    android:versionCode="72"
+    android:versionName="3.4.9">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- v2.10.8: network-recovery callback retries a failed
