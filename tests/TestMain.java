@@ -3133,7 +3133,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"4.1.7\"")
+                                    "android:versionName=\"4.1.8\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3215,6 +3215,45 @@ public class TestMain {
                                 && payWatch.contains("applyExifRotation")
                                 && !payWatch.contains("超过 5MB"),
                         "");
+            }
+            check("v4.1.8 original bytes accepted without decode",
+                    PayQrCore.acceptOriginalBytes("png")
+                            && PayQrCore.acceptOriginalBytes("jpg")
+                            && PayQrCore.acceptOriginalBytes("webp")
+                            && !PayQrCore.acceptOriginalBytes("")
+                            && !PayQrCore.acceptOriginalBytes("heic")
+                            && PayQrCore.sniffBrand(heic)
+                                    .equals("HEIC/HEIF")
+                            && PayQrCore.sniffBrand(png).equals("PNG")
+                            && PayQrCore.headHex(png, 4)
+                                    .equals("89504E47"),
+                    "");
+            {
+                String reason = PayQrCore.decodeFailureReason(
+                        6L * 1024 * 1024, "image/heic", heic, -1, -1);
+                String payWatch = Files.readString(Path.of(
+                        "app/src/main/java/com/phoneserver/app/"
+                                + "PayWatch.java"),
+                        StandardCharsets.UTF_8);
+                String payUi = Files.readString(Path.of(
+                        "app/src/main/java/com/phoneserver/app/"
+                                + "PayWatchUi.java"),
+                        StandardCharsets.UTF_8);
+                check("v4.1.8 multi fallback + concrete reason",
+                        reason.contains("6.0MB")
+                                && reason.contains("image/heic")
+                                && reason.contains("HEIC/HEIF")
+                                && reason.contains("读不出宽高")
+                                && payWatch.contains("acceptOriginalBytes")
+                                && payWatch.contains("decodeMulti")
+                                && payWatch.contains("ImageDecoder")
+                                && payWatch.contains("probeBounds")
+                                && !payWatch.contains(
+                                        "可能不是图片")
+                                && payUi.contains(
+                                        "takePersistableUriPermission")
+                                && payUi.contains("openFileDescriptor"),
+                        reason);
             }
             check("payqr fixed file names",
                     PayQrCore.privateFileName("wechat", "png")
@@ -4018,9 +4057,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"4.1.7\"")
+                                    "android:versionName=\"4.1.8\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"86\"")
+                                    "android:versionCode=\"87\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -5622,9 +5661,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"4.1.7\"")
+                            "android:versionName=\"4.1.8\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"86\"")
+                                    "android:versionCode=\"87\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
