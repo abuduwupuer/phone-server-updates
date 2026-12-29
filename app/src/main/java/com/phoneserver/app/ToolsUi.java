@@ -570,7 +570,7 @@ public final class ToolsUi {
             // One bad status read must not crash opening 工具.
             try {
                 AppState.appendLog(activity,
-                        "工具页刷新出错（已拦下）：" + e);
+                        "监控页刷新出错（已拦下）：" + e);
             } catch (Throwable ignored) { }
         }
     }
