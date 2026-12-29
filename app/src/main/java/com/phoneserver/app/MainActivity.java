@@ -592,22 +592,24 @@ public class MainActivity extends Activity {
         stateRow.addView(settings);
         box.addView(stateRow);
 
+        // v4.1.5: three metrics share one row at EQUAL width;
+        // the payment cell gets its own full-width row below.
+        // Four cells in one row squeezed "今日外部访问" into a
+        // wrap that overlapped its value and clipped the
+        // payment note (user screenshot 2026-12-30).
         LinearLayout metrics = new LinearLayout(this);
         metrics.setPadding(0, dp(6), 0, 0);
-        // v4.1.2: fourth cell (payment status) fills the blank
-        // right side of this row. Weights follow each column's
-        // longest real text (speed value + rating note, the
-        // six-character visits label, uptime words, payment
-        // state + today's amount) so the existing three keep
-        // room for their full text; every value may still wrap
-        // instead of truncating on narrow screens.
         headSpeed = headerMetric(metrics,
-                DashboardCore.LABEL_HEAD_SPEED, true, 1.18f);
+                DashboardCore.LABEL_HEAD_SPEED, true, 1f);
         headVisits = headerMetric(metrics,
-                DashboardCore.LABEL_HEAD_VISITS, false, 0.92f);
-        headUptime = headerMetric(metrics, "已运行", false, 1.05f);
-        metrics.addView(buildHeadPayCell());
+                DashboardCore.LABEL_HEAD_VISITS, false, 1f);
+        headUptime = headerMetric(metrics, "已运行", false, 1f);
         box.addView(metrics);
+        View payCell = buildHeadPayCell();
+        LinearLayout.LayoutParams payLp =
+                (LinearLayout.LayoutParams) payCell.getLayoutParams();
+        payLp.topMargin = dp(8);
+        box.addView(payCell);
         return box;
     }
 
@@ -617,11 +619,25 @@ public class MainActivity extends Activity {
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));
-        cell.addView(UiKit.label(this, name, 11, false,
-                UiKit.textMuted(this)));
+        TextView nameView = UiKit.label(this, name, 11, false,
+                UiKit.textMuted(this));
+        nameView.setSingleLine(true);
+        nameView.setEllipsize(null);
+        if (Build.VERSION.SDK_INT >= 26) {
+            nameView.setAutoSizeTextTypeUniformWithConfiguration(
+                    9, 11, 1,
+                    android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
+        cell.addView(nameView);
         TextView value = UiKit.label(this, DashboardCore.MISSING, 15, true,
                 UiKit.accent(this));
-        value.setSingleLine(false);
+        value.setSingleLine(true);
+        value.setEllipsize(null);
+        if (Build.VERSION.SDK_INT >= 26) {
+            value.setAutoSizeTextTypeUniformWithConfiguration(
+                    12, 15, 1,
+                    android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
         value.setFontFeatureSettings("tnum");
         cell.addView(value);
         if (speedNote) {
@@ -629,7 +645,13 @@ public class MainActivity extends Activity {
             // so it can never squeeze into the next column.
             headSpeedNote = UiKit.label(this, "", 11, false,
                     UiKit.textMuted(this));
-            headSpeedNote.setSingleLine(false);
+            headSpeedNote.setSingleLine(true);
+            headSpeedNote.setEllipsize(null);
+            if (Build.VERSION.SDK_INT >= 26) {
+                headSpeedNote.setAutoSizeTextTypeUniformWithConfiguration(
+                        9, 11, 1,
+                        android.util.TypedValue.COMPLEX_UNIT_SP);
+            }
             cell.addView(headSpeedNote);
         }
         row.addView(cell);
@@ -645,13 +667,17 @@ public class MainActivity extends Activity {
      *  light and dark mode; single-line autosize shrinks a long
      *  amount instead of truncating it. */
     private View buildHeadPayCell() {
+        // v4.1.5: full-width horizontal strip, tall enough that
+        // label + state + today's amount all show in full.
         LinearLayout cell = new LinearLayout(this);
-        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setOrientation(LinearLayout.HORIZONTAL);
+        cell.setGravity(Gravity.CENTER_VERTICAL);
+        cell.setMinimumHeight(dp(48));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1.35f);
-        lp.leftMargin = dp(6);
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
         cell.setLayoutParams(lp);
-        cell.setPadding(dp(8), dp(5), dp(8), dp(5));
+        cell.setPadding(dp(12), dp(8), dp(12), dp(8));
         cell.setBackground(UiKit.glass(this, 14));
         cell.setClickable(true);
         cell.setFocusable(true);
@@ -662,11 +688,17 @@ public class MainActivity extends Activity {
                 DashboardCore.LABEL_HEAD_PAY, 11, false,
                 UiKit.textMuted(this));
         name.setSingleLine(true);
+        name.setEllipsize(null);
         cell.addView(name);
         headPay = UiKit.label(this, DashboardCore.MISSING, 15, true,
                 UiKit.textMuted(this));
         headPay.setSingleLine(true);
         headPay.setEllipsize(null);
+        LinearLayout.LayoutParams hpLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        hpLp.leftMargin = dp(10);
+        headPay.setLayoutParams(hpLp);
         if (Build.VERSION.SDK_INT >= 26) {
             headPay.setAutoSizeTextTypeUniformWithConfiguration(
                     12, 15, 1,
@@ -677,6 +709,11 @@ public class MainActivity extends Activity {
                 UiKit.textMuted(this));
         headPayNote.setSingleLine(true);
         headPayNote.setEllipsize(null);
+        headPayNote.setGravity(Gravity.END);
+        LinearLayout.LayoutParams hnLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        hnLp.leftMargin = dp(10);
+        headPayNote.setLayoutParams(hnLp);
         headPayNote.setFontFeatureSettings("tnum");
         if (Build.VERSION.SDK_INT >= 26) {
             headPayNote.setAutoSizeTextTypeUniformWithConfiguration(
