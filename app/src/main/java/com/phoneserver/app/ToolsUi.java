@@ -497,11 +497,11 @@ public final class ToolsUi {
 
         // ---- 收款系统 (v2.6.1; v2.5.8 V免签 listener) ----
         LinearLayout payCard = UiKit.card(activity, root,
-                "收款系统（上传收款码·自动确认）");
+                "收款中心（上传收款码·自动确认）");
         payWatchStatus = UiKit.hint(activity, "");
         payCard.addView(payWatchStatus);
         UiKit.help(activity, payCard, "tools-paywatch",
-                "在收款系统里直接上传你的微信/支付宝收款码，"
+                "在收款中心里直接上传你的微信/支付宝收款码，"
                 + "会自动同步到绑定的商城，顾客下单/充值时显示这个码，"
                 + "不用再去商城后台传收款码（密钥仍需在商城后台填一次）。"
                 + "买家扫码付款后，这台手机收到到账通知，APP 自动通知"
@@ -510,7 +510,7 @@ public final class ToolsUi {
                 + "微信/支付宝要装在这台手机并开启收款到账通知；"
                 + "通知被系统拦截时会掉单，商城后台仍可手动确认兜底。");
         LinearLayout payRow = UiKit.row(activity);
-        Button payOpen = UiKit.smallButton(activity, "打开收款系统");
+        Button payOpen = UiKit.smallButton(activity, "打开收款中心");
         payOpen.setOnClickListener(v -> PayWatchUi.show(activity));
         payRow.addView(payOpen);
         payCard.addView(payRow);
