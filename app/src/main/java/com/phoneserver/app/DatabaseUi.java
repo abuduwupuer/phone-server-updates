@@ -205,7 +205,7 @@ public final class DatabaseUi {
         LinearLayout envCard = UiKit.card(activity, root, "连接信息（MySQL 等）");
         UiKit.help(activity, envCard, "db-env",
                 "这里填外部 MySQL 服务器（云服务器或电脑）的连接配置，"
-                + "PHP 会读取它连数据库。只想用手机自带的数据库，去「工具」页"
+                + "PHP 会读取它连数据库。只想用手机自带的数据库，去「监控→运行环境」页"
                 + "启动 MariaDB。密码加密保存、界面掩码显示，不会通过网址对外。");
         String[][] fields = {
                 {"DB_HOST", "数据库服务器地址（比如 1.2.3.4 或 db.example.com）"},
