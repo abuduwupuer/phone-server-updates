@@ -1,17 +1,17 @@
 {
-  "versionCode": 74,
-  "versionName": "3.4.11",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
+  "versionCode": 75,
+  "versionName": "3.5.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.4.11/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk"
   ],
-  "sha256": "8e11fff9bc71fd0b7c416e612e2f1471d0525f67229a804ecd8a0227f8294a6d",
+  "sha256": "aa90cf3d3037108d44699578b799f801f717d448a6c245d6110d6ec4fa3fd75a",
   "size": 127197747,
-  "notes": "3.4.11：首页整理，上传源码排第一，快捷操作按常用顺序排成 12 个（上传源码、启动/停止、打开网站、开/关外网、进入后台、复制网址、发给别人、收款系统、备份恢复、开店向导、检查更新、打不开检查）；首页文字不再截断，长名字和长网址自动换行。覆盖安装不要卸载。",
+  "notes": "3.5.0 可靠性大修：收款到账先存进手机发件箱再自动确认，网站没开/手机重启/监听断开都会自动补发，同金额连续两笔不会再被误当重复，确认不了的会在收款系统里列出来可一键重试；外网通道探活改成认本机网站标记，提示页/错误页不再假装正常，断了自动换通道；固定域名同步不再丢新通道，失败自动退避重试，同步后回读确认域名真的指向最新通道。覆盖安装不要卸载，商城数据保留。",
   "minVersionCode": 40
 }
