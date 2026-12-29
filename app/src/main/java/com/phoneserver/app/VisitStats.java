@@ -90,20 +90,37 @@ public final class VisitStats {
                 TimeZone.getDefault());
     }
 
-    /** One HTTP request from the builtin engine / Java proxy /
-     *  extra-site listeners. Filtered by the shared rule. */
+    /**
+     * One completed HTTP request from the builtin engine / Java
+     * proxy / extra-site listeners. v3.7.0: only pages that
+     * actually opened (2xx/3xx) count, split external vs local;
+     * counted visits also land in the persisted history.
+     */
     public static void recordRequest(Context ctx, String method,
-                                     String path, String userAgent) {
+                                     String path, String userAgent,
+                                     int status,
+                                     com.phoneserver.app.core
+                                             .VisitorCore.Source source) {
         try {
-            if (!VisitStatsCore.shouldCount(method, path, userAgent)) {
+            if (!VisitStatsCore.shouldCount(method, path,
+                    userAgent, status)) {
                 return;
             }
+            boolean external = source == null
+                    || source != com.phoneserver.app.core
+                            .VisitorCore.Source.LOCAL;
             synchronized (VisitStats.class) {
-                ensure(ctx).add(1, todayStr());
+                ensure(ctx).add(1, todayStr(), external);
                 pendingSinceFlush++;
                 dirty = true;
                 maybeFlushLocked();
             }
+            HistoryLog.record(ctx,
+                    com.phoneserver.app.core.HistoryCore.VISIT,
+                    (external ? "外部访问 " : "本机打开 ")
+                            + method + " "
+                            + VisitStatsCore.pathOnly(path)
+                            + " -> " + status);
         } catch (Throwable ignored) {
             // Counting must never break serving.
         }
@@ -113,8 +130,58 @@ public final class VisitStats {
     public static com.phoneserver.app.core.HttpServerCore
             .RequestObserver observer(Context ctx) {
         final Context app = ctx.getApplicationContext();
-        return (method, path, ua) ->
-                recordRequest(app, method, path, ua);
+        return new com.phoneserver.app.core.HttpServerCore
+                .RequestObserver() {
+            @Override
+            public void onRequest(String method, String path,
+                                  String ua) {
+                // Legacy entry: no status known, do not count
+                // (the engine always calls onComplete now).
+            }
+
+            @Override
+            public void onComplete(String method, String path,
+                                   String ua, int status,
+                                   com.phoneserver.app.core
+                                           .VisitorCore.Source source) {
+                recordRequest(app, method, path, ua, status,
+                        source);
+            }
+        };
+    }
+
+    /** Today's external page visits (the headline number). */
+    public static long todayExternal(Context ctx) {
+        try {
+            pollLater(ctx);
+            synchronized (VisitStats.class) {
+                return ensure(ctx).todayExternalOn(todayStr());
+            }
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    /** Today's local (owner preview) page opens. */
+    public static long todayLocal(Context ctx) {
+        try {
+            synchronized (VisitStats.class) {
+                return ensure(ctx).todayLocalOn(todayStr());
+            }
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    public static long totalExternal(Context ctx) {
+        try {
+            pollLater(ctx);
+            synchronized (VisitStats.class) {
+                return ensure(ctx).totalExternal();
+            }
+        } catch (Throwable ignored) {
+            return 0;
+        }
     }
 
     /** Log parsing off the caller; counts catch up on the next tick. */
@@ -294,13 +361,26 @@ public final class VisitStats {
                     for (String line : text.split("\n")) {
                         String[] req = VisitStatsCore
                                 .parseAccessLogLine(line);
-                        if (req != null && VisitStatsCore.shouldCount(
-                                req[0], req[1], req[2])) {
+                        if (req == null) continue;
+                        int status = 0;
+                        try {
+                            status = Integer.parseInt(req[3]);
+                        } catch (Exception ignored) { }
+                        // v3.7.0: same 2xx/3xx rule as the
+                        // builtin engine. External engines sit
+                        // behind the tunnel (remote is loopback
+                        // for real visitors too), so their
+                        // counted visits are external; the
+                        // owner's local preview through an
+                        // external engine cannot be told apart
+                        // and is included - documented caliber.
+                        if (VisitStatsCore.shouldCount(
+                                req[0], req[1], req[2], status)) {
                             counted++;
                         }
                     }
                     if (counted > 0) {
-                        c.add(counted, todayStr());
+                        c.add(counted, todayStr(), true);
                         pendingSinceFlush += counted;
                     }
                     c.setLogOffset(engine, offset + lastNl + 1);
