@@ -548,7 +548,7 @@ public final class TunnelCore {
      * hour from this app, leaving headroom. Other channels are not
      * gated. Returns ms still to wait, 0 = may attempt now.
      */
-    public static final long TUNNELMOLE_MIN_INTERVAL_MS = 10L * 60 * 1000;
+    public static final long TUNNELMOLE_MIN_INTERVAL_MS = 5L * 60 * 1000;
 
     public static long tunnelmoleWaitMs(long lastAttemptAtMs, long nowMs) {
         if (lastAttemptAtMs <= 0) return 0;
@@ -588,5 +588,189 @@ public final class TunnelCore {
                 + " 分钟后再试（第 " + attempt + " 次），"
                 + "网络恢复会立刻重试，连上后通知你新网址。"
                 + "本地/局域网访问不受影响。";
+    }
+
+    // ---- v3.6.0 tunnelmole rolling-hour quota ledger ----
+    // The old gate was a flat 10-minute spacing (~6/hour max,
+    // and a quota rejection pushed the next try ~1h out blind).
+    // Now every attempt timestamp is kept in a rolling 1-hour
+    // ledger: at most TUNNELMOLE_HOURLY_CAP attempts in any
+    // rolling hour (free tier is 10/hour; cap 8 leaves headroom
+    // for a manual switch), attempts at least
+    // TUNNELMOLE_MIN_INTERVAL_MS apart, and the wait is exactly
+    // until the oldest in-window attempt leaves the window, so
+    // the retry timer can align to it instead of waking early
+    // and skipping tunnelmole again. A server-side quota
+    // rejection sets blockedUntil, which the ledger honours.
+
+    public static final int TUNNELMOLE_HOURLY_CAP = 8;
+    public static final int TUNNELMOLE_WARN_AT = 6;
+    public static final long TUNNELMOLE_WINDOW_MS = 60L * 60 * 1000;
+
+    /** Parse "t1,t2,..." ledger text; junk entries dropped. */
+    public static java.util.List<Long> parseLedger(String text) {
+        java.util.List<Long> out = new ArrayList<>();
+        if (text == null) return out;
+        for (String part : text.split(",")) {
+            try {
+                long v = Long.parseLong(part.trim());
+                if (v > 0) out.add(v);
+            } catch (Exception ignored) { }
+        }
+        java.util.Collections.sort(out);
+        return out;
+    }
+
+    public static String encodeLedger(java.util.List<Long> times) {
+        StringBuilder sb = new StringBuilder();
+        if (times != null) {
+            for (Long t : times) {
+                if (t == null || t <= 0) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(t);
+            }
+        }
+        return sb.toString();
+    }
+
+    /** Attempts still inside the rolling hour at nowMs. */
+    public static java.util.List<Long> ledgerInWindow(
+            java.util.List<Long> times, long nowMs) {
+        java.util.List<Long> out = new ArrayList<>();
+        if (times != null) {
+            for (Long t : times) {
+                if (t != null && t > nowMs - TUNNELMOLE_WINDOW_MS
+                        && t <= nowMs + TUNNELMOLE_WINDOW_MS) {
+                    out.add(t);
+                }
+            }
+        }
+        java.util.Collections.sort(out);
+        return out;
+    }
+
+    public static int tunnelmoleUsedInHour(
+            java.util.List<Long> times, long nowMs) {
+        return ledgerInWindow(times, nowMs).size();
+    }
+
+    /**
+     * Ms until tunnelmole may be attempted again (0 = now):
+     * max of min-interval spacing, rolling-cap expiry and a
+     * server-side quota block.
+     */
+    public static long tunnelmoleLedgerWaitMs(
+            java.util.List<Long> times, long blockedUntilMs,
+            long nowMs) {
+        long wait = 0;
+        if (blockedUntilMs > nowMs) {
+            wait = Math.max(wait, blockedUntilMs - nowMs);
+        }
+        java.util.List<Long> in = ledgerInWindow(times, nowMs);
+        if (!in.isEmpty()) {
+            long last = in.get(in.size() - 1);
+            // A future-dated last attempt (clock moved / old
+            // quota push) still spaces from now, not forever.
+            long spacingBase = Math.min(last, nowMs);
+            wait = Math.max(wait,
+                    spacingBase + TUNNELMOLE_MIN_INTERVAL_MS - nowMs);
+            if (in.size() >= TUNNELMOLE_HOURLY_CAP) {
+                long oldest = in.get(in.size() - TUNNELMOLE_HOURLY_CAP);
+                wait = Math.max(wait,
+                        oldest + TUNNELMOLE_WINDOW_MS - nowMs);
+            }
+        }
+        return wait > 0 ? wait : 0;
+    }
+
+    /** Record one attempt; returns pruned ledger to persist. */
+    public static java.util.List<Long> ledgerRecord(
+            java.util.List<Long> times, long nowMs) {
+        java.util.List<Long> out = ledgerInWindow(times, nowMs);
+        out.add(nowMs);
+        return out;
+    }
+
+    /** Quota warning line, "" when comfortably under the cap. */
+    public static String tunnelmoleQuotaNote(
+            java.util.List<Long> times, long blockedUntilMs,
+            long nowMs) {
+        long wait = tunnelmoleLedgerWaitMs(times, blockedUntilMs, nowMs);
+        int used = tunnelmoleUsedInHour(times, nowMs);
+        if (blockedUntilMs > nowMs) {
+            long min = Math.max(1, (wait + 59999) / 60000);
+            return "tunnelmole 免费额度已用完，约 " + min
+                    + " 分钟后恢复；期间自动用其他无提示页通道，"
+                    + "不用反复开关外网（开关也恢复不了额度）";
+        }
+        if (used >= TUNNELMOLE_HOURLY_CAP) {
+            long min = Math.max(1, (wait + 59999) / 60000);
+            return "tunnelmole 本小时额度已用满（已开 " + used
+                    + " 次），约 " + min + " 分钟后恢复；"
+                    + "期间自动用其他通道";
+        }
+        if (used >= TUNNELMOLE_WARN_AT) {
+            return "tunnelmole 免费额度提醒：本小时已开 " + used
+                    + " 次（上限约 10 次），APP 已自动控制重试，"
+                    + "请不要反复开关外网";
+        }
+        return "";
+    }
+
+    /**
+     * Retry delay aligned to the tunnelmole cooldown (v3.6.0):
+     * early retries still run on the normal backoff so other
+     * channels get their chance, but once in steady state
+     * (attempt >= 3) the next chain waits until tunnelmole is
+     * allowed again, instead of waking every 10 minutes,
+     * skipping it, and failing the same way.
+     */
+    public static long retryDelayAlignedMs(int attempt,
+                                           long tunnelmoleWaitMs,
+                                           boolean noScreenOnly) {
+        long base = retryDelayMs(attempt);
+        if (!noScreenOnly || attempt < 3 || tunnelmoleWaitMs <= 0) {
+            return base;
+        }
+        return Math.min(Math.max(base, tunnelmoleWaitMs),
+                TUNNELMOLE_WINDOW_MS + 5L * 60 * 1000);
+    }
+
+    // ---- v3.6.0 adaptive health-probe interval ----
+    // Flat 45s forever wasted battery on a stable tunnel and
+    // was slow to notice a dying one. Now: just connected or
+    // recently failed -> probe soon; stable and fast -> back
+    // off; slow latency -> keep a closer eye.
+
+    public static long healthIntervalMs(int consecutiveFailures,
+                                        long latencyMs,
+                                        long connectedAgeMs) {
+        if (consecutiveFailures > 0) {
+            return consecutiveFailures >= 2 ? 10_000L : 15_000L;
+        }
+        if (connectedAgeMs >= 0 && connectedAgeMs < 2L * 60 * 1000) {
+            return 30_000L;
+        }
+        if (latencyMs > 2000) return 45_000L;
+        if (connectedAgeMs > 10L * 60 * 1000) return 120_000L;
+        return 60_000L;
+    }
+
+    /**
+     * Named (own-domain) tunnel retry backoff (v3.6.0): same
+     * 1/2/5/10-minute ladder as free channels. Config errors
+     * (bad token/domain) are NOT retried: retrying cannot fix
+     * them and would hide the real problem.
+     */
+    public static boolean namedRetryable(String reason) {
+        if (reason == null) return true;
+        String r = reason;
+        return !(r.contains("Token 不对") || r.contains("Token不对")
+                || r.contains("域名格式") || r.contains("请先填")
+                || r.contains("没有外网通道组件")
+                || r.contains("只支持 64 位"));
+    }
+    public static long namedRetryDelayMs(int attempt) {
+        return retryDelayMs(attempt);
     }
 }
