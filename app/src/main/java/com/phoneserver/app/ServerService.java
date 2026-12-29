@@ -64,6 +64,8 @@ public class ServerService extends Service {
     private static volatile String tunnelProviderId = "";
     /** v2.6.3: measured public-URL round trip (ms), -1 = not yet. */
     private static volatile long tunnelLatencyMs = -1;
+    /** v3.7.0 when tunnelLatencyMs was measured (epoch ms). */
+    private static volatile long tunnelLatencyAtMs = 0;
     /** v2.6.4 health for the ongoing notification: -1 unknown,
         0 last probe failed, 1 last probe ok. */
     private static volatile int tunnelHealth = -1;
@@ -81,6 +83,10 @@ public class ServerService extends Service {
     private static volatile String tunnelRetryNote = "";
     private static volatile boolean tunnelFailureNotified = false;
     private Thread tunnelRetryThread;
+    // v3.7.0 anomaly monitor (MariaDB died / quota nearly out)
+    private volatile int monitorGen = 0;
+    private volatile boolean mariaWasRunning = false;
+    private volatile boolean mariaAlerted = false;
     private android.net.ConnectivityManager.NetworkCallback netCallback;
     private volatile long lastNetRetryAt = 0;
 
@@ -163,12 +169,19 @@ public class ServerService extends Service {
     }
     public static String tunnelProviderId() { return tunnelProviderId; }
     public static long tunnelLatencyMs() { return tunnelLatencyMs; }
+    public static long tunnelLatencyAtMs() {
+        return tunnelLatencyAtMs;
+    }
     /** One line: channel + latency rating + prompt-page or not. */
     /** Plain latency for easy mode (no channel jargon). */
     public static String tunnelLatencyNote() {
         if (tunnelLatencyMs < 0) return "正在测速";
+        String when = com.phoneserver.app.core.DashboardCore
+                .measuredAtText(tunnelLatencyAtMs,
+                        System.currentTimeMillis());
         return "打开速度" + TunnelCore.ratingFor(tunnelLatencyMs)
-                + "（延迟约 " + tunnelLatencyMs + " 毫秒）";
+                + "（延迟约 " + tunnelLatencyMs + " 毫秒"
+                + (when.isEmpty() ? "" : "，" + when) + "）";
     }
     public static String tunnelSpeedNote() {
         if (tunnelState != TunnelState.ON) return "";
@@ -438,6 +451,12 @@ public class ServerService extends Service {
                 String mariaErr = V2Manager.startMaria(this);
                 if (mariaErr != null) {
                     AppState.appendLog(this, "MariaDB 自动启动失败：" + mariaErr);
+                    HistoryLog.record(this,
+                            com.phoneserver.app.core.HistoryCore.MARIA,
+                            "MariaDB 自动启动失败");
+                    Notify.system(this, "数据库没能启动",
+                            "MariaDB 自动启动失败，用到数据库的页面会打不开。"
+                                    + "打开 APP 看运行记录，或重启服务器再试。");
                 }
             }
             // External engine (nginx/lighttpd/apache) when selected;
@@ -458,6 +477,7 @@ public class ServerService extends Service {
                     }
                     updateNotification();
                     PayWatch.kickOutbox(this);
+                    startAnomalyMonitor();
                     return;
                 }
                 AppState.appendLog(this, engineErr
@@ -465,6 +485,7 @@ public class ServerService extends Service {
             }
             HttpServerCore.Config cfg = new HttpServerCore.Config();
             cfg.visitObserver = VisitStats.observer(this);
+            cfg.visitorSecret = FreeDomainSync.visitorSecret(this);
             cfg.rootDir = site.filesDir;
             cfg.port = AppState.port(this);
             cfg.localhostOnly = AppState.localhostOnly(this);
@@ -573,6 +594,7 @@ public class ServerService extends Service {
             // v3.5.0: site just came up - deliver any receipts
             // that arrived while it was down.
             PayWatch.kickOutbox(this);
+            startAnomalyMonitor();
         } catch (Exception e) {
             String msg = e.getMessage() != null ? e.getMessage() : String.valueOf(e);
             if (msg.contains("EADDRINUSE") || msg.contains("Address already in use")) {
@@ -593,7 +615,107 @@ public class ServerService extends Service {
         }
     }
 
+    /**
+     * v3.7.0 anomaly monitor: while the server runs, watch the
+     * two silent-failure spots the user otherwise discovers
+     * from a broken shop - MariaDB dying under a running site,
+     * and the tunnelmole free quota running out. Each alerts
+     * once per incident (quota at most once an hour), lands in
+     * history, and MariaDB gets one automatic restart attempt.
+     * Channel-all-dead and backup-failure alerts live at their
+     * own failure sites.
+     */
+    private void startAnomalyMonitor() {
+        final int gen = ++monitorGen;
+        mariaWasRunning = V2Manager.mariaRunning();
+        mariaAlerted = false;
+        Thread t = new Thread(() -> {
+            while (gen == monitorGen && isRunning()) {
+                try { Thread.sleep(60_000L); }
+                catch (InterruptedException e) { return; }
+                if (gen != monitorGen || !isRunning()) return;
+                try {
+                    checkMariaAnomaly();
+                    checkQuotaAnomaly();
+                } catch (Throwable e) {
+                    try {
+                        AppState.appendLog(this,
+                                "异常监控出错（已拦下）：" + e);
+                    } catch (Throwable ignored) { }
+                }
+            }
+        }, "anomaly-monitor");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void checkMariaAnomaly() {
+        boolean running = V2Manager.mariaRunning();
+        if (running) {
+            mariaWasRunning = true;
+            mariaAlerted = false;
+            return;
+        }
+        if (!mariaWasRunning || mariaAlerted
+                || !V2Manager.mariaInitialized(this)) {
+            return;
+        }
+        // Was running under this server session, now dead.
+        mariaAlerted = true;
+        mariaWasRunning = false;
+        HistoryLog.record(this,
+                com.phoneserver.app.core.HistoryCore.ANOMALY,
+                "MariaDB 进程停了，正在自动重启");
+        AppState.appendLog(this,
+                "MariaDB 进程停了，正在自动重启…");
+        String err = V2Manager.startMaria(this);
+        if (err == null && V2Manager.mariaRunning()) {
+            mariaWasRunning = true;
+            mariaAlerted = false;
+            HistoryLog.record(this,
+                    com.phoneserver.app.core.HistoryCore.MARIA,
+                    "MariaDB 已自动重启成功");
+            Notify.system(this, "数据库已自动恢复",
+                    "MariaDB 刚才停了，APP 已自动重启成功，"
+                            + "商城可以继续用。");
+        } else {
+            HistoryLog.record(this,
+                    com.phoneserver.app.core.HistoryCore.ANOMALY,
+                    "MariaDB 自动重启失败");
+            Notify.system(this, "数据库停了，自动重启没成功",
+                    "MariaDB 进程停了且自动重启失败，用到数据库"
+                            + "的页面会打不开。打开 APP 重启服务器"
+                            + "再试，记录在工具→记录。");
+        }
+    }
+
+    private void checkQuotaAnomaly() {
+        long now = System.currentTimeMillis();
+        int used = TunnelCore.tunnelmoleUsedInHour(
+                AppState.tunnelmoleLedger(this), now);
+        boolean blocked = AppState.tunnelmoleBlockedUntil(this)
+                > now;
+        if (!blocked && used < TunnelCore.TUNNELMOLE_WARN_AT) {
+            return;
+        }
+        long last = AppState.safeLong(this,
+                "quotaNotifyAt", 0);
+        if (now - last < 60L * 60_000L) return;
+        AppState.prefs(this).edit()
+                .putLong("quotaNotifyAt", now).apply();
+        String note = AppState.tunnelmoleQuotaNote(this);
+        if (note.isEmpty()) return;
+        HistoryLog.record(this,
+                com.phoneserver.app.core.HistoryCore.ANOMALY,
+                "免费通道额度将尽：" + note);
+        Notify.channel(this, "免费外网额度快用完了",
+                note + "。不要反复开关外网，开关恢复不了额度，"
+                        + "APP 会自动用其他通道并在额度恢复后切回。",
+                tunnelUrl.isEmpty() ? null : tunnelUrl);
+    }
+
     private void stopServer() {
+        monitorGen++;
         lastNotifBig = "";
         JavaManager.stop();
         stopCron();
@@ -742,6 +864,7 @@ public class ServerService extends Service {
         tunnelLimitNote = "";
         tunnelProviderId = "";
         tunnelLatencyMs = -1;
+        tunnelLatencyAtMs = 0;
         tunnelHealth = -1;
         tunnelProbeFailures = 0;
         final int gen = ++tunnelGen;
@@ -889,6 +1012,9 @@ public class ServerService extends Service {
         }
         AppState.appendLog(this, "外网访问暂时连不上：" + shortReason
                 + tunnelRetryNote);
+        HistoryLog.record(this,
+                com.phoneserver.app.core.HistoryCore.ANOMALY,
+                "外网通道全灭：" + shortReason + tunnelRetryNote);
         if (announce) {
             Notify.channel(this, "外网暂时连不上，正在自动重试",
                     shortReason + tunnelRetryNote, null);
@@ -1082,17 +1208,32 @@ public class ServerService extends Service {
                 }
                 long ms = probePublicUrl(tunnelUrl);
                 if (ms >= 0) {
+                    if (failures > 0) {
+                        HistoryLog.record(this,
+                                com.phoneserver.app.core
+                                        .HistoryCore.PROBE,
+                                "外网探活恢复（延迟约 " + ms
+                                        + " 毫秒，之前连续失败 "
+                                        + failures + " 次）");
+                    }
                     failures = 0;
                     tunnelHealth = 1;
                     tunnelProbeFailures = 0;
                     tunnelLatencyMs = tunnelLatencyMs < 0 ? ms
                             : (tunnelLatencyMs * 2 + ms) / 3;
+                    tunnelLatencyAtMs = System.currentTimeMillis();
                 } else {
                     failures++;
                     tunnelHealth = 0;
                     tunnelProbeFailures = failures;
                     AppState.appendLog(this, "外网通道探活失败（第 "
                             + failures + " 次）");
+                    HistoryLog.record(this,
+                            com.phoneserver.app.core
+                                    .HistoryCore.PROBE,
+                            "外网探活失败（第 " + failures
+                                    + " 次，通道 "
+                                    + tunnelProviderLabel + "）");
                     if (TunnelCore.shouldAutoSwitch(failures)) {
                         AppState.appendLog(this,
                                 "当前外网通道连续探活失败，自动换一条通道"
@@ -1391,6 +1532,10 @@ public class ServerService extends Service {
         }
         AppState.appendLog(this, "外网访问已开启（" + provider.label + "）："
                 + url + "（任何网络都能打开）。" + provider.limitNote + "。");
+        HistoryLog.record(this,
+                com.phoneserver.app.core.HistoryCore.CHANNEL,
+                "外网通道已连上（" + provider.label + "）" + url
+                        + (recovered ? "，故障后自动恢复" : ""));
         AppState.setPreferredTunnel(this, provider.id);
         FreeDomainSync.maybeSync(this, url);
         if (recovered) {
@@ -1416,6 +1561,7 @@ public class ServerService extends Service {
             }
             if (ms >= 0 && tunnelGenCurrent(gen)) {
                 tunnelLatencyMs = ms;
+                tunnelLatencyAtMs = System.currentTimeMillis();
                 AppState.appendLog(this, "外网延迟约 " + ms + " 毫秒（"
                         + TunnelCore.ratingFor(ms) + "）");
                 updateNotification();
@@ -1748,6 +1894,7 @@ public class ServerService extends Service {
         tunnelLimitNote = "";
         tunnelProviderId = "";
         tunnelLatencyMs = -1;
+        tunnelLatencyAtMs = 0;
         tunnelHealth = -1;
         tunnelProbeFailures = 0;
         tunnelRestarts = 0;
@@ -1928,10 +2075,13 @@ public class ServerService extends Service {
         com.phoneserver.app.core.PayQrCore.Today today =
                 PayWatch.todaySummary(this);
         sb.append("\n运行 ").append(formatUptime(uptimeMs()))
-                .append(" · 今日访问 ").append(VisitStats.today(this))
-                .append(" 次 · 总共 ").append(VisitStats.total(this))
+                .append(" · 今日外部访问 ")
+                .append(VisitStats.todayExternal(this))
+                .append(" 次 · 总共 ")
+                .append(VisitStats.totalExternal(this))
                 .append(" 次")
-                .append(" · 今日收款 ¥").append(today.amountYuan())
+                .append(" · 今日自动确认收款 ¥")
+                .append(today.amountYuan())
                 .append("（").append(today.count).append(" 笔）");
         sb.append("\n").append(payWatchText());
         return sb.toString();
