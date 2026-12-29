@@ -311,10 +311,30 @@ public final class FreeDomainCore {
     }
 
     public static String workerMetadata(String origin) {
+        return workerMetadata(origin, "");
+    }
+
+    /**
+     * Worker bindings: TARGET origin + (v3.7.0) VISITOR_SECRET,
+     * the per-install secret the Worker uses to sign the real
+     * visitor IP (see VisitorCore). The secret lives only in
+     * the app's Keystore and this Worker binding on the user's
+     * own Cloudflare account; it is never logged.
+     */
+    public static String workerMetadata(String origin,
+                                        String visitorSecret) {
+        String secret = visitorSecret == null ? ""
+                : visitorSecret.trim();
+        String bindings = "{\"type\":\"plain_text\","
+                + "\"name\":\"TARGET\",\"text\":\"" + origin + "\"}";
+        if (secret.matches("[0-9a-fA-F]{32,128}")) {
+            bindings += ",{\"type\":\"plain_text\","
+                    + "\"name\":\"VISITOR_SECRET\",\"text\":\""
+                    + secret + "\"}";
+        }
         return "{\"main_module\":\"worker.js\","
                 + "\"compatibility_date\":\"2024-11-01\","
-                + "\"bindings\":[{\"type\":\"plain_text\","
-                + "\"name\":\"TARGET\",\"text\":\"" + origin + "\"}]}";
+                + "\"bindings\":[" + bindings + "]}";
     }
 
     public static String workerScript() {
@@ -326,9 +346,32 @@ public final class FreeDomainCore {
             + "url.protocol = origin.protocol;\n"
             + "url.host = origin.host;\n"
             + "const headers = new Headers(req.headers);\n"
+            // v3.7.0 visitor trust: strip every client-claimed
+            // forwarded/visitor header first (a visitor must not
+            // be able to write their own X-Forwarded-For), then
+            // inject the real IP from Cloudflare plus an HMAC
+            // signature only this Worker and the app can produce.
+            // Direct-tunnel requests carry no valid signature, so
+            // the app ignores their claimed IP.
+            + "for (const h of ['x-forwarded-for','x-real-ip',"
+            + "'x-phoneserver-visitor','x-phoneserver-visitor-sig'])"
+            + " headers.delete(h);\n"
             + "headers.set('X-Forwarded-Host', pub.host);\n"
             + "headers.set('X-Forwarded-Proto', 'https');\n"
+            + "const visitorIp = req.headers.get('cf-connecting-ip') || '';\n"
             + "headers.delete('cf-connecting-ip');\n"
+            + "if (visitorIp && env.VISITOR_SECRET) {\n"
+            + "headers.set('X-Forwarded-For', visitorIp);\n"
+            + "headers.set('X-PhoneServer-Visitor', visitorIp);\n"
+            + "const key = await crypto.subtle.importKey('raw',"
+            + " new TextEncoder().encode(env.VISITOR_SECRET),"
+            + " {name:'HMAC', hash:'SHA-256'}, false, ['sign']);\n"
+            + "const sig = await crypto.subtle.sign('HMAC', key,"
+            + " new TextEncoder().encode(visitorIp));\n"
+            + "headers.set('X-PhoneServer-Visitor-Sig',"
+            + " [...new Uint8Array(sig)]"
+            + ".map(b => b.toString(16).padStart(2,'0')).join(''));\n"
+            + "}\n"
             // Double insurance: Pinggy's official screening bypass
             // header (pinggy.io/docs/http_tunnels/screening). The app
             // no longer points the Worker at Pinggy when a fixed
