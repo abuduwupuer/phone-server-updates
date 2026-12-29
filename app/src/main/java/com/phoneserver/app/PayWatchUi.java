@@ -259,6 +259,17 @@ public final class PayWatchUi {
         Button recordsToggle = UiKit.smallButton(activity, "展开全部");
         recordsToggle.setVisibility(View.GONE);
         root.addView(recordsToggle);
+        // v3.5.0: persistent outbox status + manual retry entry.
+        // Empty (all confirmed) takes no space.
+        TextView outboxLine = UiKit.label(activity, "", 13, false,
+                UiKit.textMuted(activity));
+        outboxLine.setPadding(0, UiKit.dp(activity, 8), 0, 0);
+        outboxLine.setVisibility(View.GONE);
+        root.addView(outboxLine);
+        Button outboxRetryBtn = UiKit.smallButton(activity,
+                "重试没确认的到账");
+        outboxRetryBtn.setVisibility(View.GONE);
+        root.addView(outboxRetryBtn);
 
         final Runnable[] refreshRef = new Runnable[1];
         Runnable refresh = () -> {
@@ -308,6 +319,18 @@ public final class PayWatchUi {
                     .ListDisplayCore.needsToggle(rec.size(),
                             com.phoneserver.app.core.ListDisplayCore
                                     .RECORDS_COLLAPSED);
+            String outbox = PayWatch.outboxSummaryLine(activity);
+            java.util.List<String> manual =
+                    PayWatch.outboxManualLines(activity);
+            if (!manual.isEmpty()) {
+                outbox = outbox + "\n" + String.join("\n", manual);
+            }
+            outboxLine.setText(outbox);
+            outboxLine.setVisibility(outbox.isEmpty()
+                    ? View.GONE : View.VISIBLE);
+            outboxRetryBtn.setVisibility(
+                    PayWatch.hasRetryableFailed(activity)
+                            ? View.VISIBLE : View.GONE);
             recordsToggle.setVisibility(
                     showToggle ? View.VISIBLE : View.GONE);
             if (showToggle) {
@@ -335,6 +358,14 @@ public final class PayWatchUi {
         });
         recordsToggle.setOnClickListener(v -> {
             recordsExpanded[0] = !recordsExpanded[0];
+            refresh.run();
+        });
+        outboxRetryBtn.setOnClickListener(v -> {
+            int n = PayWatch.retryFailedOutbox(activity);
+            UiKit.toast(activity, n > 0
+                    ? "已重新发送 " + n + " 笔没确认的到账，"
+                            + "稍等几秒看记录。"
+                    : "没有需要重试的到账。");
             refresh.run();
         });
 
