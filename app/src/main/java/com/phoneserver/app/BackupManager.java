@@ -271,6 +271,32 @@ public final class BackupManager {
                                          BackupCore.Progress progress,
                                          BackupCore.Preview knownPreview)
             throws Exception {
+        return restoreInternal(ctx, store, backupZip, targetSite,
+                targetSite == null ? null : targetSite.id,
+                progress, knownPreview);
+    }
+
+    /**
+     * v4.1.9 换手机搬家: restore keeping the OLD site id when it is
+     * free on this phone, so per-site secrets (admin auto-login,
+     * database env, site password) and settings that reference the
+     * id (payment binding, current site) line up with no remap.
+     * Callers must only pass an id that does not exist here yet --
+     * an existing id would be replaced in place. Null = new id.
+     */
+    public static RestoreOutcome restoreKeepingId(Context ctx,
+            SiteStore store, File backupZip, String keepSiteId,
+            BackupCore.Progress progress,
+            BackupCore.Preview knownPreview) throws Exception {
+        return restoreInternal(ctx, store, backupZip, null,
+                keepSiteId, progress, knownPreview);
+    }
+
+    private static RestoreOutcome restoreInternal(Context ctx,
+            SiteStore store, File backupZip,
+            SiteStore.Site targetSite, String targetSiteId,
+            BackupCore.Progress progress,
+            BackupCore.Preview knownPreview) throws Exception {
         RestoreOutcome outcome = new RestoreOutcome();
         long usable = ctx.getFilesDir().getUsableSpace();
         long cap = usable > 0
@@ -295,8 +321,7 @@ public final class BackupManager {
             }
         }
         SiteStore.RestoreResult r = store.restoreBackupZip(backupZip,
-                targetSite == null ? null : targetSite.id, progress,
-                outcome.preview);
+                targetSiteId, progress, outcome.preview);
         outcome.site = r.site;
         AppState.setCurrentSiteId(ctx, r.site.id);
         AppState.prefs(ctx).edit().putBoolean("easyHasSite", true).apply();
@@ -346,10 +371,36 @@ public final class BackupManager {
                 return "网站文件已恢复，但数据库没能启动，数据还没导进去："
                         + err;
             }
-            // Make sure the database exists before importing into it.
-            V2Manager.mariaQuery(ctx, "CREATE DATABASE IF NOT EXISTS `"
-                    + dbName.replace("`", "``")
-                    + "` CHARACTER SET utf8mb4");
+            // v4.1.9: a move pack restores the site's database
+            // connection env, but on a fresh phone the MariaDB
+            // user behind it does not exist yet -- creating only
+            // the database left the shop unable to log in to its
+            // own data. Create/align the user with the restored
+            // password too (createDatabaseSql does CREATE USER +
+            // ALTER USER + GRANT). External DB hosts keep the old
+            // behaviour: their user lives on that server.
+            java.util.Map<String, String> env = DbCore.parseEnv(
+                    SecureStore.get(ctx,
+                            SecureStore.siteEnvKey(site.id)));
+            String host = env.getOrDefault("DB_HOST", "");
+            String user = env.getOrDefault("DB_USER", "").trim();
+            String pass = env.getOrDefault("DB_PASS", "");
+            boolean local = host.isEmpty() || host.equals("127.0.0.1")
+                    || host.equals("localhost");
+            if (local && !user.isEmpty()
+                    && pass.matches("[A-Za-z0-9]+")
+                    && MariaDbCore.validateIdentifier(dbName) == null
+                    && MariaDbCore.validateIdentifier(user) == null) {
+                V2Manager.mariaQuery(ctx,
+                        MariaDbCore.createDatabaseSql(dbName, user,
+                                pass));
+            } else {
+                // Make sure the database exists before importing.
+                V2Manager.mariaQuery(ctx,
+                        "CREATE DATABASE IF NOT EXISTS `"
+                                + dbName.replace("`", "``")
+                                + "` CHARACTER SET utf8mb4");
+            }
         }
         V2Manager.mariaImport(ctx, dbName, sqlFile);
         sqlFile.delete();
