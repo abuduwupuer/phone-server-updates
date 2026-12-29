@@ -400,6 +400,8 @@ public class ServerService extends Service {
     private void startServer() {
         if (isRunning()) {
             updateNotification();
+            // v3.5.0: site is up - flush persisted receipts.
+            PayWatch.kickOutbox(this);
             return;
         }
         lastError = "";
@@ -442,6 +444,7 @@ public class ServerService extends Service {
                         AppState.appendLog(this, extraErr);
                     }
                     updateNotification();
+                    PayWatch.kickOutbox(this);
                     return;
                 }
                 AppState.appendLog(this, engineErr
@@ -554,6 +557,9 @@ public class ServerService extends Service {
             AppState.setWasRunning(this, true);
             acquireWakeLockIfNeeded();
             updateNotification();
+            // v3.5.0: site just came up - deliver any receipts
+            // that arrived while it was down.
+            PayWatch.kickOutbox(this);
         } catch (Exception e) {
             String msg = e.getMessage() != null ? e.getMessage() : String.valueOf(e);
             if (msg.contains("EADDRINUSE") || msg.contains("Address already in use")) {
@@ -1092,26 +1098,54 @@ public class ServerService extends Service {
         }
     }
 
-    /** GET the public URL once; round-trip ms or -1. Any HTTP status
-        counts as alive (incl. provider screening page / 401). */
+    /**
+     * v3.5.0 identity probe: GET the fixed probe path on the
+     * public URL; round-trip ms only when this app's own server
+     * answered with the fixed marker (status 200 + marker).
+     * Provider error pages, screening/warning pages and
+     * redirects are dead, not alive - the old "any status counts"
+     * probe kept dead tunnels (and a fixed domain pointing at
+     * them) looking healthy. Pinggy's official no-screen header
+     * is sent so a working Pinggy tunnel can still prove it
+     * reaches the origin; without the marker it is dead.
+     */
     static long probePublicUrl(String url) {
-        if (url == null || url.isEmpty()) return -1;
+        String probe = TunnelCore.probeUrl(url,
+                System.currentTimeMillis());
+        if (probe == null) return -1;
         java.net.HttpURLConnection c = null;
         try {
             long t0 = System.currentTimeMillis();
             c = (java.net.HttpURLConnection)
-                    new java.net.URL(url).openConnection();
+                    new java.net.URL(probe).openConnection();
             c.setConnectTimeout(8000);
             c.setReadTimeout(8000);
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("User-Agent", "PhoneServer-Health/1.0");
+            c.setRequestProperty("X-Pinggy-No-Screen", "1");
+            c.setRequestProperty("Cache-Control", "no-cache");
             int code = c.getResponseCode();
-            if (code <= 0) return -1;
-            try (java.io.InputStream in = c.getInputStream()) {
-                byte[] buf = new byte[4096];
-                int total = 0, n;
-                while ((n = in.read(buf)) > 0 && total < 65536) total += n;
-            } catch (Exception ignored) { }
+            String header = c.getHeaderField(TunnelCore.PROBE_HEADER);
+            String body = "";
+            java.io.InputStream in = code >= 400
+                    ? c.getErrorStream() : c.getInputStream();
+            if (in != null) {
+                try (java.io.InputStream s = in) {
+                    java.io.ByteArrayOutputStream out =
+                            new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = s.read(buf)) > 0
+                            && out.size() < 65536) {
+                        out.write(buf, 0, n);
+                    }
+                    body = new String(out.toByteArray(),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                } catch (Exception ignored) { }
+            }
+            if (!TunnelCore.isProbeAlive(code, body, header)) {
+                return -1;
+            }
             return Math.max(1, System.currentTimeMillis() - t0);
         } catch (Exception e) {
             return -1;
@@ -1322,6 +1356,11 @@ public class ServerService extends Service {
                 AppState.appendLog(this, "外网延迟约 " + ms + " 毫秒（"
                         + TunnelCore.ratingFor(ms) + "）");
                 updateNotification();
+            } else if (tunnelGenCurrent(gen)) {
+                AppState.appendLog(this,
+                        "外网探活没验到本机网站的标记（通道可能还没通、"
+                        + "或被提示页/错误页挡住），会继续探活，"
+                        + "连续失败自动换通道");
             }
         }, "tunnel-first-probe");
         probe.setDaemon(true);
