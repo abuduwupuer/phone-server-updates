@@ -451,4 +451,166 @@ public final class FreeDomainCore {
         int h = Math.abs(d.hashCode());
         return "phoneserver-" + Integer.toString(h, 36);
     }
+
+    // ---- v3.5.0 latest-target sync queue + reconcile ----
+    // The old maybeSync dropped a new tunnel origin whenever a
+    // sync was already running ("running" -> return), so the
+    // fixed domain could keep pointing at the previous, dead
+    // tunnel until some later event happened to re-trigger it.
+    // This queue always remembers the LATEST desired origin:
+    // when the in-flight sync finishes, a newer desired origin
+    // is synced next; failures retry with capped backoff; a
+    // newer origin supersedes the backoff immediately.
+
+    public static final class SyncQueue {
+        private String desired;
+        private String inFlight;
+        private String lastGood;
+        /** Desired origin confirmed synced+reconciled. A forced
+            re-sync of the last-good origin that fails clears
+            this, so the retry still happens. */
+        private boolean desiredConfirmed;
+        private int failures;
+        private long nextRetryAtMs;
+
+        /** Backoff after n consecutive failures: 15s..15min cap. */
+        public static long backoffMs(int failures) {
+            if (failures <= 0) return 0;
+            long ms = 15_000L << Math.min(failures - 1, 6);
+            return Math.min(ms, 15L * 60_000L);
+        }
+
+        /**
+         * Offer a (possibly new) desired origin. Returns the
+         * origin to start syncing now, or null when it is
+         * already synced / queued behind the in-flight sync /
+         * waiting out a backoff (the caller arms a timer for
+         * {@link #nextRetryAtMs()}).
+         */
+        public synchronized String offer(String origin, long nowMs) {
+            return offer(origin, nowMs, false);
+        }
+
+        /**
+         * @param force manual "sync now": sync even when the
+         *        origin equals the last good one (reconcile),
+         *        and ignore the failure backoff.
+         */
+        public synchronized String offer(String origin, long nowMs,
+                                         boolean force) {
+            if (origin == null || origin.isEmpty()) return null;
+            if (!origin.equals(desired) || force) {
+                desiredConfirmed = false;
+            }
+            desired = origin;
+            if (inFlight != null) return null; // latest wins, queued
+            if (!force && origin.equals(lastGood)
+                    && desiredConfirmed) return null;
+            if (!force && nowMs < nextRetryAtMs
+                    && origin.equals(lastAttempted)) return null;
+            inFlight = origin;
+            lastAttempted = origin;
+            return origin;
+        }
+
+        private String lastAttempted;
+
+        /**
+         * The in-flight sync finished. Returns the next origin
+         * to sync immediately (a newer desired origin, or a
+         * forced re-sync), or null. On failure the caller arms
+         * a retry timer for {@link #nextRetryAtMs()}; a newer
+         * desired origin is NOT held back by the backoff.
+         */
+        public synchronized String complete(String origin, boolean ok,
+                                            long nowMs) {
+            if (origin != null && origin.equals(inFlight)) {
+                inFlight = null;
+            }
+            if (ok) {
+                lastGood = origin;
+                failures = 0;
+                nextRetryAtMs = 0;
+                if (origin != null && origin.equals(desired)) {
+                    desiredConfirmed = true;
+                }
+            } else {
+                failures++;
+                nextRetryAtMs = nowMs + backoffMs(failures);
+                if (origin != null && origin.equals(desired)) {
+                    desiredConfirmed = false;
+                }
+            }
+            if (desired != null && !desiredConfirmed
+                    && (ok || !desired.equals(origin))) {
+                inFlight = desired;
+                lastAttempted = desired;
+                return desired;
+            }
+            return null;
+        }
+
+        /**
+         * Retry timer fired: returns the origin to sync when a
+         * failed desired origin is due, else null.
+         */
+        public synchronized String retryDue(long nowMs) {
+            if (inFlight != null || desired == null) return null;
+            if (desiredConfirmed) return null;
+            if (nowMs < nextRetryAtMs) return null;
+            inFlight = desired;
+            lastAttempted = desired;
+            return desired;
+        }
+
+        /** Forget everything (domain changed / config cleared). */
+        public synchronized void reset() {
+            desired = null;
+            inFlight = null;
+            lastGood = null;
+            desiredConfirmed = false;
+            lastAttempted = null;
+            failures = 0;
+            nextRetryAtMs = 0;
+        }
+
+        public synchronized String desired() { return desired; }
+        public synchronized String inFlight() { return inFlight; }
+        public synchronized String lastGood() { return lastGood; }
+        public synchronized int failures() { return failures; }
+        public synchronized long nextRetryAtMs() { return nextRetryAtMs; }
+        public synchronized boolean busy() { return inFlight != null; }
+        /** Desired origin not yet confirmed synced. */
+        public synchronized boolean pending() {
+            return desired != null && !desiredConfirmed;
+        }
+    }
+
+    /**
+     * TARGET binding read back from the Worker script settings
+     * response, or null when absent/unparseable.
+     */
+    public static String workerTargetFromSettings(String json) {
+        if (json == null) return null;
+        int i = json.indexOf("\"TARGET\"");
+        if (i < 0) return null;
+        String seg = json.substring(i,
+                Math.min(json.length(), i + 400));
+        return jsonStr(seg, "text");
+    }
+
+    /**
+     * True when the redirect entrypoint read-back contains our
+     * rule pointing at {@code origin}. The rule body embeds the
+     * origin in a concat expression; JSON escaping of slashes
+     * is normalised before comparing.
+     */
+    public static boolean redirectPointsAt(String entrypointJson,
+                                           String origin) {
+        if (entrypointJson == null || origin == null) return false;
+        if (!entrypointJson.contains(RULE_REF)) return false;
+        String flat = entrypointJson.replace("\\/", "/")
+                .replace("\\\"", "\"");
+        return flat.contains("concat(\"" + origin + "\"");
+    }
 }
