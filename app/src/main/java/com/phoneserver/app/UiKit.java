@@ -36,16 +36,18 @@ import com.phoneserver.app.core.TextCore;
 import com.phoneserver.app.core.UiPalette;
 
 /**
- * Design system v2.5 — restrained professional tool look.
- * Neutral gray base, ONE low-saturation primary for primary
- * buttons / selected states, semantic colors only as small status
- * dots. No gradients, no glow, no glass, no colored display text,
- * no breathing/rolling/overshoot animation. Cards are flat with a
- * hairline border; type follows UiPalette's strict scale. Long
- * explanations still fold behind each card header's 「说明」toggle
- * (HelpCore); status, addresses and errors stay visible. Icons are
- * single-color line vectors; transitions 150-200ms, never blocking
- * scrolling (v2.1 frame optimizations retained).
+ * Design system v4.1 — premium glassmorphism at low cost:
+ * translucent gradient cards, highlight stroke, soft shadow and
+ * large radii over a tinted gradient canvas with two static aurora
+ * glows. Plain Drawables / one static canvas draw only — no
+ * real-time full-screen blur, no per-frame work while scrolling.
+ * Deep / light / follow-system themes and a limited accent set
+ * (UiPalette), persisted in prefs; neutral display text, semantic
+ * colors only as small status marks. Type follows UiPalette's
+ * scale; labels wrap, never truncate. Long explanations fold
+ * behind each card header's 「说明」toggle (HelpCore); status,
+ * addresses and errors stay visible. Icons are single-color line
+ * vectors in one stroke style; transitions 150-200ms.
  */
 public final class UiKit {
 
@@ -53,9 +55,53 @@ public final class UiKit {
 
     // ---- palette ----------------------------------------------------------
 
-    /** 3.1: one dark console look, independent of the system setting. */
+    public static final String PREF_THEME_MODE = "ui_theme_mode";
+    public static final String PREF_ACCENT = "ui_accent_index";
+    /** v4.1 stage 2: lightweight animations, user can turn off. */
+    public static final String PREF_ANIMATIONS = "ui_animations_on";
+
+    public static boolean animationsOn(Activity a) {
+        return AppState.safeBoolean(a, PREF_ANIMATIONS, true);
+    }
+
+    public static void setAnimationsOn(Activity a, boolean on) {
+        AppState.prefs(a).edit().putBoolean(PREF_ANIMATIONS, on)
+                .apply();
+    }
+
+    public static int themeMode(Activity a) {
+        return UiPalette.clampThemeMode(AppState.safeInt(a,
+                PREF_THEME_MODE, UiPalette.THEME_DEFAULT));
+    }
+
+    public static void setThemeMode(Activity a, int mode) {
+        AppState.prefs(a).edit().putInt(PREF_THEME_MODE,
+                UiPalette.clampThemeMode(mode)).apply();
+    }
+
+    public static int accentIndex(Activity a) {
+        return UiPalette.clampAccent(
+                AppState.safeInt(a, PREF_ACCENT, 0));
+    }
+
+    public static void setAccentIndex(Activity a, int index) {
+        AppState.prefs(a).edit().putInt(PREF_ACCENT,
+                UiPalette.clampAccent(index)).apply();
+    }
+
+    /** v4.1: deep / light / follow-system, persisted. */
     public static boolean isDark(Activity a) {
-        return true;
+        int night = a.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        return UiPalette.resolveDark(themeMode(a),
+                night == Configuration.UI_MODE_NIGHT_YES);
+    }
+
+    /** Apply the matching window/dialog theme before setContentView
+        so dialogs follow the chosen mode, not only the system. */
+    public static void applyAppTheme(Activity a) {
+        a.setTheme(isDark(a) ? R.style.Theme_PhoneServer_Dark
+                : R.style.Theme_PhoneServer_Light);
     }
 
     public static int bgTop(Activity a) {
@@ -80,13 +126,13 @@ public final class UiKit {
     }
 
     public static int stroke(Activity a) {
-        return isDark(a) ? Color.argb(56, 34, 211, 238)
-                : Color.argb(30, 0, 0, 0);
+        return isDark(a) ? UiPalette.DARK_GLASS_STROKE
+                : Color.argb(46, 90, 110, 140);
     }
 
     /** Filled primary color (white text on it in both modes). */
     public static int primaryFill(Activity a) {
-        return UiPalette.PRIMARY_FILL;
+        return UiPalette.accentFill(accentIndex(a));
     }
 
     public static int textPrimary(Activity a) {
@@ -98,16 +144,12 @@ public final class UiKit {
     }
 
     public static int accent(Activity a) {
-        return isDark(a) ? UiPalette.DARK_ACCENT : UiPalette.LIGHT_ACCENT;
+        return UiPalette.accentText(accentIndex(a), isDark(a));
     }
 
-    public static int accentBlue(Activity a) {
-        return isDark(a) ? UiPalette.DARK_ACCENT_BLUE : UiPalette.LIGHT_ACCENT_BLUE;
-    }
+    public static int accentBlue(Activity a) { return accent(a); }
 
-    public static int accentViolet(Activity a) {
-        return isDark(a) ? UiPalette.DARK_ACCENT_VIOLET : UiPalette.LIGHT_ACCENT_VIOLET;
-    }
+    public static int accentViolet(Activity a) { return accent(a); }
 
     public static int success(Activity a) {
         return isDark(a) ? UiPalette.DARK_SUCCESS : UiPalette.LIGHT_SUCCESS;
@@ -166,6 +208,9 @@ public final class UiKit {
         tv.setTextColor(neutralTextColor(a, color));
         tv.setLineSpacing(0, 1.3f);
         tv.setLetterSpacing(0f);
+        // v4.1: text wraps, never truncates or overflows sideways.
+        tv.setSingleLine(false);
+        tv.setEllipsize(null);
         if (bold) {
             tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         }
@@ -211,14 +256,32 @@ public final class UiKit {
 
     // ---- surfaces ---------------------------------------------------------
 
-    /** Solid card/button surface. Name kept for call sites; the v1.3
-        translucent gradient forced alpha blending of every card over
-        the animated canvas on each scroll frame. */
+    /** Glass card/button surface: translucent vertical gradient
+        with a highlight stroke. The canvas behind is static, so
+        alpha blending stays cheap while scrolling. */
     public static GradientDrawable glass(Activity a, int radiusDp) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(surface(a));
+        boolean dark = isDark(a);
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{UiPalette.DARK_GLASS_TOP,
+                        UiPalette.DARK_GLASS_BOTTOM}
+                     : new int[]{UiPalette.LIGHT_GLASS_TOP,
+                        UiPalette.LIGHT_GLASS_BOTTOM});
         g.setCornerRadius(dp(a, radiusDp));
-        g.setStroke(Math.max(1, dp(a, 1) / 2), stroke(a));
+        g.setStroke(Math.max(1, dp(a, 1)), stroke(a));
+        return g;
+    }
+
+    /** Stronger glass for hero / brand surfaces. */
+    public static GradientDrawable glassStrong(Activity a, int radiusDp) {
+        boolean dark = isDark(a);
+        int top = dark ? 0xCC24334A : 0xF2FFFFFF;
+        int bottom = dark ? 0xB3141F30 : 0xD9EAF1F8;
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, bottom});
+        g.setCornerRadius(dp(a, radiusDp));
+        g.setStroke(Math.max(1, dp(a, 1)), stroke(a));
         return g;
     }
 
@@ -229,20 +292,56 @@ public final class UiKit {
         return g;
     }
 
-    /** Legacy name: renders flat solid (first stop), never a gradient. */
+    /** Gradient surface from color stops. */
     public static GradientDrawable gradient(int[] colors, float radiusPx) {
-        return solid(colors.length > 0 ? colors[0] : Color.GRAY, radiusPx);
+        if (colors == null || colors.length == 0) {
+            return solid(Color.GRAY, radiusPx);
+        }
+        if (colors.length == 1) return solid(colors[0], radiusPx);
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM, colors);
+        g.setCornerRadius(radiusPx);
+        return g;
     }
 
     public static int[] accentGradient(Activity a) {
-        return UiPalette.GRADIENT_SIGNATURE.clone();
+        return UiPalette.accentGradient(accentIndex(a));
     }
 
-    /** Full-screen canvas: one flat neutral color. No gradient,
-        no glow — also the cheapest possible frame. */
+    /** Full-screen canvas: vertical gradient plus two static aurora
+        glows (accent + cool blue). Drawn once per resize; no
+        animation, no blur, nothing on the scroll path. */
     public static View backgroundView(final Activity a) {
-        View v = new View(a);
-        v.setBackgroundColor(bgTop(a));
+        View v = new View(a) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c) {
+                int w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                boolean dark = isDark(a);
+                paint.setShader(new android.graphics.LinearGradient(
+                        0, 0, 0, h, bgTop(a), bgBottom(a),
+                        android.graphics.Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, h, paint);
+                paint.setShader(null);
+                int acc = accent(a);
+                glow(c, w * 0.88f, h * 0.06f, w * 0.75f,
+                        Color.argb(dark ? 52 : 34, Color.red(acc),
+                                Color.green(acc), Color.blue(acc)));
+                glow(c, w * 0.05f, h * 0.42f, w * 0.65f,
+                        Color.argb(dark ? 34 : 24, 64, 120, 220));
+                glow(c, w * 0.72f, h * 0.96f, w * 0.7f,
+                        Color.argb(dark ? 26 : 18, 120, 80, 220));
+            }
+            private void glow(Canvas c, float cx, float cy, float r,
+                              int color) {
+                paint.setShader(new android.graphics.RadialGradient(
+                        cx, cy, Math.max(1f, r), color,
+                        Color.TRANSPARENT,
+                        android.graphics.Shader.TileMode.CLAMP));
+                c.drawCircle(cx, cy, r, paint);
+                paint.setShader(null);
+            }
+        };
         v.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -262,8 +361,8 @@ public final class UiKit {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(a, 18), dp(a, 16), dp(a, 18), dp(a, 18));
-        card.setBackground(glass(a, 10));
-        card.setElevation(0);
+        card.setBackground(glass(a, 20));
+        card.setElevation(dp(a, 2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -329,7 +428,7 @@ public final class UiKit {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(a, 14), dp(a, 10), dp(a, 14), dp(a, 12));
-        GradientDrawable boxBg = solid(surfaceMuted(a), dp(a, 10));
+        GradientDrawable boxBg = glass(a, 14);
         boxBg.setStroke(Math.max(1, dp(a, 1) / 2), stroke(a));
         box.setBackground(boxBg);
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
@@ -358,7 +457,7 @@ public final class UiKit {
         toggle.setGravity(Gravity.CENTER);
         toggle.setPadding(dp(a, 10), dp(a, 4), dp(a, 8), dp(a, 4));
         toggle.setMinimumHeight(dp(a, 36));
-        GradientDrawable pill = solid(surface(a), dp(a, 8));
+        GradientDrawable pill = glass(a, 999);
         pill.setStroke(Math.max(1, dp(a, 1) / 2), stroke(a));
         if (Build.VERSION.SDK_INT >= 23) {
             toggle.setBackground(new RippleDrawable(
@@ -467,10 +566,7 @@ public final class UiKit {
         setTextIfChanged(badge, text);
         // Neutral badge; status color is carried by the dot beside it.
         badge.setTextColor(textPrimary(a));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(surfaceMuted(a));
-        g.setCornerRadius(dp(a, 999));
-        g.setStroke(1, stroke(a));
+        GradientDrawable g = glass(a, 999);
         badge.setBackground(g);
     }
 
@@ -480,8 +576,7 @@ public final class UiKit {
         tv.setTextSize(13.5f);
         tv.setTextColor(textPrimary(a));
         tv.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
-        GradientDrawable g = solid(surfaceMuted(a), dp(a, 10));
-        g.setStroke(Math.max(1, dp(a, 1) / 2), stroke(a));
+        GradientDrawable g = glass(a, 14);
         tv.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -546,6 +641,10 @@ public final class UiKit {
         the event; honours the system "remove animations" setting. */
     public static void pressable(final View v) {
         v.setOnTouchListener((view, e) -> {
+            if (view.getContext() instanceof Activity
+                    && !animationsOn((Activity) view.getContext())) {
+                return false;
+            }
             int act = e.getActionMasked();
             if (act == android.view.MotionEvent.ACTION_DOWN && view.isEnabled()) {
                 view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start();
@@ -564,9 +663,9 @@ public final class UiKit {
                 new int[]{disabled, enabled});
     }
 
-    /** Primary action: flat solid primary, white 15sp semibold text,
-        12dp radius, no shadow. Legacy bgColor is ignored — every
-        primary action shares the one primary color. */
+    /** Primary action: accent gradient, white 15sp semibold text,
+        16dp radius, soft shadow. Legacy bgColor is ignored — every
+        primary action shares the chosen accent. */
     public static Button bigButton(Activity a, String text, int bgColor) {
         Button b = new Button(a);
         b.setText(clean(text));
@@ -577,7 +676,9 @@ public final class UiKit {
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         b.setLetterSpacing(0f);
         b.setStateListAnimator(null);
-        GradientDrawable bg = solid(primaryFill(a), dp(a, 14));
+        GradientDrawable bg = gradient(accentGradient(a), dp(a, 16));
+        bg.setStroke(Math.max(1, dp(a, 1)),
+                Color.argb(90, 255, 255, 255));
         if (Build.VERSION.SDK_INT >= 23) {
             b.setBackground(new RippleDrawable(
                     ColorStateList.valueOf(Color.argb(50, 255, 255, 255)),
@@ -585,7 +686,7 @@ public final class UiKit {
         } else {
             b.setBackground(bg);
         }
-        b.setElevation(0);
+        b.setElevation(dp(a, 3));
         // v4.0.0: labels wrap, never clip (large font scale).
         b.setSingleLine(false);
         b.setEllipsize(null);
@@ -612,7 +713,7 @@ public final class UiKit {
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         b.setLetterSpacing(0f);
         b.setStateListAnimator(null);
-        GradientDrawable bg = glass(a, 14);
+        GradientDrawable bg = glass(a, 16);
         if (Build.VERSION.SDK_INT >= 23) {
             b.setBackground(new RippleDrawable(
                     ColorStateList.valueOf(Color.argb(
@@ -650,7 +751,7 @@ public final class UiKit {
         b.setEllipsize(null);
         b.setMinHeight(dp(a, 44));
         b.setPadding(dp(a, 12), dp(a, 8), dp(a, 12), dp(a, 8));
-        GradientDrawable bg = glass(a, 12);
+        GradientDrawable bg = glass(a, 14);
         if (Build.VERSION.SDK_INT >= 23) {
             b.setBackground(new RippleDrawable(
                     ColorStateList.valueOf(Color.argb(
@@ -674,12 +775,12 @@ public final class UiKit {
         if (Boolean.valueOf(selected).equals(b.getTag())) return;
         b.setTag(Boolean.valueOf(selected));
         if (selected) {
-            b.setBackground(solid(primaryFill(a), dp(a, 10)));
+            b.setBackground(gradient(accentGradient(a), dp(a, 12)));
             b.setTextColor(buttonTextColors(Color.WHITE,
                     Color.argb(235, 255, 255, 255)));
             b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         } else {
-            b.setBackground(glass(a, 10));
+            b.setBackground(glass(a, 12));
             b.setTextColor(buttonTextColors(textPrimary(a), textMuted(a)));
             b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         }
@@ -690,11 +791,7 @@ public final class UiKit {
     public static TextView chip(Activity a, String text, int color) {
         TextView tv = label(a, text, 12, false, textPrimary(a));
         tv.setPadding(dp(a, 8), dp(a, 3), dp(a, 8), dp(a, 3));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(surfaceMuted(a));
-        g.setCornerRadius(dp(a, 999));
-        g.setStroke(1, stroke(a));
-        tv.setBackground(g);
+        tv.setBackground(glass(a, 999));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -725,7 +822,7 @@ public final class UiKit {
         GradientDrawable g = new GradientDrawable();
         g.setColor(isDark(a) ? UiPalette.DARK_INPUT_BG
                 : UiPalette.LIGHT_INPUT_BG);
-        g.setCornerRadius(dp(a, 10));
+        g.setCornerRadius(dp(a, 14));
         g.setStroke(Math.max(1, dp(a, focused ? 2 : 1) / (focused ? 1 : 2)),
                 focused ? accent(a) : stroke(a));
         return g;
@@ -763,6 +860,13 @@ public final class UiKit {
         Scroll position is reset by the caller before this runs, so
         content is already in place on the first frame. */
     public static void animateIn(ViewGroup container) {
+        if (container.getContext() instanceof Activity
+                && !animationsOn((Activity) container.getContext())) {
+            container.animate().cancel();
+            container.setAlpha(1f);
+            container.setTranslationY(0f);
+            return;
+        }
         container.animate().cancel();
         container.setTranslationY(0f);
         container.setAlpha(0.85f);
@@ -772,6 +876,12 @@ public final class UiKit {
     }
 
     public static void fadeSwap(final View v) {
+        if (v.getContext() instanceof Activity
+                && !animationsOn((Activity) v.getContext())) {
+            v.animate().cancel();
+            v.setAlpha(1f);
+            return;
+        }
         v.animate().cancel();
         v.setAlpha(0f);
         v.animate().alpha(1f).setDuration(150)
@@ -800,6 +910,14 @@ public final class UiKit {
     public static final int ICON_PHONE_SERVER = 17; // v2.5.7 launcher glyph
     public static final int ICON_BACK = 18; // v2.5.9 admin toolbar
     public static final int ICON_EXTERNAL = 19; // v2.5.9 open in browser
+    public static final int ICON_BELL = 20;     // v4.1 notifications
+    public static final int ICON_SETTINGS = 21; // v4.1 settings gear
+    public static final int ICON_WALLET = 22;   // v4.1 payment tab
+    public static final int ICON_ACTIVITY = 23; // v4.1 monitor tab
+    public static final int ICON_GRID = 24;     // v4.1 workbench tab
+    public static final int ICON_USER = 25;     // v4.1 mine tab
+    public static final int ICON_SPARK = 26;    // v4.1 AI butler
+    public static final int ICON_CHEVRON = 27;  // v4.1 expand/collapse
 
     /**
      * Compact 48dp toolbar icon button (v2.5.9): the admin WebView
@@ -1088,6 +1206,76 @@ public final class UiKit {
                     p.lineTo(10f * u, 4.5f * u);
                     c.drawPath(p, paint);
                     break;
+                case ICON_BELL:
+                    p.moveTo(6f * u, 16.5f * u);
+                    p.lineTo(6f * u, 11f * u);
+                    p.arcTo(new RectF(6f * u, 4f * u, 18f * u, 16f * u),
+                            180, 180);
+                    p.lineTo(18f * u, 16.5f * u);
+                    p.lineTo(19.5f * u, 19f * u);
+                    p.lineTo(4.5f * u, 19f * u);
+                    p.close();
+                    c.drawPath(p, paint);
+                    p.reset();
+                    p.arcTo(new RectF(10f * u, 19f * u, 14f * u, 22.5f * u),
+                            20, 140);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_SETTINGS:
+                    c.drawCircle(12 * u, 12 * u, 3.4f * u, paint);
+                    for (int i = 0; i < 8; i++) {
+                        double ang = Math.PI / 4 * i;
+                        float x1 = (float) (12 + 6.2 * Math.cos(ang));
+                        float y1 = (float) (12 + 6.2 * Math.sin(ang));
+                        float x2 = (float) (12 + 8.6 * Math.cos(ang));
+                        float y2 = (float) (12 + 8.6 * Math.sin(ang));
+                        line(c, x1, y1, x2, y2, u);
+                    }
+                    break;
+                case ICON_WALLET:
+                    rr(c, 3.5f, 6f, 20.5f, 18.5f, 3f, u);
+                    p.moveTo(3.5f * u, 10f * u);
+                    p.lineTo(20.5f * u, 10f * u);
+                    c.drawPath(p, paint);
+                    dot(c, 16.8f, 14.6f, u);
+                    break;
+                case ICON_ACTIVITY:
+                    p.moveTo(3f * u, 12.5f * u);
+                    p.lineTo(8f * u, 12.5f * u);
+                    p.lineTo(10.5f * u, 5.5f * u);
+                    p.lineTo(14f * u, 18.5f * u);
+                    p.lineTo(16f * u, 12.5f * u);
+                    p.lineTo(21f * u, 12.5f * u);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_GRID:
+                    rr(c, 4f, 4f, 10.5f, 10.5f, 2f, u);
+                    rr(c, 13.5f, 4f, 20f, 10.5f, 2f, u);
+                    rr(c, 4f, 13.5f, 10.5f, 20f, 2f, u);
+                    rr(c, 13.5f, 13.5f, 20f, 20f, 2f, u);
+                    break;
+                case ICON_USER:
+                    c.drawCircle(12 * u, 8.2f * u, 3.8f * u, paint);
+                    p.arcTo(new RectF(4.5f * u, 13.5f * u, 19.5f * u,
+                            23f * u), 200, 140);
+                    c.drawPath(p, paint);
+                    break;
+                case ICON_SPARK:
+                    p.moveTo(12f * u, 3.5f * u);
+                    p.quadTo(13.2f * u, 9f * u, 18.5f * u, 10.5f * u);
+                    p.quadTo(13.2f * u, 12f * u, 12f * u, 17.5f * u);
+                    p.quadTo(10.8f * u, 12f * u, 5.5f * u, 10.5f * u);
+                    p.quadTo(10.8f * u, 9f * u, 12f * u, 3.5f * u);
+                    p.close();
+                    c.drawPath(p, paint);
+                    dot(c, 18.6f, 17.6f, u);
+                    break;
+                case ICON_CHEVRON:
+                    p.moveTo(6f * u, 9.5f * u);
+                    p.lineTo(12f * u, 15.5f * u);
+                    p.lineTo(18f * u, 9.5f * u);
+                    c.drawPath(p, paint);
+                    break;
                 default:
                     c.drawCircle(12 * u, 12 * u, 8 * u, paint);
                     break;
@@ -1112,8 +1300,171 @@ public final class UiKit {
         }
     }
 
-    /** Static status dot (v2.5 removed the breathing halo). Color is
-        the only semantic color on screen besides the primary. */
+    /** Brand logo: the existing aurora glass-cabinet launcher art,
+        rounded. Rendered from the mipmap so brand and desktop icon
+        always match. */
+    public static ImageView logoView(Activity a, int sizeDp) {
+        ImageView iv = new ImageView(a);
+        try {
+            iv.setImageDrawable(a.getDrawable(R.mipmap.ic_launcher));
+        } catch (Exception ignored) { }
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setClipToOutline(true);
+        iv.setBackground(glass(a, 14));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(
+                dp(a, sizeDp), dp(a, sizeDp)));
+        return iv;
+    }
+
+    /**
+     * Server 3D-style main visual (v4.1): the launcher art enlarged
+     * on a glass plate, orbit rings and satellite dots drawn around
+     * it, accent glow behind. State-bound: running = full color +
+     * accent orbits, stopped = dimmed, error = orange-red orbits.
+     * Static draw only; invalidate on state change.
+     */
+    public static final class ServerVisualView extends View {
+        public static final int STATE_STOPPED = 0;
+        public static final int STATE_RUNNING = 1;
+        public static final int STATE_ERROR = 2;
+        public static final int STATE_CONNECTING = 3;
+
+        private final Activity activity;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private Bitmap art;
+        private int state = STATE_STOPPED;
+
+        public ServerVisualView(Activity a) {
+            super(a);
+            this.activity = a;
+            setContentDescription("服务器状态图");
+        }
+
+        public void setState(int newState) {
+            if (state == newState) return;
+            state = newState;
+            invalidate();
+        }
+
+        private Bitmap art() {
+            if (art != null) return art;
+            try {
+                android.graphics.drawable.Drawable d =
+                        activity.getDrawable(R.mipmap.ic_launcher);
+                if (d == null) return null;
+                art = Bitmap.createBitmap(384, 384,
+                        Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(art);
+                d.setBounds(0, 0, 384, 384);
+                d.draw(c);
+            } catch (Exception ignored) {
+                art = null;
+            }
+            return art;
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float cx = w / 2f, cy = h / 2f;
+            float r = Math.min(w, h) / 2f;
+            boolean dark = isDark(activity);
+            int orbit = state == STATE_ERROR ? 0xFFF97316
+                    : state == STATE_CONNECTING ? warning(activity)
+                    : state == STATE_RUNNING ? accent(activity)
+                    : textMuted(activity);
+            // Soft glow behind the plate.
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(new android.graphics.RadialGradient(
+                    cx, cy, r, Color.argb(
+                            state == STATE_STOPPED ? 18 : 70,
+                            Color.red(orbit), Color.green(orbit),
+                            Color.blue(orbit)),
+                    Color.TRANSPARENT,
+                    android.graphics.Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, r, paint);
+            paint.setShader(null);
+            // Orbit rings (ellipses, tilted) + satellites.
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1.5f, r * 0.016f));
+            paint.setColor(Color.argb(
+                    state == STATE_STOPPED ? 70 : 170,
+                    Color.red(orbit), Color.green(orbit),
+                    Color.blue(orbit)));
+            c.save();
+            c.rotate(-18f, cx, cy);
+            c.drawOval(new RectF(cx - r * 0.96f, cy - r * 0.42f,
+                    cx + r * 0.96f, cy + r * 0.42f), paint);
+            c.restore();
+            c.save();
+            c.rotate(24f, cx, cy);
+            paint.setColor(Color.argb(
+                    state == STATE_STOPPED ? 45 : 110,
+                    Color.red(orbit), Color.green(orbit),
+                    Color.blue(orbit)));
+            c.drawOval(new RectF(cx - r * 0.9f, cy - r * 0.55f,
+                    cx + r * 0.9f, cy + r * 0.55f), paint);
+            c.restore();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(orbit);
+            paint.setAlpha(state == STATE_STOPPED ? 90 : 255);
+            c.drawCircle(cx + r * 0.9f, cy - r * 0.34f,
+                    r * 0.045f, paint);
+            c.drawCircle(cx - r * 0.82f, cy + r * 0.4f,
+                    r * 0.035f, paint);
+            c.drawCircle(cx + r * 0.55f, cy + r * 0.72f,
+                    r * 0.03f, paint);
+            paint.setAlpha(255);
+            // Glass plate + enlarged launcher art.
+            float plate = r * 1.18f;
+            RectF plateRect = new RectF(cx - plate / 2f,
+                    cy - plate / 2f, cx + plate / 2f, cy + plate / 2f);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(dark ? Color.argb(120, 30, 42, 61)
+                    : Color.argb(170, 255, 255, 255));
+            float corner = plate * 0.24f;
+            c.drawRoundRect(plateRect, corner, corner, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, r * 0.012f));
+            paint.setColor(stroke(activity));
+            c.drawRoundRect(plateRect, corner, corner, paint);
+            Bitmap bmp = art();
+            if (bmp != null) {
+                float inset = plate * 0.07f;
+                RectF dst = new RectF(plateRect.left + inset,
+                        plateRect.top + inset,
+                        plateRect.right - inset,
+                        plateRect.bottom - inset);
+                paint.setStyle(Paint.Style.FILL);
+                if (state == STATE_STOPPED) {
+                    // Dim + desaturate when stopped.
+                    android.graphics.ColorMatrix cm =
+                            new android.graphics.ColorMatrix();
+                    cm.setSaturation(0.25f);
+                    paint.setColorFilter(
+                            new android.graphics.ColorMatrixColorFilter(cm));
+                    paint.setAlpha(150);
+                }
+                c.save();
+                Path clip = new Path();
+                clip.addRoundRect(dst, corner * 0.85f, corner * 0.85f,
+                        Path.Direction.CW);
+                c.clipPath(clip);
+                c.drawBitmap(bmp, null, dst, paint);
+                c.restore();
+                paint.setColorFilter(null);
+                paint.setAlpha(255);
+            }
+            if (state == STATE_ERROR) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(2f, r * 0.03f));
+                paint.setColor(0xFFF97316);
+                c.drawRoundRect(plateRect, corner, corner, paint);
+            }
+        }
+    }
+
+    /** Static status dot: semantic color stays small. */
     public static final class PulseDot extends View {
         private int color = Color.GRAY;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1146,7 +1497,7 @@ public final class UiKit {
         box.setPadding(dp(a, 16), dp(a, 12), dp(a, 16), dp(a, 8));
         LinearLayout medallion = new LinearLayout(a);
         medallion.setGravity(Gravity.CENTER);
-        medallion.setBackground(solid(surfaceMuted(a), dp(a, 999)));
+        medallion.setBackground(glass(a, 999));
         medallion.setElevation(0);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 dp(a, 40), dp(a, 40));
