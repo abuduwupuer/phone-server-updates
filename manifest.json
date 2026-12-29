@@ -1,17 +1,17 @@
 {
-  "versionCode": 81,
-  "versionName": "4.1.2",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
+  "versionCode": 82,
+  "versionName": "4.1.3",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk"
   ],
-  "sha256": "8e0f44d1209a44a74212ce1b1b18b917ed795ddd05a43eb60dad01bd4d7674d6",
-  "size": 127304532,
-  "notes": "4.1.2 工作台顶部卡右侧加收款系统状态小格：未开启/未授权/监听未连/监听正常，下方显示待处理笔数或今日自动确认收款金额与笔数，点小格直进收款页。打开速度/今日外部访问/已运行三列保留。覆盖安装不要卸载，数据保留。",
+  "sha256": "38bd64acff3ca5df0c23e3c33676d4cd28b1e316e455afde15599b142aee511f",
+  "size": 127308628,
+  "notes": "4.1.3 收款页整理成小白看得明白：顶部一句话说清收款正不正常，没连上有点这里修；要你处理的事置顶；今天收到多少钱大数字显示；交易记录、开通检查、设置折叠分组，点开才展开，文字改大白话。功能一个没删。覆盖安装不要卸载，数据保留。",
   "minVersionCode": 40
 }
