@@ -1,6 +1,7 @@
 package com.phoneserver.app;
 
 import android.app.Activity;
+import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -20,22 +21,27 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 /**
- * v4.1 stage 2: professional payment page.
+ * v4.1.3: payment page reorganised for beginners.
  *
- * Top: today's receipts / count / auto-confirmed / WeChat /
- * Alipay (auto-confirmed only — manual confirmations never
- * enter these numbers). Trend: last 7 days from real DONE
- * events, empty state when there is no data (no fake curve).
- * Transactions with filters 全部/待匹配/已核验/已完成/待人工/
- * 异常， plus listener state, notification permission, payment
- * configuration and transaction log. Every existing payment
- * capability stays in the payment centre one tap away.
+ * Top to bottom, only what matters first: one plain sentence
+ * saying whether payment works (with a fix button when it does
+ * not), anything waiting for the user, then today's money as a
+ * big number. Everything else folds away in plain groups:
+ * 交易记录 / 开通检查 / 设置. No feature removed — filters,
+ * trend, listener state, setup checks, log and the full
+ * payment centre are all still here, one tap to unfold.
+ * Numbers stay real: auto-confirmed only, 人工确认不计入，
+ * and the trend still shows an empty state （不画假曲线）.
  */
 public final class PayCenterUi {
 
     private final Activity activity;
-    private TextView headlineText;
-    private TextView anomalyText;
+    private TextView statusText;
+    private Button fixBtn;
+    private TextView pendingText;
+    private Button pendingBtn;
+    private TextView todayMoney;
+    private TextView todayDetail;
     private LinearLayout trendBox;
     private LinearLayout listBox;
     private TextView listenerText;
@@ -52,51 +58,64 @@ public final class PayCenterUi {
     private int dp(int v) { return UiKit.dp(activity, v); }
 
     public void build(LinearLayout root) {
-        LinearLayout card = UiKit.card(activity, root, "收款经营");
-        headlineText = UiKit.label(activity, "", 15, false,
+        // 1) One sentence: does payment work right now?
+        LinearLayout statusCard = UiKit.card(activity, root, "收款状态");
+        statusText = UiKit.label(activity, "", 17, true,
                 UiKit.textPrimary(activity));
-        headlineText.setSingleLine(false);
-        headlineText.setPadding(0, dp(8), 0, 0);
-        card.addView(headlineText);
-        anomalyText = UiKit.label(activity, "", 14, false,
+        statusText.setSingleLine(false);
+        statusText.setPadding(0, dp(8), 0, 0);
+        statusCard.addView(statusText);
+        fixBtn = UiKit.bigButton(activity, "点这里修",
+                UiKit.primaryFill(activity));
+        fixBtn.setSingleLine(false);
+        fixBtn.setOnClickListener(v -> PayWatchUi.show(activity));
+        statusCard.addView(fixBtn);
+        UiKit.help(activity, statusCard, "pay-page",
+                "顾客扫你的微信或支付宝收款码付款后，APP 看到到账通知，"
+                        + "会自动通知商城确认订单、发卡，你不用手动点。"
+                        + "上面说没连上或没允许时，点按钮按提示开好就行。"
+                        + "今天的钱只算自动确认的，你手动确认的不算进来。");
+
+        // 2) Anything waiting for the user, before the numbers.
+        LinearLayout pendingCard = UiKit.card(activity, root,
+                "要你处理的事");
+        pendingText = UiKit.label(activity, "", 15, false,
+                UiKit.textPrimary(activity));
+        pendingText.setSingleLine(false);
+        pendingText.setPadding(0, dp(8), 0, 0);
+        pendingCard.addView(pendingText);
+        pendingBtn = UiKit.smallButton(activity, "去处理");
+        pendingBtn.setSingleLine(false);
+        pendingBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        pendingBtn.setOnClickListener(v -> PayWatchUi.show(activity));
+        pendingCard.addView(pendingBtn);
+
+        // 3) Today's money, big.
+        LinearLayout todayCard = UiKit.card(activity, root, "今天收到");
+        todayMoney = UiKit.label(activity, "¥0.00", 34, true,
+                UiKit.textPrimary(activity));
+        todayMoney.setSingleLine(false);
+        todayMoney.setPadding(0, dp(6), 0, 0);
+        todayCard.addView(todayMoney);
+        todayDetail = UiKit.label(activity, "", 14, false,
                 UiKit.textMuted(activity));
-        anomalyText.setSingleLine(false);
-        anomalyText.setPadding(0, dp(8), 0, 0);
-        card.addView(anomalyText);
-        LinearLayout row = UiKit.row(activity);
-        Button centreBtn = UiKit.smallButton(activity, "打开收款中心");
-        centreBtn.setSingleLine(false);
-        centreBtn.setOnClickListener(v -> PayWatchUi.show(activity));
-        Button manualBtn = UiKit.smallButton(activity, "待人工处理");
-        manualBtn.setSingleLine(false);
-        manualBtn.setOnClickListener(v -> PayWatchUi.show(activity));
-        row.addView(centreBtn);
-        row.addView(manualBtn);
-        card.addView(row);
-        UiKit.help(activity, card, "pay-page",
-                "今日金额和笔数只算 APP 自动确认到账的，人工确认的"
-                        + "不混进自动统计；微信、支付宝分开显示。"
-                        + "待匹配是已收到到账通知、还在等商城确认的；"
-                        + "待人工是金额对不上多笔订单、需要你手动确认的；"
-                        + "回调失败是通知商城没成功、会自动重试的。"
-                        + "上传收款码、开通检查、手动确认都在收款中心里。");
+        todayDetail.setSingleLine(false);
+        todayDetail.setPadding(0, dp(4), 0, 0);
+        todayCard.addView(todayDetail);
 
-        LinearLayout trendCard = UiKit.card(activity, root,
-                "近7天收款趋势（自动确认）");
-        trendBox = new LinearLayout(activity);
-        trendBox.setOrientation(LinearLayout.VERTICAL);
-        trendCard.addView(trendBox);
-
-        LinearLayout listCard = UiKit.card(activity, root, "交易列表");
+        // 4) The rest folds away, plain group names.
+        LinearLayout tradeBody = foldGroup(root, "交易记录", "pay-fold-trade");
         for (int rowI = 0; rowI < 2; rowI++) {
             LinearLayout line = UiKit.row(activity);
             int from = rowI * 3;
             int to = Math.min(from + 3,
-                    PayAnalyticsCore.FILTER_LABELS.length);
+                    PayAnalyticsCore.PLAIN_FILTER_LABELS.length);
             for (int i = from; i < to; i++) {
                 final int f = i;
                 Button b = UiKit.smallButton(activity,
-                        PayAnalyticsCore.FILTER_LABELS[i]);
+                        PayAnalyticsCore.PLAIN_FILTER_LABELS[i]);
                 b.setSingleLine(false);
                 b.setOnClickListener(v -> {
                     filter = f;
@@ -106,38 +125,99 @@ public final class PayCenterUi {
                 filterBtns.add(b);
                 line.addView(b);
             }
-            listCard.addView(line);
+            tradeBody.addView(line);
         }
         listBox = new LinearLayout(activity);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        listCard.addView(listBox);
+        tradeBody.addView(listBox);
+        TextView trendTitle = UiKit.label(activity, "近7天每天收到多少",
+                14, true, UiKit.textPrimary(activity));
+        trendTitle.setSingleLine(false);
+        trendTitle.setPadding(0, dp(14), 0, 0);
+        tradeBody.addView(trendTitle);
+        trendBox = new LinearLayout(activity);
+        trendBox.setOrientation(LinearLayout.VERTICAL);
+        tradeBody.addView(trendBox);
         restyleFilters();
 
-        LinearLayout stateCard = UiKit.card(activity, root,
-                "监听与配置");
+        LinearLayout checkBody = foldGroup(root, "开通检查",
+                "pay-fold-check");
+        TextView checkHint = UiKit.label(activity,
+                "收款能不能用，就看下面几项。哪项没开好，"
+                        + "点按钮进去按提示开。",
+                13.5f, false, UiKit.textMuted(activity));
+        checkHint.setSingleLine(false);
+        checkHint.setPadding(0, dp(8), 0, 0);
+        checkBody.addView(checkHint);
         listenerText = UiKit.label(activity, "", 14, false,
                 UiKit.textPrimary(activity));
         listenerText.setSingleLine(false);
         listenerText.setPadding(0, dp(8), 0, 0);
-        stateCard.addView(listenerText);
-        Button setupBtn = UiKit.smallButton(activity,
-                "去收款中心开通 / 检查");
+        checkBody.addView(listenerText);
+        Button setupBtn = UiKit.smallButton(activity, "打开开通检查");
         setupBtn.setSingleLine(false);
         setupBtn.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         setupBtn.setOnClickListener(v -> PayWatchUi.show(activity));
-        stateCard.addView(setupBtn);
+        checkBody.addView(setupBtn);
 
-        LinearLayout logCard = UiKit.card(activity, root, "交易日志");
+        LinearLayout setBody = foldGroup(root, "设置", "pay-fold-set");
+        TextView setHint = UiKit.label(activity,
+                "收款码、绑定的商城、手动确认都在收款中心里。",
+                13.5f, false, UiKit.textMuted(activity));
+        setHint.setSingleLine(false);
+        setHint.setPadding(0, dp(8), 0, 0);
+        setBody.addView(setHint);
+        Button centreBtn = UiKit.smallButton(activity, "打开收款中心");
+        centreBtn.setSingleLine(false);
+        centreBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        centreBtn.setOnClickListener(v -> PayWatchUi.show(activity));
+        setBody.addView(centreBtn);
+        TextView logTitle = UiKit.label(activity, "最近的记录",
+                14, true, UiKit.textPrimary(activity));
+        logTitle.setSingleLine(false);
+        logTitle.setPadding(0, dp(14), 0, 0);
+        setBody.addView(logTitle);
         logText = UiKit.label(activity, "", 13, false,
                 UiKit.textMuted(activity));
         logText.setSingleLine(false);
         logText.setTextIsSelectable(true);
         logText.setPadding(0, dp(8), 0, 0);
-        logCard.addView(logText);
+        setBody.addView(logText);
 
         refresh();
+    }
+
+    /** Collapsed-by-default group; open state remembered. */
+    private LinearLayout foldGroup(LinearLayout root, String title,
+            String prefKey) {
+        LinearLayout card = UiKit.card(activity, root, "");
+        boolean open = activity.getSharedPreferences("pay_ui",
+                Context.MODE_PRIVATE).getBoolean(prefKey, false);
+        Button head = UiKit.smallButton(activity,
+                (open ? "▾ " : "▸ ") + title);
+        head.setSingleLine(false);
+        head.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        head.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(head);
+        LinearLayout body = new LinearLayout(activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setVisibility(open ? View.VISIBLE : View.GONE);
+        card.addView(body);
+        head.setOnClickListener(v -> {
+            boolean now = body.getVisibility() != View.VISIBLE;
+            body.setVisibility(now ? View.VISIBLE : View.GONE);
+            head.setText((now ? "▾ " : "▸ ") + title);
+            activity.getSharedPreferences("pay_ui",
+                    Context.MODE_PRIVATE).edit()
+                    .putBoolean(prefKey, now).apply();
+        });
+        return body;
     }
 
     private void restyleFilters() {
@@ -148,12 +228,16 @@ public final class PayCenterUi {
     }
 
     public void refresh() {
-        if (headlineText == null) return;
+        if (statusText == null) return;
         try {
             PayQrCore.Today today = PayWatch.todaySummary(activity);
             PayOutboxCore.Stats stats = PayWatch.payStats(activity);
             List<PayOutboxCore.Event> events =
                     PayWatch.outboxEvents(activity);
+            boolean enabled = PayWatch.enabled(activity);
+            boolean access = PayWatch.notificationAccessGranted(
+                    activity);
+            boolean connected = PayWatch.listenerConnected();
             // Signature gate: the 5s ticker must not rebuild the
             // list under the user's finger when nothing changed.
             StringBuilder sig = new StringBuilder()
@@ -162,45 +246,59 @@ public final class PayCenterUi {
                     .append(stats.waiting).append('|')
                     .append(stats.manual).append('|')
                     .append(stats.failed).append('|')
-                    .append(PayWatch.listenerConnected()).append('|')
-                    .append(PayWatch.records(activity).size());
+                    .append(enabled).append(access).append(connected)
+                    .append('|').append(PayWatch.records(activity).size());
             for (PayOutboxCore.Event e : events) {
                 sig.append('|').append(e.id).append(e.state);
             }
             if (sig.toString().equals(lastSig)) return;
             lastSig = sig.toString();
+
+            boolean healthy = PayAnalyticsCore.plainHealthy(
+                    enabled, access, connected);
+            UiKit.setTextIfChanged(statusText,
+                    PayAnalyticsCore.plainStatusLine(
+                            enabled, access, connected));
+            UiKit.setTextColorIfChanged(statusText, healthy
+                    ? UiKit.success(activity)
+                    : UiKit.warning(activity));
+            String fix = PayAnalyticsCore.plainFixLabel(
+                    enabled, access, connected);
+            fixBtn.setVisibility(fix.isEmpty()
+                    ? View.GONE : View.VISIBLE);
+            if (!fix.isEmpty()) UiKit.setTextIfChanged(fixBtn, fix);
+
+            String pending = PayAnalyticsCore.plainPendingLine(
+                    stats.waiting, stats.manual, stats.failed);
+            UiKit.setTextIfChanged(pendingText, pending.isEmpty()
+                    ? "没有要你处理的事，放心。"
+                    : pending + "。到账记录不会丢。");
+            pendingBtn.setVisibility(stats.anomaly() == 0
+                    ? View.GONE : View.VISIBLE);
+
+            UiKit.setTextIfChanged(todayMoney,
+                    DashboardCore.formatMoneyCents(today.cents));
             String split = today.channelSplitComplete()
                     || today.count == 0
                     ? "微信 " + DashboardCore.formatMoneyCents(
                             today.wechatCents)
                             + " · " + today.wechatCount + " 笔"
-                            + "\n支付宝 "
+                            + "　支付宝 "
                             + DashboardCore.formatMoneyCents(
                                     today.alipayCents)
                             + " · " + today.alipayCount + " 笔"
-                    : "微信 / 支付宝分开的数暂时不可用";
-            UiKit.setTextIfChanged(headlineText,
-                    "今日收款 " + DashboardCore.formatMoneyCents(
-                            today.cents)
-                            + " · " + today.count + " 笔"
-                            + "\n今日自动确认 " + today.count + " 笔"
+                    : "微信 / 支付宝分开的数暂时看不到";
+            UiKit.setTextIfChanged(todayDetail,
+                    "今天自动确认 " + today.count + " 笔"
                             + "（人工确认不计入）\n" + split);
-            UiKit.setTextIfChanged(anomalyText,
-                    "待匹配 " + stats.waiting
-                            + " 笔 · 待人工 " + stats.manual
-                            + " 笔 · 回调失败 " + stats.failed + " 笔"
-                            + (stats.anomaly() == 0
-                                    ? "\n现在没有需要你处理的收款。"
-                                    : "\n点「打开收款中心」处理，"
-                                            + "到账记录不会丢。"));
             renderTrend(events);
             renderList(events);
             renderState();
             renderLog();
         } catch (Exception e) {
-            UiKit.setTextIfChanged(headlineText,
-                    "收款数据暂时读不到，稍后再看。");
-            UiKit.setTextIfChanged(anomalyText, "");
+            UiKit.setTextIfChanged(statusText,
+                    "收款情况暂时看不到，稍后再打开。");
+            fixBtn.setVisibility(View.GONE);
         }
     }
 
@@ -259,7 +357,7 @@ public final class PayCenterUi {
         }
         trendBox.addView(bars);
         TextView note = UiKit.label(activity,
-                "只统计自动确认到账；人工确认不进入趋势。",
+                "只算自动确认的，你手动确认的不算进来。",
                 11.5f, false, UiKit.textMuted(activity));
         note.setSingleLine(false);
         note.setPadding(0, dp(6), 0, 0);
@@ -272,7 +370,7 @@ public final class PayCenterUi {
                 PayAnalyticsCore.filter(events, filter);
         if (shown.isEmpty()) {
             TextView tv = UiKit.label(activity,
-                    "这个筛选下暂无交易。", 13.5f, false,
+                    "这里还没有记录。", 13.5f, false,
                     UiKit.textMuted(activity));
             tv.setSingleLine(false);
             tv.setPadding(0, dp(8), 0, 0);
@@ -289,7 +387,7 @@ public final class PayCenterUi {
             StringBuilder sb = new StringBuilder();
             sb.append(e.channelLabel()).append(" ¥")
                     .append(e.amountYuan()).append(" · ")
-                    .append(PayAnalyticsCore.stateLabel(e));
+                    .append(PayAnalyticsCore.plainStateLabel(e));
             if (at > 0) {
                 sb.append("\n").append(fmt.format(new Date(at)));
             }
@@ -319,7 +417,7 @@ public final class PayCenterUi {
         }
         if (shown.size() > cap) {
             TextView more = UiKit.label(activity,
-                    "只显示最近 " + cap + " 笔，全部记录在收款中心。",
+                    "只显示最近 " + cap + " 笔，全部记录点开「设置」里的收款中心看。",
                     12, false, UiKit.textMuted(activity));
             more.setSingleLine(false);
             more.setPadding(0, dp(8), 0, 0);
@@ -333,16 +431,18 @@ public final class PayCenterUi {
                 activity);
         boolean connected = PayWatch.listenerConnected();
         StringBuilder sb = new StringBuilder();
-        sb.append("收款监听：").append(enabled ? "已开启" : "未开启")
-                .append("\n通知使用权：")
-                .append(access ? "已允许" : "未允许（读不到到账通知）")
-                .append("\n监听连接：")
-                .append(connected ? "已连接" : "未连接");
+        sb.append(enabled ? "✓ 收款开关：开着" : "✗ 收款开关：没打开")
+                .append("\n").append(access
+                        ? "✓ 到账通知：允许看了"
+                        : "✗ 到账通知：还没允许，收了钱 APP 不知道")
+                .append("\n").append(connected
+                        ? "✓ 收款连接：连上了"
+                        : "✗ 收款连接：没连上，听不到到账");
         String heartbeat = PayWatch.listenerHeartbeatLine();
         if (heartbeat != null && !heartbeat.isEmpty()) {
             sb.append("\n").append(heartbeat);
         }
-        sb.append("\n支付配置：").append(PayWatchUi.summary(activity));
+        sb.append("\n收款码和商城：").append(PayWatchUi.summary(activity));
         UiKit.setTextIfChanged(listenerText, sb.toString());
     }
 
@@ -350,7 +450,7 @@ public final class PayCenterUi {
         List<String> records = PayWatch.records(activity);
         if (records.isEmpty()) {
             UiKit.setTextIfChanged(logText,
-                    "暂无交易日志。收到到账通知后会记在这里。");
+                    "还没有记录。收到到账通知后会记在这里。");
             return;
         }
         StringBuilder sb = new StringBuilder();
