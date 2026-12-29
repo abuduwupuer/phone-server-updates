@@ -19,6 +19,10 @@ public class BootReceiver extends BroadcastReceiver {
         // delivered even when the server itself does not autostart
         // (the drain defers until the site is running).
         try { PayWatch.kickOutbox(context); } catch (Throwable ignored) { }
+        // v4.1.4:开机/更新后自动拉起收款监听（不依赖网站自启）。
+        try { PayHeal.ensureConnected(context,
+                booted ? "开机" : "应用更新"); }
+        catch (Throwable ignored) { }
         try {
             if (booted && !AppState.autostart(context)) return;
             if (!AppState.wasRunning(context)) return;
