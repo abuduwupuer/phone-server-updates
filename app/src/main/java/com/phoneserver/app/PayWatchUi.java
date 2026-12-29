@@ -488,7 +488,7 @@ public final class PayWatchUi {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("收款系统（上传收款码·自动确认）")
+                .setTitle("收款中心（上传收款码·自动确认）")
                 .setView(scroll)
                 .setPositiveButton("完成", null)
                 .create();
