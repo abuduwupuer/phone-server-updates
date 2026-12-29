@@ -516,6 +516,116 @@ public final class PayOutboxCore {
         return out;
     }
 
+    // ---- v3.7.0 收款中心统计 (real outbox numbers) ----
+
+    /**
+     * Live counts from the durable outbox, for the payment
+     * centre statistics block. Every number is a count of
+     * real recorded receipts in that state right now - never
+     * an estimate. 待匹配 = shop processed but matched no
+     * order (MANUAL); 回调失败 = retry budget exhausted
+     * (FAILED); 异常 = both together (needs a human);
+     * 等待确认 = still retrying automatically.
+     */
+    public static final class Stats {
+        public int waiting;       // PENDING + SENDING
+        public int manual;        // MANUAL 待匹配/待人工
+        public int failed;        // FAILED 回调失败
+        public int doneKept;      // DONE still on disk
+        public int manualResolved; // RESOLVED via workbench confirm
+        public long waitingCents;
+        public long manualCents;
+        public long failedCents;
+
+        public int anomaly() { return manual + failed; }
+        public long anomalyCents() {
+            return manualCents + failedCents;
+        }
+    }
+
+    public static Stats stats(List<Event> events) {
+        Stats st = new Stats();
+        if (events == null) return st;
+        for (Event e : events) {
+            if (e == null) continue;
+            switch (e.state) {
+                case PENDING:
+                case SENDING:
+                    st.waiting++;
+                    st.waitingCents += e.amountCents;
+                    break;
+                case MANUAL:
+                    st.manual++;
+                    st.manualCents += e.amountCents;
+                    break;
+                case FAILED:
+                    st.failed++;
+                    st.failedCents += e.amountCents;
+                    break;
+                case DONE:
+                    st.doneKept++;
+                    break;
+                case RESOLVED:
+                    if (e.confirmed) st.manualResolved++;
+                    break;
+                default:
+                    break;
+            }
+        }
+        return st;
+    }
+
+    /**
+     * Statistics block text for the payment centre. Today
+     * totals come from PayQrCore.Today (auto-confirmed only,
+     * with the channel split when it covers every receipt);
+     * the rest is the live outbox state. Listening status is
+     * composed by the UI from real phone state and appended.
+     */
+    public static String statsText(PayQrCore.Today today,
+                                   Stats st) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("今日自动确认：").append(today.count)
+                .append(" 笔，共 ¥").append(today.amountYuan());
+        if (today.count > 0 && today.channelSplitComplete()) {
+            sb.append("\n其中微信 ").append(today.wechatCount)
+                    .append(" 笔 ¥")
+                    .append(PayWatchCore.formatCents(
+                            today.wechatCents))
+                    .append("，支付宝 ").append(today.alipayCount)
+                    .append(" 笔 ¥")
+                    .append(PayWatchCore.formatCents(
+                            today.alipayCents));
+        } else if (today.count > 0) {
+            sb.append("（分渠道统计从本次更新后开始记）");
+        }
+        sb.append("\n待匹配（商城没匹配到订单）：")
+                .append(st.manual).append(" 笔");
+        if (st.manual > 0) {
+            sb.append("，共 ¥").append(
+                    PayWatchCore.formatCents(st.manualCents));
+        }
+        sb.append("\n回调失败（多次重试没连上商城）：")
+                .append(st.failed).append(" 笔");
+        if (st.failed > 0) {
+            sb.append("，共 ¥").append(
+                    PayWatchCore.formatCents(st.failedCents));
+        }
+        sb.append("\n异常待处理合计：").append(st.anomaly())
+                .append(" 笔");
+        if (st.manualResolved > 0) {
+            sb.append("\n已人工确认（不算进上面的自动确认）：")
+                    .append(st.manualResolved).append(" 笔");
+        }
+        sb.append("\n等待自动确认：").append(st.waiting)
+                .append(" 笔");
+        if (st.waiting > 0) {
+            sb.append("，共 ¥").append(
+                    PayWatchCore.formatCents(st.waitingCents));
+        }
+        return sb.toString();
+    }
+
     private static String safe(String s) {
         if (s == null) return "";
         return s.replace('|', ' ').replace('\n', ' ').trim();
