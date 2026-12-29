@@ -1,0 +1,819 @@
+package com.phoneserver.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import com.phoneserver.app.core.AiDiagCore;
+import com.phoneserver.app.core.CapabilityCore;
+import com.phoneserver.app.core.HistoryCore;
+import com.phoneserver.app.core.MonitorCore;
+import com.phoneserver.app.core.SiteConfig;
+import com.phoneserver.app.core.SiteStore;
+import com.phoneserver.app.core.SmtpCore;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * v4.1 stage 2: capability centre — the ten items.
+ * Each item is real (backed by CapabilityRunner/CapabilityCore)
+ * or explicitly marked 规划中； no fake pages. Destructive or
+ * public-exposure actions are never one-tap: template deploy
+ * creates a NEW site, WebDAV/SMTP go to the user's own
+ * accounts, remote management stays loopback-only.
+ */
+public final class CapabilityUi {
+
+    public interface Nav {
+        void back();
+        void monitorRuntime();
+        void monitorFiles();
+        void sitesBackup();
+        void ai();
+    }
+
+    private final Activity activity;
+    private final Nav nav;
+    private LinearLayout rootBox;
+
+    public CapabilityUi(Activity activity, Nav nav) {
+        this.activity = activity;
+        this.nav = nav;
+    }
+
+    private int dp(int v) { return UiKit.dp(activity, v); }
+    private boolean alive() {
+        return !activity.isDestroyed() && !activity.isFinishing();
+    }
+
+    public void build(LinearLayout root) {
+        rootBox = root;
+        rebuild();
+    }
+
+    public void refresh() {
+        if (rootBox != null) rebuild();
+    }
+
+    private void rebuild() {
+        rootBox.removeAllViews();
+        LinearLayout head = UiKit.card(activity, rootBox, "能力中心");
+        TextView intro = UiKit.label(activity,
+                "十项能力逐项列在这里：能用的直接用，规划中的会明说，"
+                        + "不做假页面。所有配置默认关、只连你自己的账号。",
+                13.5f, false, UiKit.textMuted(activity));
+        intro.setSingleLine(false);
+        intro.setPadding(0, dp(8), 0, 0);
+        head.addView(intro);
+        Button back = UiKit.smallButton(activity, "返回工作台");
+        back.setSingleLine(false);
+        back.setOnClickListener(v -> nav.back());
+        head.addView(back);
+
+        cronCard();
+        healthCard();
+        webDavCard();
+        remoteCard();
+        templateCard();
+        trafficCard();
+        resourceCard();
+        smtpAlertCard();
+        securityCard();
+        pluginCard();
+    }
+
+    private LinearLayout itemCard(int index) {
+        LinearLayout card = UiKit.card(activity, rootBox,
+                (index + 1) + ". " + CapabilityCore.ITEMS[index]);
+        TextView status = UiKit.label(activity,
+                "状态：" + CapabilityCore.ITEM_STATUS[index], 12.5f,
+                false, UiKit.accent(activity));
+        status.setSingleLine(false);
+        status.setPadding(0, dp(6), 0, 0);
+        card.addView(status);
+        return card;
+    }
+
+    private TextView body(LinearLayout card, String text) {
+        TextView tv = UiKit.label(activity, text, 13.5f, false,
+                UiKit.textPrimary(activity));
+        tv.setSingleLine(false);
+        tv.setPadding(0, dp(8), 0, 0);
+        card.addView(tv);
+        return tv;
+    }
+
+    private Button action(LinearLayout card, String label,
+                          Runnable run) {
+        Button b = UiKit.smallButton(activity, label);
+        b.setSingleLine(false);
+        b.setOnClickListener(v -> run.run());
+        card.addView(b);
+        return b;
+    }
+
+    private void bg(String title, java.util.concurrent.Callable<String> work) {
+        UiKit.toast(activity, title + "，稍等…");
+        Handler handler = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            String result;
+            try {
+                result = work.call();
+            } catch (Exception e) {
+                result = title + "没成功（已拦下，不影响网站运行）。";
+            }
+            final String shown = result;
+            handler.post(() -> {
+                if (!alive()) return;
+                new AlertDialog.Builder(activity)
+                        .setTitle(title)
+                        .setMessage(shown)
+                        .setPositiveButton("知道了", null)
+                        .show();
+                rebuild();
+            });
+        }, "capability-bg").start();
+    }
+
+    // ---- 1. cron task centre ---------------------------------------
+
+    private void cronCard() {
+        LinearLayout card = itemCard(0);
+        StringBuilder sb = new StringBuilder();
+        sb.append("服务器运行时按间隔执行站点里的 PHP 脚本，"
+                + "结果记在监控记录。");
+        try {
+            SiteStore store = store();
+            SiteStore.Site site = store.loadSite(
+                    AppState.currentSiteId(activity));
+            if (site != null) {
+                SiteConfig cfg = SiteConfig.load(
+                        store.siteDirOf(site));
+                sb.append("\n站点自带定时任务：")
+                        .append(com.phoneserver.app.core.CronCore
+                                .describe(cfg.cronScript,
+                                        cfg.cronIntervalMin));
+            }
+        } catch (Throwable ignored) { }
+        List<CapabilityCore.CronTask> tasks =
+                CapabilityRunner.tasks(activity);
+        if (tasks.isEmpty()) {
+            sb.append("\n还没有额外任务。");
+        } else {
+            SimpleDateFormat fmt = new SimpleDateFormat(
+                    "MM-dd HH:mm", Locale.ROOT);
+            for (CapabilityCore.CronTask t : tasks) {
+                sb.append("\n· ").append(t.name).append("：每 ")
+                        .append(t.intervalMin).append(" 分钟运行 ")
+                        .append(t.script)
+                        .append(t.enabled ? "" : "（已停用）");
+                if (t.lastRunMs > 0) {
+                    sb.append("\n  上次 ")
+                            .append(fmt.format(new Date(t.lastRunMs)));
+                    if (!t.lastResult.isEmpty()) {
+                        sb.append(" · ").append(t.lastResult);
+                    }
+                }
+            }
+        }
+        body(card, sb.toString());
+        LinearLayout row = UiKit.row(activity);
+        Button add = UiKit.smallButton(activity, "添加定时任务");
+        add.setSingleLine(false);
+        add.setOnClickListener(v -> addTaskDialog());
+        Button manage = UiKit.smallButton(activity, "管理任务");
+        manage.setSingleLine(false);
+        manage.setOnClickListener(v -> manageTasksDialog());
+        row.addView(add);
+        row.addView(manage);
+        card.addView(row);
+        UiKit.help(activity, card, "cap-cron",
+                "脚本必须是当前网站里的 .php 文件。服务器停止时"
+                        + "任务不运行；重启后到期任务会补跑一次。"
+                        + "不要把删除数据、发卡这类高风险脚本挂定时，"
+                        + "先手动跑通再挂。");
+    }
+
+    private void addTaskDialog() {
+        LinearLayout box = dialogBox();
+        EditText name = input(box, "任务名，比如 清理过期订单");
+        EditText script = input(box, "脚本路径，比如 cron.php");
+        EditText interval = input(box, "间隔分钟，比如 60");
+        interval.setInputType(InputType.TYPE_CLASS_NUMBER);
+        new AlertDialog.Builder(activity)
+                .setTitle("添加定时任务")
+                .setView(box)
+                .setPositiveButton("保存", (d, w) -> {
+                    CapabilityCore.CronTask t =
+                            new CapabilityCore.CronTask();
+                    t.name = name.getText().toString().trim();
+                    t.script = script.getText().toString().trim();
+                    t.intervalMin = parseInt(
+                            interval.getText().toString(), 0);
+                    String err = CapabilityCore.validateTask(t);
+                    if (!err.isEmpty()) {
+                        UiKit.toast(activity, err);
+                        return;
+                    }
+                    List<CapabilityCore.CronTask> tasks =
+                            CapabilityRunner.tasks(activity);
+                    if (tasks.size() >= CapabilityCore.MAX_TASKS) {
+                        UiKit.toast(activity, "任务太多了，先删几个。");
+                        return;
+                    }
+                    tasks.add(t);
+                    CapabilityRunner.saveTasks(activity, tasks);
+                    UiKit.toast(activity, "定时任务已保存，"
+                            + "服务器运行时会自动执行。");
+                    rebuild();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void manageTasksDialog() {
+        List<CapabilityCore.CronTask> tasks =
+                CapabilityRunner.tasks(activity);
+        if (tasks.isEmpty()) {
+            UiKit.toast(activity, "还没有额外任务，先添加一个。");
+            return;
+        }
+        String[] labels = new String[tasks.size()];
+        for (int i = 0; i < tasks.size(); i++) {
+            CapabilityCore.CronTask t = tasks.get(i);
+            labels[i] = t.name + "（" + t.script + "，每"
+                    + t.intervalMin + "分钟"
+                    + (t.enabled ? "" : "，已停用") + "）";
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("管理定时任务")
+                .setItems(labels, (d, which) -> {
+                    CapabilityCore.CronTask t = tasks.get(which);
+                    new AlertDialog.Builder(activity)
+                            .setTitle(t.name)
+                            .setMessage("脚本 " + t.script + "，每 "
+                                    + t.intervalMin + " 分钟。"
+                                    + (t.lastResult.isEmpty() ? ""
+                                            : "\n上次结果："
+                                                    + t.lastResult))
+                            .setPositiveButton(t.enabled
+                                    ? "停用" : "启用", (d2, w2) -> {
+                                t.enabled = !t.enabled;
+                                CapabilityRunner.saveTasks(
+                                        activity, tasks);
+                                rebuild();
+                            })
+                            .setNeutralButton("删除任务", (d2, w2) -> {
+                                tasks.remove(which);
+                                CapabilityRunner.saveTasks(
+                                        activity, tasks);
+                                UiKit.toast(activity, "任务已删除。");
+                                rebuild();
+                            })
+                            .setNegativeButton("取消", null)
+                            .show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    // ---- 2. health check ---------------------------------------------
+
+    private void healthCard() {
+        LinearLayout card = itemCard(1);
+        boolean on = AppState.safeBoolean(activity,
+                CapabilityRunner.PREF_HEALTH_ON, false);
+        int interval = AppState.safeInt(activity,
+                CapabilityRunner.PREF_HEALTH_INTERVAL, 5);
+        String state = AppState.safeString(activity,
+                CapabilityRunner.PREF_HEALTH_STATE, "");
+        String stateText = "还没检查过";
+        try {
+            if (!state.isEmpty()) {
+                stateText = CapabilityCore.healthLabel(
+                        CapabilityCore.Health.valueOf(state));
+            }
+        } catch (Exception ignored) { }
+        body(card, "服务器运行时每 " + interval
+                + " 分钟探一次本机网站；打不开时通知+记历史，"
+                + "恢复时再通知一次。当前：" + stateText + "。");
+        Switch toggle = switchRow(card, "开启自动健康检查", on,
+                checked -> AppState.prefs(activity).edit()
+                        .putBoolean(CapabilityRunner.PREF_HEALTH_ON,
+                                checked).apply());
+        LinearLayout row = UiKit.row(activity);
+        Button now = UiKit.smallButton(activity, "现在检查一次");
+        now.setSingleLine(false);
+        now.setOnClickListener(v -> bg("网站健康检查", () ->
+                CapabilityRunner.probeSite(activity).line));
+        Button intervalBtn = UiKit.smallButton(activity,
+                "检查间隔：" + interval + "分钟");
+        intervalBtn.setSingleLine(false);
+        intervalBtn.setOnClickListener(v -> {
+            int[] options = {1, 5, 15, 30, 60};
+            String[] labels = {"1分钟", "5分钟", "15分钟",
+                    "30分钟", "60分钟"};
+            new AlertDialog.Builder(activity)
+                    .setTitle("健康检查间隔")
+                    .setItems(labels, (d, which) -> {
+                        AppState.prefs(activity).edit().putInt(
+                                CapabilityRunner
+                                        .PREF_HEALTH_INTERVAL,
+                                options[which]).apply();
+                        rebuild();
+                    })
+                    .show();
+        });
+        row.addView(now);
+        row.addView(intervalBtn);
+        card.addView(row);
+    }
+
+    // ---- 3. WebDAV -----------------------------------------------------
+
+    private void webDavCard() {
+        LinearLayout card = itemCard(2);
+        String url = AppState.safeString(activity,
+                CapabilityRunner.PREF_WEBDAV_URL, "");
+        long last = AppState.safeLong(activity,
+                CapabilityRunner.PREF_WEBDAV_LAST, 0);
+        body(card, (url.isEmpty()
+                ? "还没配 WebDAV。填你自己的网盘/NAS 地址，"
+                        + "把最新整站备份上传异地保存。"
+                : "已配地址（账号密码不显示）。")
+                + (last > 0 ? "\n上次上传成功："
+                        + new SimpleDateFormat("MM-dd HH:mm",
+                                Locale.ROOT).format(new Date(last))
+                        : "\n还没上传成功过。")
+                + "\n备份含全部数据，WebDAV 账号要像密码一样保管；"
+                + "公网地址必须 https。");
+        LinearLayout row = UiKit.row(activity);
+        Button config = UiKit.smallButton(activity, "配置 WebDAV");
+        config.setSingleLine(false);
+        config.setOnClickListener(v -> webDavDialog());
+        Button upload = UiKit.smallButton(activity,
+                "上传最新备份");
+        upload.setSingleLine(false);
+        upload.setOnClickListener(v -> bg("WebDAV 异地备份", () ->
+                CapabilityRunner.uploadLatestToWebDav(activity)));
+        row.addView(config);
+        row.addView(upload);
+        card.addView(row);
+        action(card, "先去备份一次", nav::sitesBackup);
+    }
+
+    private void webDavDialog() {
+        LinearLayout box = dialogBox();
+        EditText url = input(box, "WebDAV 地址 https://…/dav/");
+        url.setText(AppState.safeString(activity,
+                CapabilityRunner.PREF_WEBDAV_URL, ""));
+        EditText user = input(box, "WebDAV 账号");
+        user.setText(AppState.safeString(activity,
+                CapabilityRunner.PREF_WEBDAV_USER, ""));
+        boolean hasPass = SecureStore.has(activity,
+                SecureStore.WEBDAV_PASSWORD);
+        EditText pass = input(box, hasPass
+                ? "应用密码已保存（不显示，留空=不改）"
+                : "应用密码（加密保存，不显示）");
+        pass.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        new AlertDialog.Builder(activity)
+                .setTitle("配置 WebDAV 异地备份")
+                .setView(box)
+                .setPositiveButton("保存", (d, w) -> {
+                    String u = url.getText().toString().trim();
+                    String err = CapabilityCore.webDavUrlError(u);
+                    if (!err.isEmpty()) {
+                        UiKit.toast(activity, err);
+                        return;
+                    }
+                    String typed = pass.getText().toString();
+                    if (!typed.isEmpty() && !SecureStore.put(
+                            activity, SecureStore.WEBDAV_PASSWORD,
+                            typed)) {
+                        UiKit.toast(activity,
+                                "密码加密保存失败，没有存上。");
+                        return;
+                    }
+                    AppState.prefs(activity).edit()
+                            .putString(CapabilityRunner
+                                    .PREF_WEBDAV_URL, u)
+                            .putString(CapabilityRunner
+                                    .PREF_WEBDAV_USER,
+                                    user.getText().toString().trim())
+                            .apply();
+                    UiKit.toast(activity, "WebDAV 配置已保存。");
+                    rebuild();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    // ---- 4. secure remote management -----------------------------------
+
+    private void remoteCard() {
+        LinearLayout card = itemCard(3);
+        body(card, "浏览器管理页只在本机回环地址打开，令牌登录、"
+                + "会话过期、失败锁定；FTP 传文件在监控→文件。"
+                + "\n公网远程管理规划中：把管理入口暴露到公网"
+                + "风险太高，在有可靠的身份验证和加密通道之前"
+                + "不做假入口。需要异地看状态时用通知和邮件告警。");
+        LinearLayout row = UiKit.row(activity);
+        Button files = UiKit.smallButton(activity,
+                "去文件（FTP/管理页）");
+        files.setSingleLine(false);
+        files.setOnClickListener(v -> nav.monitorFiles());
+        Button runtime = UiKit.smallButton(activity, "去运行环境");
+        runtime.setSingleLine(false);
+        runtime.setOnClickListener(v -> nav.monitorRuntime());
+        row.addView(files);
+        row.addView(runtime);
+        card.addView(row);
+    }
+
+    // ---- 5. templates ----------------------------------------------------
+
+    private void templateCard() {
+        LinearLayout card = itemCard(4);
+        for (CapabilityCore.Template t :
+                CapabilityCore.templates()) {
+            body(card, "· " + t.name + "\n" + t.note);
+            Button deploy = UiKit.smallButton(activity,
+                    "部署「" + t.name + "」为新网站");
+            deploy.setSingleLine(false);
+            deploy.setOnClickListener(v ->
+                    new AlertDialog.Builder(activity)
+                            .setTitle("部署模板")
+                            .setMessage("会新建一个网站并切换为当前"
+                                    + "网站，原网站和数据不会被覆盖。"
+                                    + "确定部署「" + t.name + "」？")
+                            .setPositiveButton("部署", (d, w) ->
+                                    bg("部署模板", () ->
+                                            deployTemplate(t.id)))
+                            .setNegativeButton("取消", null)
+                            .show());
+            card.addView(deploy);
+        }
+    }
+
+    private String deployTemplate(String id) {
+        if ("faka".equals(id)) {
+            return CapabilityRunner.deployFakaTemplate(activity);
+        }
+        return CapabilityRunner.deployBlankTemplate(activity,
+                "php-blank".equals(id));
+    }
+
+    // ---- 6. traffic --------------------------------------------------------
+
+    private void trafficCard() {
+        LinearLayout card = itemCard(5);
+        CapabilityCore.Traffic t = CapabilityCore.traffic(
+                HistoryLog.readLines(activity, HistoryCore.MAX_LINES),
+                System.currentTimeMillis());
+        body(card, "访问（外部访客打开页面，不含图片样式）：\n"
+                + "近1小时 " + t.visits1h + " 次 · 近24小时 "
+                + t.visits24h + " 次 · 近7天 " + t.visits7d + " 次"
+                + "\n今日外部访问 "
+                + VisitStats.todayExternal(activity)
+                + " · 累计外部访问 "
+                + VisitStats.totalExternal(activity)
+                + "\n近24小时：收款事件 " + t.pay24h
+                + " · 通道事件 " + t.channel24h
+                + " · 异常事件 " + t.anomaly24h
+                + "\n数字来自本机真实记录，没有记录就显示 0。");
+        action(card, "看监控趋势", nav::monitorRuntime);
+    }
+
+    // ---- 7. resource warnings ----------------------------------------------
+
+    private void resourceCard() {
+        LinearLayout card = itemCard(6);
+        MonitorCore.Thresholds t =
+                CapabilityRunner.thresholds(activity);
+        MonitorCore.Sample now = MetricsStore.readNow(activity);
+        List<String> warnings = MonitorCore.resourceWarnings(now, t);
+        body(card, "预警线：内存 ≥" + t.memPct + "% · 剩余空间 <"
+                + t.storageFreeMb + "MB · 本应用 CPU ≥" + t.cpuPct
+                + "%。到线时通知+记历史（配了邮件告警会发邮件）。"
+                + "\n当前：内存 " + pct(now.memPct) + " · 剩余 "
+                + (now.storageFreeMb >= 0
+                        ? now.storageFreeMb + "MB" : "暂不可用")
+                + " · CPU " + pct(now.cpuPct)
+                + (warnings.isEmpty() ? "\n现在没有资源预警。"
+                        : "\n预警中：\n· "
+                                + String.join("\n· ", warnings))
+                + "\nPHP 内存/上传等硬限制在站点 PHP 设置里改，"
+                + "这里不自动停网站，避免误杀正在营业的商城。");
+        action(card, "调整预警线", this::thresholdDialog);
+    }
+
+    private String pct(int v) {
+        return v >= 0 ? v + "%" : "暂不可用";
+    }
+
+    private void thresholdDialog() {
+        MonitorCore.Thresholds t =
+                CapabilityRunner.thresholds(activity);
+        LinearLayout box = dialogBox();
+        EditText mem = input(box, "内存预警线 %（50~99）");
+        mem.setText(String.valueOf(t.memPct));
+        mem.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText free = input(box, "剩余空间预警线 MB");
+        free.setText(String.valueOf(t.storageFreeMb));
+        free.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText cpu = input(box, "CPU 预警线 %");
+        cpu.setText(String.valueOf(t.cpuPct));
+        cpu.setInputType(InputType.TYPE_CLASS_NUMBER);
+        new AlertDialog.Builder(activity)
+                .setTitle("资源预警线")
+                .setView(box)
+                .setPositiveButton("保存", (d, w) -> {
+                    AppState.prefs(activity).edit()
+                            .putInt(CapabilityRunner.PREF_MEM_WARN,
+                                    parseInt(mem.getText()
+                                            .toString(), 90))
+                            .putInt(CapabilityRunner.PREF_FREE_WARN,
+                                    parseInt(free.getText()
+                                            .toString(), 500))
+                            .putInt(CapabilityRunner.PREF_CPU_WARN,
+                                    parseInt(cpu.getText()
+                                            .toString(), 90))
+                            .apply();
+                    UiKit.toast(activity, "预警线已保存。");
+                    rebuild();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    // ---- 8. SMTP alerts ------------------------------------------------------
+
+    private void smtpAlertCard() {
+        LinearLayout card = itemCard(7);
+        boolean on = AppState.safeBoolean(activity,
+                CapabilityRunner.PREF_ALERT_ON, false);
+        String to = AppState.safeString(activity,
+                CapabilityRunner.PREF_ALERT_TO, "");
+        SmtpCore.Config cfg = V2Manager.smtpConfig(activity);
+        String smtpErr = SmtpCore.validate(cfg);
+        body(card, "网站打不开、资源预警等异常时发邮件到你邮箱，"
+                + "同类告警 30 分钟内只发一封。"
+                + "\n发信邮箱（SMTP）："
+                + (smtpErr == null ? "已配好" : "还没配好（"
+                        + smtpErr + "）在监控→文件→发邮件里配")
+                + "\n告警收件人：" + (to.isEmpty() ? "还没填" : to));
+        switchRow(card, "开启邮件告警", on, checked ->
+                AppState.prefs(activity).edit().putBoolean(
+                        CapabilityRunner.PREF_ALERT_ON, checked)
+                        .apply());
+        LinearLayout row = UiKit.row(activity);
+        Button config = UiKit.smallButton(activity, "填收件邮箱");
+        config.setSingleLine(false);
+        config.setOnClickListener(v -> {
+            LinearLayout box = dialogBox();
+            EditText toInput = input(box, "告警收件邮箱");
+            toInput.setText(to);
+            new AlertDialog.Builder(activity)
+                    .setTitle("邮件告警收件人")
+                    .setView(box)
+                    .setPositiveButton("保存", (d, w) -> {
+                        String addr = toInput.getText().toString()
+                                .trim();
+                        if (!SmtpCore.isValidEmail(addr)) {
+                            UiKit.toast(activity,
+                                    "收件邮箱格式不对。");
+                            return;
+                        }
+                        AppState.prefs(activity).edit().putString(
+                                CapabilityRunner.PREF_ALERT_TO, addr)
+                                .apply();
+                        UiKit.toast(activity, "收件邮箱已保存。");
+                        rebuild();
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        });
+        Button test = UiKit.smallButton(activity, "发一封测试告警");
+        test.setSingleLine(false);
+        test.setOnClickListener(v -> bg("测试告警邮件", () -> {
+            // Bypass cooldown for the explicit test by clearing
+            // the test-kind stamp first.
+            AppState.prefs(activity).edit().remove(
+                    "cap_alert_last_" + "测试告警".hashCode()).apply();
+            return CapabilityRunner.maybeSmtpAlert(activity,
+                    "测试告警", "这是一封测试告警邮件，"
+                            + "收到说明邮件告警链路通了。");
+        }));
+        row.addView(config);
+        row.addView(test);
+        card.addView(row);
+    }
+
+    // ---- 9. security report ----------------------------------------------------
+
+    private void securityCard() {
+        LinearLayout card = itemCard(8);
+        body(card, "一键跑全面只读检查，生成可复制的体检报告："
+                + "风险等级、依据、操作建议。报告不含密码、密钥、"
+                + "域名和订单信息。");
+        LinearLayout row = UiKit.row(activity);
+        Button gen = UiKit.smallButton(activity, "生成体检报告");
+        gen.setSingleLine(false);
+        gen.setOnClickListener(v -> bg("安全体检报告", () -> {
+            AiDiagCore.Snapshot snap = AiButlerUi.collect(activity);
+            return CapabilityCore.securityReport(
+                    AiDiagCore.localFindings(snap,
+                            AiDiagCore.CAT_ALL),
+                    System.currentTimeMillis());
+        }));
+        Button ai = UiKit.smallButton(activity, "去 AI 工作空间");
+        ai.setSingleLine(false);
+        ai.setOnClickListener(v -> nav.ai());
+        row.addView(gen);
+        row.addView(ai);
+        card.addView(row);
+    }
+
+    // ---- 10. plugins --------------------------------------------------------------
+
+    private void pluginCard() {
+        LinearLayout card = itemCard(9);
+        List<CapabilityCore.Plugin> plugins =
+                CapabilityRunner.plugins(activity);
+        StringBuilder sb = new StringBuilder();
+        sb.append("只支持不运行代码的安全插件：部署模板 / 外观主题"
+                + " / 工具链接。要求执行代码的插件会被拒绝，"
+                + "代码插件规划中。");
+        if (plugins.isEmpty()) {
+            sb.append("\n还没有安装插件。");
+        } else {
+            for (CapabilityCore.Plugin p : plugins) {
+                sb.append("\n· ").append(p.name).append(" v")
+                        .append(p.version).append("（")
+                        .append(CapabilityCore.pluginTypeLabel(
+                                p.type)).append("）")
+                        .append(p.enabled ? "" : "（已停用）");
+                if (!p.description.isEmpty()) {
+                    sb.append("\n  ").append(p.description);
+                }
+            }
+        }
+        body(card, sb.toString());
+        LinearLayout row = UiKit.row(activity);
+        Button install = UiKit.smallButton(activity, "安装插件");
+        install.setSingleLine(false);
+        install.setOnClickListener(v -> installPluginDialog());
+        Button manage = UiKit.smallButton(activity, "管理插件");
+        manage.setSingleLine(false);
+        manage.setOnClickListener(v -> managePluginsDialog());
+        row.addView(install);
+        row.addView(manage);
+        card.addView(row);
+    }
+
+    private void installPluginDialog() {
+        LinearLayout box = dialogBox();
+        EditText manifest = input(box,
+                "粘贴插件说明：\nid=my-tool\nname=我的工具\n"
+                        + "type=tool-link\ndescription=说明");
+        manifest.setSingleLine(false);
+        manifest.setMinLines(5);
+        new AlertDialog.Builder(activity)
+                .setTitle("安装安全插件")
+                .setView(box)
+                .setPositiveButton("校验并安装", (d, w) -> {
+                    CapabilityCore.Plugin p =
+                            new CapabilityCore.Plugin();
+                    String err = CapabilityCore
+                            .validatePluginManifest(
+                                    manifest.getText().toString(),
+                                    p);
+                    if (!err.isEmpty()) {
+                        UiKit.toast(activity, err);
+                        return;
+                    }
+                    List<CapabilityCore.Plugin> plugins =
+                            CapabilityRunner.plugins(activity);
+                    for (CapabilityCore.Plugin old : plugins) {
+                        if (old.id.equals(p.id)) {
+                            UiKit.toast(activity,
+                                    "这个插件已经装过了。");
+                            return;
+                        }
+                    }
+                    plugins.add(p);
+                    CapabilityRunner.savePlugins(activity, plugins);
+                    UiKit.toast(activity, "插件「" + p.name
+                            + "」已安装。");
+                    rebuild();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void managePluginsDialog() {
+        List<CapabilityCore.Plugin> plugins =
+                CapabilityRunner.plugins(activity);
+        if (plugins.isEmpty()) {
+            UiKit.toast(activity, "还没有插件，先安装一个。");
+            return;
+        }
+        String[] labels = new String[plugins.size()];
+        for (int i = 0; i < plugins.size(); i++) {
+            CapabilityCore.Plugin p = plugins.get(i);
+            labels[i] = p.name + "（"
+                    + CapabilityCore.pluginTypeLabel(p.type)
+                    + (p.enabled ? "" : "，已停用") + "）";
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("管理插件")
+                .setItems(labels, (d, which) -> {
+                    CapabilityCore.Plugin p = plugins.get(which);
+                    new AlertDialog.Builder(activity)
+                            .setTitle(p.name)
+                            .setMessage(p.description)
+                            .setPositiveButton(p.enabled
+                                    ? "停用" : "启用", (d2, w2) -> {
+                                p.enabled = !p.enabled;
+                                CapabilityRunner.savePlugins(
+                                        activity, plugins);
+                                rebuild();
+                            })
+                            .setNeutralButton("卸载", (d2, w2) -> {
+                                plugins.remove(which);
+                                CapabilityRunner.savePlugins(
+                                        activity, plugins);
+                                UiKit.toast(activity, "插件已卸载。");
+                                rebuild();
+                            })
+                            .setNegativeButton("取消", null)
+                            .show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    // ---- helpers -------------------------------------------------------------------
+
+    private SiteStore store() {
+        return new SiteStore(activity.getFilesDir(),
+                AppState.phpRuntimeAvailable(activity),
+                AppState.javaRuntimeAvailable(activity));
+    }
+
+    private Switch switchRow(LinearLayout card, String label,
+                             boolean checked,
+                             java.util.function.Consumer<Boolean> on) {
+        Switch sw = new Switch(activity);
+        sw.setText(label);
+        sw.setTextSize(14);
+        sw.setTextColor(UiKit.textPrimary(activity));
+        sw.setChecked(checked);
+        sw.setPadding(0, dp(10), 0, dp(4));
+        UiKit.styleSwitch(activity, sw);
+        card.addView(sw);
+        sw.setOnCheckedChangeListener((v, c) -> on.accept(c));
+        return sw;
+    }
+
+    private LinearLayout dialogBox() {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        return box;
+    }
+
+    private EditText input(LinearLayout box, String hint) {
+        EditText et = new EditText(activity);
+        et.setHint(hint);
+        et.setSingleLine(true);
+        UiKit.styleInput(activity, et);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        et.setLayoutParams(lp);
+        box.addView(et);
+        return et;
+    }
+
+    private int parseInt(String raw, int fallback) {
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+}
