@@ -45,6 +45,7 @@ public final class DashboardCore {
     public static final String LABEL_MEMORY = "整机内存占用";
     public static final String LABEL_HEAD_VISITS = "今日外部访问";
     public static final String LABEL_HEAD_SPEED = "打开速度";
+    public static final String LABEL_HEAD_PAY = "收款系统";
 
     // ---- run time ----
 
@@ -228,6 +229,32 @@ public final class DashboardCore {
         return sb.append("。").toString();
     }
 
+    // ---- v4.1.2 header payment cell ----
+
+    /** Payment state for the header cell, worst problem first:
+     *  switch off, then notification access missing, then the
+     *  listener service not connected, else healthy. "监听正常"
+     *  implies the switch is on, so one short value answers both
+     *  "is it on" and "is listening healthy". */
+    public static String headPayStateText(boolean enabled,
+            boolean accessGranted, boolean listenerConnected) {
+        if (!enabled) return "未开启";
+        if (!accessGranted) return "未授权";
+        if (!listenerConnected) return "监听未连";
+        return "监听正常";
+    }
+
+    /** Note under the payment state: anything still waiting to
+     *  be handled (waiting + manual + failed, summed by the
+     *  caller) outranks today's auto-confirmed total, because
+     *  it needs the user; otherwise today's real amount/count. */
+    public static String headPayNoteText(long todayCents,
+            int todayCount, int pending) {
+        if (pending > 0) return "待处理 " + pending + " 笔";
+        return "今日 " + formatMoneyCents(todayCents)
+                + " · " + Math.max(0, todayCount) + " 笔";
+    }
+
     /** Every beginner-facing string, for the banned-term scan. */
     public static List<String> allCopy() {
         List<String> out = new java.util.ArrayList<>();
@@ -273,6 +300,14 @@ public final class DashboardCore {
         out.add(LABEL_SPEED);
         out.add(LABEL_MEMORY);
         out.add(LABEL_HEAD_VISITS);
+        out.add(LABEL_HEAD_SPEED);
+        out.add(LABEL_HEAD_PAY);
+        out.add(headPayStateText(false, false, false));
+        out.add(headPayStateText(true, false, false));
+        out.add(headPayStateText(true, true, false));
+        out.add(headPayStateText(true, true, true));
+        out.add(headPayNoteText(3650, 3, 0));
+        out.add(headPayNoteText(3650, 3, 2));
         out.add(measuredAtText(1_000_000L, 1_030_000L));
         out.add(measuredAtText(1_000_000L, 1_000_000L + 5 * 60_000L));
         out.add(speedNoteText(210, "", 1_000_000L, 1_030_000L));
