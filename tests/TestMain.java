@@ -738,36 +738,67 @@ public class TestMain {
                 && UiPalette.contrastRatio(UiPalette.LIGHT_MUTED, UiPalette.LIGHT_INPUT_BG) >= 4.5
                 && UiPalette.contrastRatio(UiPalette.DARK_TEXT, UiPalette.DARK_INPUT_BG) >= 4.5
                 && UiPalette.contrastRatio(UiPalette.DARK_MUTED, UiPalette.DARK_INPUT_BG) >= 4.5, "");
-        // ---- v2.5 design constraints: no AI-poster look ----
-        boolean flatOk = true;
+        // ---- v4.1 glass design: gradients + translucent cards,
+        // every stop / effective color still AA ----
+        boolean gradOk = true;
         for (int[] g : new int[][]{UiPalette.GRADIENT_SIGNATURE,
                 UiPalette.GRADIENT_ORANGE, UiPalette.GRADIENT_PURPLE,
                 UiPalette.GRADIENT_RED, UiPalette.GRADIENT_BLUE}) {
             for (int stop : g) {
-                if (stop != UiPalette.PRIMARY_FILL
-                        || UiPalette.contrastRatio(UiPalette.WHITE, stop) < 4.5) {
-                    flatOk = false;
+                if (UiPalette.contrastRatio(UiPalette.WHITE, stop) < 4.5) {
+                    gradOk = false;
                 }
             }
         }
-        check("v2.5 no gradients: legacy arrays are solid primary", flatOk, "");
-        check("v2.5 hero is plain card, neutral text on it",
-                UiPalette.HERO_LIGHT[0] == UiPalette.LIGHT_CARD
-                && UiPalette.HERO_DARK[0] == UiPalette.DARK_CARD
-                && UiPalette.contrastRatio(UiPalette.LIGHT_TEXT,
-                        UiPalette.HERO_LIGHT[0]) >= 4.5
+        check("v4.1 gradient stops carry white text AA", gradOk, "");
+        check("v4.1 hero glass effective color AA both modes",
+                UiPalette.contrastRatio(UiPalette.LIGHT_TEXT,
+                        UiPalette.blendOver(UiPalette.HERO_LIGHT[0],
+                                UiPalette.LIGHT_BG_TOP)) >= 4.5
+                && UiPalette.contrastRatio(UiPalette.LIGHT_MUTED,
+                        UiPalette.blendOver(UiPalette.HERO_LIGHT[1],
+                                UiPalette.LIGHT_BG_BOTTOM)) >= 4.5
                 && UiPalette.contrastRatio(UiPalette.DARK_TEXT,
-                        UiPalette.HERO_DARK[0]) >= 4.5, "");
+                        UiPalette.blendOver(UiPalette.HERO_DARK[0],
+                                UiPalette.DARK_BG_TOP)) >= 4.5
+                && UiPalette.contrastRatio(UiPalette.DARK_MUTED,
+                        UiPalette.blendOver(UiPalette.HERO_DARK[1],
+                                UiPalette.DARK_BG_BOTTOM)) >= 4.5, "");
+        boolean accentOk = UiPalette.ACCENTS.length
+                == UiPalette.ACCENT_LABELS.length
+                && UiPalette.ACCENTS.length >= 4
+                && UiPalette.ACCENTS.length <= 8;
+        for (int i = 0; i < UiPalette.ACCENTS.length; i++) {
+            accentOk &= UiPalette.contrastRatio(UiPalette.WHITE,
+                    UiPalette.accentFill(i)) >= 4.5
+                    && UiPalette.contrastRatio(
+                            UiPalette.accentText(i, false),
+                            UiPalette.LIGHT_CARD) >= 4.5
+                    && UiPalette.contrastRatio(
+                            UiPalette.accentText(i, true),
+                            UiPalette.DARK_CARD) >= 4.5
+                    && UiPalette.contrastRatio(UiPalette.WHITE,
+                            UiPalette.accentGradient(i)[1]) >= 4.5;
+        }
+        check("v4.1 limited accents all AA", accentOk
+                && UiPalette.clampAccent(99) == 0
+                && UiPalette.clampAccent(-1) == 0, "");
+        check("v4.1 theme resolve deep/light/system",
+                UiPalette.resolveDark(UiPalette.THEME_DARK, false)
+                && !UiPalette.resolveDark(UiPalette.THEME_LIGHT, true)
+                && UiPalette.resolveDark(UiPalette.THEME_SYSTEM, true)
+                && !UiPalette.resolveDark(UiPalette.THEME_SYSTEM, false)
+                && UiPalette.clampThemeMode(99)
+                        == UiPalette.THEME_SYSTEM
+                && UiPalette.THEME_LABELS.length == 3, "");
         check("v2.5 single primary hue (legacy accents collapse)",
                 UiPalette.LIGHT_ACCENT_BLUE == UiPalette.LIGHT_ACCENT
                 && UiPalette.LIGHT_ACCENT_VIOLET == UiPalette.LIGHT_ACCENT
                 && UiPalette.DARK_ACCENT_BLUE == UiPalette.DARK_ACCENT
                 && UiPalette.DARK_ACCENT_VIOLET == UiPalette.DARK_ACCENT
                 && UiPalette.LIGHT_ACCENT == UiPalette.PRIMARY_FILL, "");
-        check("v2.5 neutral gray base (low saturation)",
-                saturation(UiPalette.LIGHT_BG_TOP) < 0.08
-                && saturation(UiPalette.DARK_BG_TOP) < 0.08
-                && saturation(UiPalette.LIGHT_TEXT) < 0.08
+        check("v4.1 neutral text (low saturation)",
+                saturation(UiPalette.LIGHT_TEXT) < 0.08
                 && saturation(UiPalette.DARK_TEXT) < 0.08
                 && saturation(UiPalette.LIGHT_MUTED) < 0.15
                 && saturation(UiPalette.DARK_MUTED) < 0.15, "");
@@ -2217,7 +2248,7 @@ public class TestMain {
                     java.util.Arrays.asList(HelpCore.IDS));
             check("help ids unique + registered",
                     ids.size() == HelpCore.IDS.length
-                            && HelpCore.IDS.length == 27
+                            && HelpCore.IDS.length == 31
                             && ids.stream().allMatch(HelpCore::isRegistered),
                     ids.size() + " ids");
             boolean allCollapsed = true;
@@ -2262,7 +2293,9 @@ public class TestMain {
             // inline outside the folded system. Contextual empty-state
             // / progress hints are MUST_VISIBLE and allowed.
             String[] uiFiles = {"MainActivity.java", "DatabaseUi.java",
-                    "DomainUi.java", "PhpUi.java", "ToolsUi.java"};
+                    "DomainUi.java", "PhpUi.java", "ToolsUi.java",
+                    "PayCenterUi.java", "MonitorCenterUi.java",
+                    "AiWorkspaceUi.java", "CapabilityUi.java"};
             StringBuilder allUi = new StringBuilder();
             for (String f : uiFiles) {
                 allUi.append(Files.readString(Path.of(
@@ -2302,9 +2335,9 @@ public class TestMain {
             }
             check("no long static hint outside folded help",
                     offenders.length() == 0, offenders.toString());
-            check("four nav labels intact in core",
+            check("five nav labels intact in core",
                     java.util.Arrays.equals(EasyCore.NAV_LABELS,
-                            new String[]{"首页", "网站", "工具", "我的"}),
+                            new String[]{"工作台", "网站", "收款", "监控", "我的"}),
                     "");
         }
 
@@ -2316,25 +2349,35 @@ public class TestMain {
                             && EasyCore.parseEasyMode(null)
                             && !EasyCore.parseEasyMode(false)
                             && EasyCore.parseEasyMode(true), "");
-            check("v2.7 one four-tab nav for both old modes",
-                    EasyCore.visibleTabs(true).length == 4
-                            && EasyCore.visibleTabs(false).length == 4
+            check("v4.1 five-tab nav for both old modes",
+                    EasyCore.visibleTabs(true).length == 5
+                            && EasyCore.visibleTabs(false).length == 5
                             && EasyCore.homeTab(true) == EasyCore.TAB_HOME
                             && EasyCore.homeTab(false) == EasyCore.TAB_HOME
+                            && EasyCore.isTabVisible(true, EasyCore.TAB_PAY)
+                            && EasyCore.isTabVisible(true,
+                                    EasyCore.TAB_MONITOR)
                             && EasyCore.isTabVisible(true, EasyCore.TAB_MINE)
                             && !EasyCore.isTabVisible(true, 2), "");
-            check("v2.7 old tabs migrate, panels grouped once",
+            check("v4.1 old tabs migrate, every panel grouped once",
                     EasyCore.migrateTab(0) == EasyCore.TAB_HOME
                             && EasyCore.migrateTab(1) == EasyCore.TAB_MY_SITES
                             && EasyCore.migrateTab(2) == EasyCore.TAB_MY_SITES
                             && EasyCore.migrateTab(3) == EasyCore.TAB_MY_SITES
-                            && EasyCore.migrateTab(4) == EasyCore.TAB_TOOLS
+                            && EasyCore.migrateTab(4) == EasyCore.TAB_MONITOR
+                            && EasyCore.migrateTab(5) == EasyCore.TAB_MONITOR
+                            && EasyCore.migrateTab(6) == EasyCore.TAB_HOME
+                            && EasyCore.migrateTab(9) == EasyCore.TAB_PAY
                             && EasyCore.migrateTab(8) == EasyCore.TAB_MINE
                             && EasyCore.migrateTab(99) == EasyCore.TAB_HOME
                             && java.util.Arrays.stream(EasyCore.NAV_TABS)
                                     .flatMap(t -> java.util.Arrays.stream(
                                             EasyCore.panelsForTab(t)))
-                                    .sorted().toArray().length == 8, "");
+                                    .sorted().toArray().length == 10
+                            && java.util.Arrays.stream(EasyCore.NAV_TABS)
+                                    .flatMap(t -> java.util.Arrays.stream(
+                                            EasyCore.panelsForTab(t)))
+                                    .distinct().count() == 10, "");
             check("wizard three steps",
                     EasyCore.wizardStep(false, false, "OFF")
                             == EasyCore.Step.CHOOSE_ZIP
@@ -2380,9 +2423,9 @@ public class TestMain {
                     !easyBlock.isEmpty()
                             && EasyCore.bannedTermIn(easyBlock) == null,
                     String.valueOf(EasyCore.bannedTermIn(easyBlock)));
-            check("four tabs labelled in core",
+            check("five tabs labelled in core",
                     java.util.Arrays.equals(EasyCore.NAV_LABELS,
-                            new String[]{"首页", "网站", "工具", "我的"}), "");
+                            new String[]{"工作台", "网站", "收款", "监控", "我的"}), "");
             check("auto php version defaults",
                     EasyCore.recommendPhpVersion(null, false, "PHP")
                             .equals("8.3")
@@ -3090,7 +3133,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"4.0.0\"")
+                                    "android:versionName=\"4.1.0\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3250,8 +3293,13 @@ public class TestMain {
                             && paySrc.contains("PayQrCore.SITE_JSON_NAME")
                             && paySrc.contains("PayQrCore.SITE_DIR_NAME")
                             && paySrc.contains("recordConfirmed")
-                            && mainSrc5.contains("打开收款中心")
-                            && mainSrc5.contains("PayWatchUi.show(this)")
+                            && Files.readString(Path.of(
+                                    "app/src/main/java/com/"
+                                            + "phoneserver/app/"
+                                            + "PayCenterUi.java"),
+                                    StandardCharsets.UTF_8)
+                                    .contains("打开收款中心")
+                            && mainSrc5.contains("PayCenterUi")
                             && mainSrc5.contains("PayWatchUi.isQrPickRequest")
                             && mainSrc5.contains("PayWatchUi.onPickResult")
                             && toolsSrc.contains(
@@ -3936,9 +3984,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"4.0.0\"")
+                                    "android:versionName=\"4.1.0\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"78\"")
+                                    "android:versionCode=\"79\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4361,18 +4409,21 @@ public class TestMain {
                                             "域名", "备份"})
                             && java.util.Arrays.equals(
                                     com.phoneserver.app.core.SubTabCore
-                                            .labels(EasyCore.TAB_TOOLS),
-                                    new String[]{"收款中心", "运行环境",
+                                            .labels(EasyCore.TAB_MONITOR),
+                                    new String[]{"概览", "运行环境",
                                             "文件", "监控记录"})
+                            && com.phoneserver.app.core.SubTabCore
+                                            .labels(EasyCore.TAB_PAY)
+                                            .length == 0
                             && java.util.Arrays.equals(
                                     com.phoneserver.app.core.SubTabCore
                                             .labels(EasyCore.TAB_MINE),
-                                    new String[]{"常用", "检查",
+                                    new String[]{"常用", "检查", "外观",
                                             "帮助", "关于"})
                             && com.phoneserver.app.core.SubTabCore
                                     .clamp(EasyCore.TAB_HOME, 99) == 0
                             && com.phoneserver.app.core.SubTabCore
-                                    .clamp(EasyCore.TAB_TOOLS, 2) == 2
+                                    .clamp(EasyCore.TAB_MONITOR, 2) == 2
                             && !com.phoneserver.app.core.SubTabCore
                                     .prefKey(EasyCore.TAB_HOME).equals(
                                             com.phoneserver.app.core
@@ -4384,6 +4435,20 @@ public class TestMain {
                             && !main28.contains("buildFeatureSearch")
                             && !main28.contains("collapseWhole"),
                     "subtabs");
+            check("v4.1 workbench/pay/monitor/appearance wired",
+                    main28.contains("Phone Server")
+                            && main28.contains("ServerVisualView")
+                            && main28.contains("buildPayPanel")
+                            && main28.contains("buildMonitorPanel")
+                            && main28.contains("buildAppearanceCard")
+                            && main28.contains("buildSitesOverview(root)")
+                            && main28.contains("buildPayOverview(root)")
+                            && main28.contains("buildAiOverview(root)")
+                            && main28.contains("暂不可用")
+                            && main28.contains("quick_group_open_")
+                            && main28.contains("ICON_WALLET")
+                            && main28.contains("ICON_ACTIVITY"),
+                    "v41wiring");
         }
 
         // ---- v2.9.0: local account (AccountCore) ----
@@ -5026,7 +5091,7 @@ public class TestMain {
                             + "PayWatch.java"),
                     StandardCharsets.UTF_8);
             check("v2.10 eight shortcuts open the thing itself",
-                    main210.contains("case 4: PayWatchUi.show(this);")
+                    main210.contains("case 4: showTab(EasyCore.TAB_PAY);")
                             && main210.contains(
                                     "case 7: checkForUpdate(true);")
                             && main210.contains("case 1: pickZip(null);")
@@ -5039,7 +5104,12 @@ public class TestMain {
                                     "case 4: showTab(EasyCore.TAB_TOOLS)")
                             && !main210.contains(
                                     "case 7: showTab(EasyCore.TAB_MINE)")
-                            && main210.contains("打开收款中心")
+                            && Files.readString(Path.of(
+                                    "app/src/main/java/com/"
+                                            + "phoneserver/app/"
+                                            + "PayCenterUi.java"),
+                                    StandardCharsets.UTF_8)
+                                    .contains("打开收款中心")
                             && main210.contains("只有同一 Wi-Fi 的人能打开"),
                     "quick210");
             check("v2.10 pay checklist real detection wired",
@@ -5256,9 +5326,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"4.0.0\"")
+                            "android:versionName=\"4.1.0\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"78\"")
+                                    "android:versionCode=\"79\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
@@ -5299,7 +5369,7 @@ public class TestMain {
                             && payUi2103.contains(
                                     "收款页刷新出错（已拦下）")
                             && tools2103.contains(
-                                    "工具页刷新出错（已拦下）")
+                                    "监控页刷新出错（已拦下）")
                             && main2103.contains(
                                     "打开页面出错（已拦下）"),
                     "async2103");
@@ -6065,7 +6135,8 @@ public class TestMain {
                             && v2m2107.contains("cfg.visitObserver")
                             && v2m2107.contains("initEngineBaseline")
                             && v2m2107.contains("pollEngineLogs")
-                            && main2107.contains("LABEL_VISITS")
+                            && main2107.contains("今日外部访问")
+                            && main2107.contains("累计外部访问")
                             && main2107.contains("visitText(")
                             && main2107.contains("VisitStats.todayExternal")
                             && main2107.contains("VisitStats.flushAsync")
