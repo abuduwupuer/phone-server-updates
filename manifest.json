@@ -1,17 +1,17 @@
 {
-  "versionCode": 75,
-  "versionName": "3.5.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
+  "versionCode": 76,
+  "versionName": "3.6.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.6.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.5.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.6.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.6.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.6.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.6.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.6.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.6.0/phone-server-debug.apk"
   ],
-  "sha256": "aa90cf3d3037108d44699578b799f801f717d448a6c245d6110d6ec4fa3fd75a",
-  "size": 127197747,
-  "notes": "3.5.0 可靠性大修：收款到账先存进手机发件箱再自动确认，网站没开/手机重启/监听断开都会自动补发，同金额连续两笔不会再被误当重复，确认不了的会在收款系统里列出来可一键重试；外网通道探活改成认本机网站标记，提示页/错误页不再假装正常，断了自动换通道；固定域名同步不再丢新通道，失败自动退避重试，同步后回读确认域名真的指向最新通道。覆盖安装不要卸载，商城数据保留。",
+  "sha256": "5aa7aecd583693040cb566b426f71eaef5a6030482b190f5d2a1ae647fa6d949",
+  "size": 127210035,
+  "notes": "3.6.0 收款正确性+隧道可用性：收款系统新增待人工处理工作台，未匹配/同金额歧义/迟付/发卡失败逐笔列出，可选订单确认、驳回、重发，每步留记录；新商城模板尾数过期后30分钟隔离不复用，迟付进人工不误配新订单，歧义不自动发卡；绑定网站被删不再静默改绑当前网站，收款暂停并提示重绑，到账不丢。tunnelmole改滚动1小时额度账本，额度快用完会提醒，重试与冷却对齐；自有域名隧道加健康探活和退避自动重连；探活间隔自适应。覆盖安装不要卸载，商城数据保留。已有商城的选订单确认和隔离期需更新模板includes/qrpay.php才生效，说明见仓库docs。",
   "minVersionCode": 40
 }
