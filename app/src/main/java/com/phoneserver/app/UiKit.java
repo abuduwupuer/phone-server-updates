@@ -586,8 +586,13 @@ public final class UiKit {
             b.setBackground(bg);
         }
         b.setElevation(0);
+        // v4.0.0: labels wrap, never clip (large font scale).
+        b.setSingleLine(false);
+        b.setEllipsize(null);
+        b.setMinHeight(dp(a, 52));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 52));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(a, 14);
         b.setLayoutParams(lp);
         pressable(b);
@@ -616,8 +621,12 @@ public final class UiKit {
             b.setBackground(bg);
         }
         b.setElevation(0);
+        b.setSingleLine(false);
+        b.setEllipsize(null);
+        b.setMinHeight(dp(a, 52));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 52));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(a, 10);
         b.setLayoutParams(lp);
         pressable(b);
@@ -636,6 +645,9 @@ public final class UiKit {
         b.setAllCaps(false);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setStateListAnimator(null);
+        // v4.0.0: every small button wraps instead of truncating.
+        b.setSingleLine(false);
+        b.setEllipsize(null);
         b.setMinHeight(dp(a, 44));
         b.setPadding(dp(a, 12), dp(a, 8), dp(a, 12), dp(a, 8));
         GradientDrawable bg = glass(a, 12);
