@@ -1,15 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.PhoneServer" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0C0D0D</item>
+    <!-- v4.1: light is the base; MainActivity applies the explicit
+         Dark/Light style matching the user's persisted choice so
+         dialogs follow it too. values-night flips the base for
+         follow-system before the activity theme is applied. -->
+    <style name="Theme.PhoneServer" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#EEF3F8</item>
+        <item name="android:colorAccent">#0E7490</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:alertDialogTheme">@style/Theme.PhoneServer.Dialog.Light</item>
+    </style>
+    <style name="Theme.PhoneServer.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#EEF3F8</item>
+        <item name="android:colorAccent">#0E7490</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:alertDialogTheme">@style/Theme.PhoneServer.Dialog.Light</item>
+    </style>
+    <style name="Theme.PhoneServer.Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B1220</item>
         <item name="android:colorAccent">#22D3EE</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:alertDialogTheme">@style/Theme.PhoneServer.Dialog</item>
+        <item name="android:alertDialogTheme">@style/Theme.PhoneServer.Dialog.Dark</item>
     </style>
-    <style name="Theme.PhoneServer.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+    <style name="Theme.PhoneServer.Dialog.Light" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#0E7490</item>
+        <item name="android:textColorPrimary">#1A1A1A</item>
+        <item name="android:textColorSecondary">#5F6368</item>
+        <item name="android:textColorHint">#5F6368</item>
+        <item name="android:windowBackground">@drawable/dialog_bg_light</item>
+    </style>
+    <style name="Theme.PhoneServer.Dialog.Dark" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">#22D3EE</item>
         <item name="android:textColorPrimary">#F2F2F2</item>
         <item name="android:textColorSecondary">#A8A8AD</item>
