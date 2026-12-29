@@ -202,7 +202,7 @@ public final class BackupCore {
     public static String noteText(String siteName, ExportOptions opt) {
         return "手机服务器整站备份：" + siteName + "\n"
                 + "备份时间：" + formatWhen(opt.createdAt) + "\n"
-                + "恢复方法：打开手机服务器 APP，简易首页点「备份 / 恢复」，"
+                + "恢复方法：打开手机服务器 APP，简易工作台点「备份 / 恢复」，"
                 + "再点「导入备份恢复」，选这个 zip。\n"
                 + "里面有：网站文件、上传的图片和收款码、活数据库"
                 + ("none".equals(opt.dbType) ? "" : "（" + opt.dbType + "）")
@@ -350,7 +350,7 @@ public final class BackupCore {
         if (!hasMeta || !hasFiles) {
             throw new IOException("这个 zip 不是手机服务器的整站备份"
                     + "（里面没有网站文件）。如果你选的是源码包，"
-                    + "请回首页点「上传源码 zip」；恢复备份要选"
+                    + "请回工作台点「上传源码 zip」；恢复备份要选"
                     + "「某某-整站备份-日期.zip」这样的文件。原网站没有动。");
         }
         if (manifest != null) {
