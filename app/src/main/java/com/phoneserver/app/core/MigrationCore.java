@@ -27,23 +27,36 @@ import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * v2.9.1 换手机搬家包 (pure Java). A single-device account cannot
- * follow the user to a new phone, so the honest way to move is a
- * file: every site's whole-site backup zip + non-secret settings +
- * uploaded payment QR originals, packed into one zip, optionally
- * encrypted with a move password (AES-GCM, PBKDF2 key).
+ * 换手机搬家包 (pure Java). A single-device account cannot follow
+ * the user to a new phone, so the honest way to move is a file:
+ * every site's whole-site backup zip + ALL settings + uploaded
+ * payment QR originals, packed into one zip, optionally encrypted
+ * with a move password (AES-GCM, PBKDF2 key).
+ *
+ * v4.1.9 (format 3): EVERYTHING moves, nothing left to re-fill --
+ * domain config + Cloudflare token, payment QR + V免签 secret,
+ * per-site admin auto-login, database connection env + MariaDB
+ * root, site/global access passwords, FTP/SMTP/WebDAV/AI keys,
+ * the local account record and all preferences. Secrets live in
+ * secrets.properties INSIDE the pack, so a move password encrypts
+ * them with the whole pack (AES-GCM + PBKDF2). Without a password
+ * they are plaintext in the zip; the UI must warn explicitly and
+ * get a confirmation before packing that way. (Whole-site backups
+ * still exclude secrets -- only the move pack carries them.)
  *
  * Layout inside the (decrypted) zip:
  *   move-manifest.properties  date / app version / site list
- *   settings.properties       whitelisted non-secret preferences
+ *   settings.properties       all preferences (typed, prefixed)
+ *   secrets.properties        format 3+: every SecureStore secret
  *   sites/<siteId>.zip        one whole-site backup per site
  *   payqr/<file>              uploaded collection QR originals
+ *   appdata/<file>            format 3+: app data (pay outbox)
  *   phone-server-move.txt     plain-language note
  *
  * Encrypted form: magic "PSMOVE1\n" + salt(16) + iv(12) + AES-GCM
- * ciphertext of the zip above. Keystore secrets (env passwords,
- * domain token, admin auto-login, V免签 key) never enter the pack,
- * same rule as whole-site backups.
+ * ciphertext of the zip above. Format 1/2 packs (no secrets entry)
+ * still import; the preview flags them so the UI can say the old
+ * pack's secrets must be re-filled once.
  */
 public final class MigrationCore {
 
@@ -56,7 +69,12 @@ public final class MigrationCore {
         before anything is restored. Format 1 packs (no list)
         still import; the preview flags them unverified. */
     public static final String CHECKSUMS = "checksums.sha256";
-    public static final int FORMAT_VERSION = 2;
+    /** v4.1.9: every SecureStore secret, decrypted into the pack
+        (protected by the move password when one is set). */
+    public static final String SECRETS = "secrets.properties";
+    /** v4.1.9: app-level data files (payment outbox) by name. */
+    public static final String APPDATA_PREFIX = "appdata/";
+    public static final int FORMAT_VERSION = 3;
     /** Hard anti-bomb ceiling; practical limit is free space. */
     public static final long MAX_PACK_UNCOMPRESSED =
             8L * 1024 * 1024 * 1024;
@@ -83,6 +101,10 @@ public final class MigrationCore {
         public int formatVersion = 1;
         public long totalBytes;
         public boolean checksumVerified;
+        /** v4.1.9: secrets carried by the pack (format 3+). */
+        public Properties secrets = new Properties();
+        public boolean hasSecrets;
+        public int appDataFiles;
     }
 
     public static String moveFileName(long when, boolean encrypted) {
@@ -134,10 +156,29 @@ public final class MigrationCore {
                             String password,
                             BackupCore.Progress progress)
             throws Exception {
+        pack(out, sites, settings, payQrFiles, appVersion, createdAt,
+                password, progress, null, null);
+    }
+
+    /**
+     * v4.1.9 full move: secrets (every SecureStore entry, already
+     * decrypted by the caller) and app-data files ride along.
+     * With a password the whole pack -- secrets included -- is
+     * AES-GCM encrypted (PBKDF2 key); without one the secrets are
+     * plaintext in the zip and the caller must have warned the
+     * user and got an explicit confirmation first.
+     */
+    public static void pack(OutputStream out, List<SitePack> sites,
+                            Properties settings, List<File> payQrFiles,
+                            String appVersion, long createdAt,
+                            String password,
+                            BackupCore.Progress progress,
+                            Properties secrets, List<File> appDataFiles)
+            throws Exception {
         boolean encrypted = password != null && !password.isEmpty();
         if (!encrypted) {
             writeZip(out, sites, settings, payQrFiles, appVersion,
-                    createdAt, false, progress);
+                    createdAt, false, progress, secrets, appDataFiles);
             out.flush();
             return;
         }
@@ -145,7 +186,8 @@ public final class MigrationCore {
         try {
             try (OutputStream fos = new FileOutputStream(tmp)) {
                 writeZip(fos, sites, settings, payQrFiles, appVersion,
-                        createdAt, true, progress);
+                        createdAt, true, progress, secrets,
+                        appDataFiles);
             }
             try (InputStream in = new FileInputStream(tmp)) {
                 encryptStream(in, out, password, progress,
@@ -179,7 +221,9 @@ public final class MigrationCore {
                                  List<File> payQrFiles,
                                  String appVersion, long createdAt,
                                  boolean encrypted,
-                                 BackupCore.Progress progress)
+                                 BackupCore.Progress progress,
+                                 Properties secrets,
+                                 List<File> appDataFiles)
             throws Exception {
         long total = packTotalBytes(sites, payQrFiles);
         long[] done = {0};
@@ -193,6 +237,10 @@ public final class MigrationCore {
             manifest.setProperty("appVersion",
                     appVersion == null ? "" : appVersion);
             manifest.setProperty("siteCount", String.valueOf(sites.size()));
+            manifest.setProperty("hasSecrets",
+                    secrets != null && !secrets.isEmpty() ? "1" : "0");
+            manifest.setProperty("secretCount", String.valueOf(
+                    secrets == null ? 0 : secrets.size()));
             manifest.setProperty("totalBytes", String.valueOf(total));
             for (int i = 0; i < sites.size(); i++) {
                 manifest.setProperty("site." + i + ".id", sites.get(i).siteId);
@@ -202,6 +250,20 @@ public final class MigrationCore {
             sums.put(MANIFEST, putProperties(zos, MANIFEST, manifest));
             sums.put(SETTINGS, putProperties(zos, SETTINGS,
                     settings == null ? new Properties() : settings));
+            if (secrets != null && !secrets.isEmpty()) {
+                sums.put(SECRETS, putProperties(zos, SECRETS, secrets));
+            }
+            if (appDataFiles != null) {
+                for (File f : appDataFiles) {
+                    if (f == null || !f.isFile()) continue;
+                    zos.setLevel(1);
+                    String entry = APPDATA_PREFIX + f.getName();
+                    zos.putNextEntry(new ZipEntry(entry));
+                    sums.put(entry, copyFileHash(f, zos, progress,
+                            "正在打包收款记录", done, total));
+                    zos.closeEntry();
+                }
+            }
             for (SitePack s : sites) {
                 // v4.1.6 speed: a site backup is already a zip;
                 // recompressing it was the slowest part of packing
@@ -226,7 +288,9 @@ public final class MigrationCore {
             }
             zos.setLevel(1);
             byte[] noteBytes = noteText(sites.size(), createdAt,
-                    encrypted).getBytes(StandardCharsets.UTF_8);
+                    encrypted,
+                    secrets != null && !secrets.isEmpty())
+                    .getBytes(StandardCharsets.UTF_8);
             zos.putNextEntry(new ZipEntry(NOTE));
             zos.write(noteBytes);
             zos.closeEntry();
@@ -245,22 +309,45 @@ public final class MigrationCore {
 
     public static String noteText(int siteCount, long createdAt,
                                   boolean encrypted) {
+        return noteText(siteCount, createdAt, encrypted, true);
+    }
+
+    public static String noteText(int siteCount, long createdAt,
+                                  boolean encrypted,
+                                  boolean hasSecrets) {
         return "手机服务器换手机搬家包\n"
                 + "打包时间：" + BackupCore.formatWhen(createdAt) + "\n"
                 + "里面有 " + siteCount + " 个网站（文件、数据库、"
-                + "上传图片和收款码）、APP 设置和收款码原图。\n"
+                + "上传图片和收款码）、全部 APP 设置和收款码原图"
+                + (hasSecrets
+                        ? "，还有固定网址配置和 Cloudflare 令牌、"
+                                + "收款密钥、后台自动登录、数据库连接"
+                                + "等全部密码密钥"
+                        : "")
+                + "。\n"
                 + "恢复方法：新手机装好手机服务器，打开后在「我的 → "
                 + "换手机搬家」点「从旧手机导入」，选这个文件"
                 + (encrypted ? "，再输入打包时设的搬家密码" : "")
-                + "，全部网站就回来了，不用重新做。\n"
-                + "里面没有 APP 加密保存的密码和密钥（数据库连接密码、"
-                + "固定网址密钥、后台自动登录密码、收款监听密钥），"
-                + "到新手机后需要重新填一次；通知使用权、电池优化、"
-                + "自启动这些系统开关也要在新手机上重新打开。\n"
+                + "，全部网站和设置就回来了，不用重新填，"
+                + "固定网址会自动同步、收款监听会自动恢复。\n"
+                + (hasSecrets
+                        ? (encrypted
+                                ? "密码密钥在这个包里用搬家密码加密"
+                                        + "（AES-GCM），没有密码打不开，"
+                                        + "密码忘了谁也解不开，记牢它。\n"
+                                : "警告：这个包没有设搬家密码，里面的"
+                                        + "密码密钥是明文，谁拿到这个文件"
+                                        + "谁就能看到全部密钥、接管你的"
+                                        + "固定网址和商城。只发给自己的新手机，"
+                                        + "搬完立刻删掉这个文件。\n")
+                        : "这是旧版搬家包，里面没有 APP 加密保存的密码"
+                                + "和密钥，到新手机后需要重新填一次。\n")
+                + "通知使用权、电池优化、自启动这些系统开关"
+                + "要在新手机上重新打开（收款页会按提示带你开）。\n"
                 + "包里带每个文件的 SHA-256 校验和，导入时会自动"
                 + "核对，损坏的包会被拒绝、不会恢复一半。\n"
-                + "注意：搬家包里有全部数据，请像保管密码一样保管，"
-                + "不要发给不相干的人。\n";
+                + "注意：搬家包里有全部数据和密钥，请像保管密码"
+                + "一样保管，不要发给不相干的人。\n";
     }
 
     /**
@@ -376,6 +463,11 @@ public final class MigrationCore {
                         checksumsBody = new String(readChecksumText(in),
                                 StandardCharsets.UTF_8);
                     }
+                } else if (name.equals(SECRETS)) {
+                    pv.secrets = readProperties(zf, e);
+                    pv.hasSecrets = !pv.secrets.isEmpty();
+                } else if (name.startsWith(APPDATA_PREFIX)) {
+                    pv.appDataFiles++;
                 } else if (name.startsWith("payqr/")) {
                     pv.payQrFiles++;
                 }
@@ -531,6 +623,32 @@ public final class MigrationCore {
                 String name = e.getName().replace('\\', '/');
                 if (e.isDirectory() || !name.startsWith("payqr/")) continue;
                 String base = name.substring("payqr/".length());
+                if (base.isEmpty() || base.contains("/")
+                        || base.contains("..")) continue;
+                if (!dir.exists()) dir.mkdirs();
+                try (InputStream in = zf.getInputStream(e);
+                     OutputStream os = new FileOutputStream(
+                             new File(dir, base))) {
+                    copy(in, os);
+                }
+                written++;
+            }
+        }
+        return written;
+    }
+
+    /** Extract appdata/ files into dir; returns files written. */
+    public static int extractAppData(File moveZip, File dir)
+            throws IOException {
+        int written = 0;
+        try (ZipFile zf = new ZipFile(moveZip, StandardCharsets.UTF_8)) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                String name = e.getName().replace('\\', '/');
+                if (e.isDirectory()
+                        || !name.startsWith(APPDATA_PREFIX)) continue;
+                String base = name.substring(APPDATA_PREFIX.length());
                 if (base.isEmpty() || base.contains("/")
                         || base.contains("..")) continue;
                 if (!dir.exists()) dir.mkdirs();
@@ -719,7 +837,10 @@ public final class MigrationCore {
 
     private static Properties readProperties(ZipFile zf, ZipEntry e)
             throws IOException {
-        if (e.getSize() > 256 * 1024) {
+        // v4.1.9: all preferences + all secrets ride along, so
+        // these entries can legitimately be a few hundred KB
+        // (payment records, cron tasks); 8 MB is the bomb guard.
+        if (e.getSize() > 8 * 1024 * 1024) {
             throw new IOException("搬家包里的说明文件异常大，"
                     + "已取消导入，现在的数据没有动。");
         }
@@ -735,7 +856,20 @@ public final class MigrationCore {
     public static String moveNote() {
         return "单机版没有云账号，换手机靠搬家包：旧手机在这里"
                 + "打包发到新手机，新手机点「从旧手机导入」选这个"
-                + "文件，全部网站和数据就回来了，不用重新做。";
+                + "文件，全部网站、数据、固定网址、收款码、密钥和设置"
+                + "就都回来了，不用重新做、不用重新填。";
+    }
+
+    /** Explicit warning shown before packing WITHOUT a password:
+        the secrets in a plain pack are readable by anyone. */
+    public static String plainPackWarning() {
+        return "你没有设搬家密码。这个搬家包里有全部密码密钥"
+                + "（Cloudflare 令牌、收款密钥、后台自动登录、"
+                + "数据库密码等），不设密码它们就是明文：谁拿到"
+                + "这个文件，谁就能看到全部密钥、接管你的固定网址"
+                + "和商城。\n\n建议回去设一个搬家密码再打包；"
+                + "确定不设密码、就这样打包吗？搬完请立刻删掉"
+                + "这个文件。";
     }
 
     public static String[] allCopy() {
