@@ -513,66 +513,79 @@ public class MainActivity extends Activity {
         lp.setMargins(dp(16), dp(8), dp(16), dp(4));
         box.setLayoutParams(lp);
 
+        // v4.1.1: brand on ONE compact horizontal line. The old
+        // weighted brand column was squeezed by state + 3x48dp icon
+        // buttons into a vertical stack ("Pho/ne/Ser/ver"). Brand
+        // row now owns the full width; state/site/icons sit on the
+        // row below so nothing can squeeze the name.
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        android.widget.ImageView logo = UiKit.logoView(this, 42);
+        android.widget.ImageView logo = UiKit.logoView(this, 34);
         logo.setContentDescription("Phone Server 标志，点回工作台");
         logo.setClickable(true);
         logo.setFocusable(true);
         logo.setOnClickListener(v -> showTab(EasyCore.TAB_HOME));
         UiKit.pressable(logo);
         top.addView(logo);
-
-        LinearLayout brand = new LinearLayout(this);
-        brand.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        brandLp.leftMargin = dp(10);
-        brand.setLayoutParams(brandLp);
-        TextView brandName = UiKit.label(this, "Phone Server", 17,
-                true, UiKit.textPrimary(this));
-        brand.addView(brandName);
         String ver = "";
         try {
             ver = getPackageManager().getPackageInfo(
                     getPackageName(), 0).versionName;
         } catch (Exception ignored) { }
-        TextView brandSub = UiKit.label(this,
-                "手机服务器" + (ver.isEmpty() ? "" : " · v" + ver),
-                11.5f, false, UiKit.textMuted(this));
-        brand.addView(brandSub);
-        top.addView(brand);
+        TextView brandName = UiKit.label(this,
+                "Phone Server 手机服务器"
+                        + (ver.isEmpty() ? "" : " v" + ver),
+                16, true, UiKit.textPrimary(this));
+        brandName.setSingleLine(true);
+        brandName.setEllipsize(null);
+        if (Build.VERSION.SDK_INT >= 26) {
+            brandName.setAutoSizeTextTypeUniformWithConfiguration(
+                    12, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
+        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        brandLp.leftMargin = dp(9);
+        brandName.setLayoutParams(brandLp);
+        top.addView(brandName);
+        box.addView(top);
 
+        LinearLayout stateRow = new LinearLayout(this);
+        stateRow.setGravity(Gravity.CENTER_VERTICAL);
+        stateRow.setPadding(0, dp(4), 0, 0);
         headDot = new UiKit.PulseDot(this);
-        top.addView(headDot);
-        headState = UiKit.label(this, "已停止", 14, true,
+        stateRow.addView(headDot);
+        headState = UiKit.label(this, "已停止", 13.5f, true,
                 UiKit.textPrimary(this));
+        headState.setSingleLine(true);
         headState.setPadding(dp(2), 0, dp(6), 0);
-        top.addView(headState);
-
+        stateRow.addView(headState);
+        headSite = UiKit.label(this, "", 12, false,
+                UiKit.textMuted(this));
+        headSite.setSingleLine(true);
+        headSite.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        headSite.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        stateRow.addView(headSite);
         FrameLayout search = UiKit.iconButton(this,
                 UiKit.ICON_GLOBE, "全局搜索");
+        search.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         search.setOnClickListener(v -> SearchNotifyUi.showSearch(
                 this, this::goTarget));
-        top.addView(search);
+        stateRow.addView(search);
         FrameLayout bell = UiKit.iconButton(this, UiKit.ICON_BELL,
                 "通知中心");
+        bell.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         bell.setOnClickListener(v ->
                 SearchNotifyUi.showNotifications(this,
                         this::goTarget));
-        top.addView(bell);
+        stateRow.addView(bell);
         FrameLayout settings = UiKit.iconButton(this,
                 UiKit.ICON_SETTINGS, "外观与设置");
+        settings.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         settings.setOnClickListener(v -> showTabSub(EasyCore.TAB_MINE,
                 com.phoneserver.app.core.SubTabCore.MINE_APPEARANCE));
-        top.addView(settings);
-        box.addView(top);
-
-        headSite = UiKit.label(this, "", 12.5f, false,
-                UiKit.textMuted(this));
-        headSite.setSingleLine(false);
-        headSite.setPadding(0, dp(6), 0, 0);
-        box.addView(headSite);
+        stateRow.addView(settings);
+        box.addView(stateRow);
 
         LinearLayout metrics = new LinearLayout(this);
         metrics.setPadding(0, dp(6), 0, 0);
