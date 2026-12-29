@@ -1,17 +1,17 @@
 {
-  "versionCode": 77,
-  "versionName": "3.7.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.7.0/phone-server-debug.apk",
+  "versionCode": 78,
+  "versionName": "4.0.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.7.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.7.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.7.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.7.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.7.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v3.7.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk"
   ],
-  "sha256": "96b1b591a6a94967513b6e98874889fadb0076a1be0ac9df46c9f5a87b3f91c0",
-  "size": 127222323,
-  "notes": "3.7.0 安全+监控真实性：访客IP不再能伪造（直连通道的X-Forwarded-For忽略，自有域名Worker签名标记认真实访客，同步一次固定域名生效），访问密码按真实访客限流，收款回调接口限流；整站备份带SHA-256校验和、恢复前逐个核对、损坏拒绝恢复（旧备份仍可恢复）；跨域开关加警告。指标改名对齐口径（今日外部访问/今日自动确认收款/整机内存占用），访问数只数真正打开的页面并拆外部与本机，速度带测量时间；访问/收款/通道/探活/备份/异常历史落盘（工具→记录可看，重启不丢）；通道全灭、额度将尽、自动备份失败、MariaDB停了都会通知（数据库自动重启一次）；收款中心统计补齐今日金额笔数、微信/支付宝分渠道、待匹配、回调失败、异常合计、监听状态。覆盖安装不要卸载，商城数据保留。",
+  "sha256": "d2bc009e0530244e5cb77f61417b55d46ab68afe40ce8160106c16654ff000f7",
+  "size": 127238707,
+  "notes": "4.0.0 AI智能管家（只读诊断）：首页工作台/工具→监控记录独立入口，没配AI本地规则诊断直接可用（网站打不开/PHP/数据库/收款未确认/隧道外网/安全，依据真实状态与历史事件）；可自配自己的AI API地址/模型/密钥（默认关，密钥Keystore加密不回显），只发白名单脱敏状态，只给步骤不自动执行、不读其他密钥，AI不可用不影响服务器。工作台/收款中心/监控记录入口统一直达，深色青色克制无渐变，按钮文字换行不截断。含3.5-3.7可靠性/收款待人工/安全/监控真实性全部改动，3.4.11一次更新直达。覆盖安装不要卸载，商城与收款数据保留；升级后开一次外网让固定域名同步一次。",
   "minVersionCode": 40
 }
