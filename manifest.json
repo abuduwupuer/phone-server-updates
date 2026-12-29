@@ -1,17 +1,17 @@
 {
-  "versionCode": 86,
-  "versionName": "4.1.7",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.7/phone-server-debug.apk",
+  "versionCode": 87,
+  "versionName": "4.1.8",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.7/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.7/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.7/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.7/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.7/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.7/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk"
   ],
-  "sha256": "6186967c5398fbbf7ba68d5a22ed29e7cc6121fcdf33dc71f1ece3e4c706e8fd",
+  "sha256": "b00452c897b1e8d240568cebea23522cf15d0b578da5ac985b2b2cafc2259dce",
   "size": 127325012,
-  "notes": "4.1.7 收款码图片不再卡5MB：选多大的截图或照片都能传，大图自动缩放压缩后保存，顾客扫码仍清楚；小图原样保留。覆盖安装不要卸载，数据保留。",
+  "notes": "收款码大图读不出来修好：正常图片原样保存，多路兜底解码，失败提示写明具体原因。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
