@@ -2700,13 +2700,16 @@ public final class JavaProjectCore {
         sb.append(method).append(' ').append(target).append(" HTTP/1.1\r\n");
         Set<String> connTokens = connectionTokens(request);
         String originalHost = request.header("host");
-        String existingXff = request.header("x-forwarded-for");
+        // v3.7.0: client-claimed XFF chain is dropped, not
+        // appended to. options.remoteIp is already the
+        // verified visitor (VisitorCore) or loopback.
         for (String[] h : request.headers) {
             String name = h[0].toLowerCase(Locale.ROOT);
             if (HOP_BY_HOP.contains(name) || connTokens.contains(name)) continue;
             if (name.equals("expect")) continue;
             if (name.equals("x-forwarded-for") || name.equals("x-forwarded-host")
-                    || name.equals("x-forwarded-proto") || name.equals("x-real-ip")) {
+                    || name.equals("x-forwarded-proto") || name.equals("x-real-ip")
+                    || VisitorCore.isSpoofableHeader(name)) {
                 continue; // 下面统一重写，避免伪造链
             }
             if (name.equals("host") && options.rewriteHost) {
@@ -2723,11 +2726,8 @@ public final class JavaProjectCore {
         }
         String remote = options.remoteIp == null ? "" : options.remoteIp.trim();
         if (!remote.isEmpty()) {
-            sb.append("X-Forwarded-For: ");
-            if (existingXff != null && !existingXff.trim().isEmpty()) {
-                sb.append(existingXff.trim()).append(", ");
-            }
-            sb.append(remote).append("\r\n");
+            sb.append("X-Forwarded-For: ").append(remote)
+                    .append("\r\n");
             sb.append("X-Real-IP: ").append(remote).append("\r\n");
         }
         sb.append("X-Forwarded-Proto: ")
