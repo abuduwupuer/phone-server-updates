@@ -515,11 +515,13 @@ public final class PayWatch {
     }
 
     private static synchronized void recordConfirmed(Context ctx,
-                                                     long cents) {
+                                                     long cents,
+                                                     String channel) {
         PayQrCore.Today stored = PayQrCore.decodeToday(
                 AppState.safeString(ctx, PREF_TODAY, ""));
         PayQrCore.Today next = PayQrCore.add(stored, PayQrCore.dayKey(
-                System.currentTimeMillis(), TimeZone.getDefault()), cents);
+                System.currentTimeMillis(), TimeZone.getDefault()),
+                cents, channel);
         AppState.prefs(ctx).edit()
                 .putString(PREF_TODAY, PayQrCore.encodeToday(next))
                 .putLong(PREF_LAST_CONFIRMED, System.currentTimeMillis())
@@ -886,7 +888,7 @@ public final class PayWatch {
         }
         if (event.state == PayOutboxCore.State.DONE
                 && event.confirmed) {
-            recordConfirmed(app, event.amountCents);
+            recordConfirmed(app, event.amountCents, event.channel);
             boolean recharge = "recharge".equals(event.kind);
             Notify.pay(app,
                     event.channelLabel() + "到账 ¥"
@@ -907,6 +909,11 @@ public final class PayWatch {
         String line = event.channelLabel() + "到账 ¥"
                 + event.amountYuan() + " → " + event.message;
         addRecord(app, line);
+        HistoryLog.record(app,
+                event.state == PayOutboxCore.State.DONE
+                        ? com.phoneserver.app.core.HistoryCore.PAY
+                        : com.phoneserver.app.core.HistoryCore.ANOMALY,
+                line);
         updateEvent(app, event.id, e -> e.notified = true);
     }
 
@@ -953,6 +960,11 @@ public final class PayWatch {
         }
         sb.append("。到账记录已保存在手机里，不会丢。");
         return sb.toString();
+    }
+
+    /** v3.7.0 payment-centre statistics from the real outbox. */
+    public static PayOutboxCore.Stats payStats(Context ctx) {
+        return PayOutboxCore.stats(outboxEvents(ctx));
     }
 
     /** Human lines for MANUAL / FAILED events (manual entry). */
@@ -1120,10 +1132,15 @@ public final class PayWatch {
                 PayOutboxCore.resolveConfirmed(e, picked, doneAt);
                 e.notified = true;
             });
-            recordConfirmed(ctx, event.amountCents);
+            // v3.7.0 caliber: manual workbench confirms do NOT
+            // enter the 今日自动确认收款 totals; they are counted
+            // separately in the payment-centre statistics.
             String line = event.channelLabel() + "到账 ¥"
                     + event.amountYuan() + " → 已人工确认到订单 "
                     + picked;
+            HistoryLog.record(ctx,
+                    com.phoneserver.app.core.HistoryCore.PAY,
+                    line);
             addRecord(ctx, line);
             AppState.appendLog(ctx, "收款系统：" + line);
             return "已确认到订单 " + picked
