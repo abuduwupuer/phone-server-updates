@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.provider.Settings;
 import android.text.TextUtils;
 
+import com.phoneserver.app.core.PayOutboxCore;
 import com.phoneserver.app.core.PayQrCore;
 import com.phoneserver.app.core.PayWatchCore;
 import com.phoneserver.app.core.SiteConfig;
@@ -53,7 +54,6 @@ public final class PayWatch {
     private static final String PREF_SYNC_STATUS = "payqr_sync_status";
     private static final String PREF_TEST_OK_AT = "paywatch_test_ok_at";
     private static final int MAX_RECORDS = 30;
-    private static final long DEDUPE_WINDOW_MS = 90_000L;
 
     private PayWatch() { }
 
@@ -65,6 +65,7 @@ public final class PayWatch {
 
     public static void setEnabled(Context ctx, boolean on) {
         AppState.prefs(ctx).edit().putBoolean(PREF_ENABLED, on).apply();
+        if (on) kickOutbox(ctx);
     }
 
     public static String boundSiteId(Context ctx) {
@@ -217,8 +218,11 @@ public final class PayWatch {
     private static volatile long lastHeardAt = 0;
     private static volatile String lastHeardPkg = "";
 
-    public static void noteListenerConnected() {
+    public static void noteListenerConnected(Context ctx) {
         listenerConnectedAt = System.currentTimeMillis();
+        // v3.5.0: listener (re)connected - flush any receipts
+        // that were persisted while it was down.
+        if (ctx != null) kickOutbox(ctx);
     }
 
     public static void noteListenerDisconnected() {
@@ -524,79 +528,452 @@ public final class PayWatch {
         return out;
     }
 
-    // ---- callback ----
+    // ---- v3.5.0 persistent callback outbox ----
+    // A receipt is written to disk BEFORE any network attempt and
+    // stays there until the shop confirms it, the shop records it
+    // as unmatched (manual), or the retry budget runs out
+    // (failed, manual retry entry). Process death, a stopped
+    // site, a reboot or a listener reconnect can no longer lose
+    // a payment: boot / server start / listener connect all kick
+    // the drain, and the stable event id (= callback nonce) makes
+    // every resend idempotent shop-side. Dedupe is per event
+    // (notification key + post time), so two real payments of the
+    // same amount are both delivered.
 
-    private static final com.phoneserver.app.core.AttemptGate.Dedupe DEDUPE =
-            new com.phoneserver.app.core.AttemptGate.Dedupe(DEDUPE_WINDOW_MS);
+    private static final Object OUTBOX_LOCK = new Object();
+    private static final String OUTBOX_FILE = "pay_outbox.txt";
+    private static final java.util.concurrent.ScheduledExecutorService
+            OUTBOX_EXEC = java.util.concurrent.Executors
+            .newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "paywatch-outbox");
+                t.setDaemon(true);
+                return t;
+            });
+    private static final java.util.concurrent.atomic.AtomicBoolean
+            OUTBOX_DRAINING =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static volatile java.util.concurrent.ScheduledFuture<?>
+            outboxWake;
+
+    private static File outboxFile(Context ctx) {
+        return new File(ctx.getFilesDir(), OUTBOX_FILE);
+    }
+
+    /** Load events; caller must hold OUTBOX_LOCK. */
+    private static List<PayOutboxCore.Event> loadOutboxLocked(
+            Context ctx) {
+        File f = outboxFile(ctx);
+        if (!f.isFile()) return new ArrayList<>();
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] bytes = readCapped(in, 4L * 1024 * 1024);
+            return PayOutboxCore.decode(
+                    new String(bytes, StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            AppState.appendLog(ctx, "收款发件箱读取失败：" + e);
+            return new ArrayList<>();
+        }
+    }
+
+    /** Atomic durable save; caller must hold OUTBOX_LOCK. */
+    private static boolean saveOutboxLocked(Context ctx,
+                                            List<PayOutboxCore.Event> events) {
+        List<PayOutboxCore.Event> kept = PayOutboxCore.prune(events);
+        File dest = outboxFile(ctx);
+        File tmp = new File(dest.getParentFile(), OUTBOX_FILE + ".tmp");
+        try (FileOutputStream os = new FileOutputStream(tmp)) {
+            os.write(PayOutboxCore.encode(kept)
+                    .getBytes(StandardCharsets.UTF_8));
+            os.flush();
+            os.getFD().sync();
+        } catch (Exception e) {
+            tmp.delete();
+            AppState.appendLog(ctx, "收款发件箱保存失败：" + e);
+            return false;
+        }
+        if (!tmp.renameTo(dest)) {
+            tmp.delete();
+            AppState.appendLog(ctx, "收款发件箱保存失败：改名失败");
+            return false;
+        }
+        return true;
+    }
 
     /**
-     * Handle one parsed receipt: dedupe re-posted notifications,
-     * then POST the signed callback with retries (same nonce, so
-     * the shop side stays idempotent). Blocking; call off-main.
-     * Returns a human result line, also written to records/log.
+     * Persist one receipt, then kick the drain. Returns the
+     * event (existing one when the same notification was already
+     * recorded - a system re-post, not a second payment).
+     * Safe to call from the notification listener thread: file
+     * IO is one small append-style rewrite, network is async.
      */
-    public static String dispatch(Context ctx, PayWatchCore.Receipt receipt) {
-        // Keyed without a time bucket: a re-post must not slip through just
-        // because it crossed a 90s boundary, or while the first callback
-        // is still retrying.
-        String key = receipt.channel + "|" + receipt.amountCents;
-        if (!DEDUPE.begin(key, android.os.SystemClock.elapsedRealtime())) {
-            return "重复通知已忽略（" + receipt.channelLabel()
-                    + " ¥" + receipt.amountYuan() + "）";
+    public static PayOutboxCore.Event enqueueReceipt(
+            Context ctx, PayWatchCore.Receipt receipt,
+            long notifyTimeMs, String notifKey) {
+        long now = System.currentTimeMillis();
+        long when = notifyTimeMs > 0 ? notifyTimeMs : now;
+        PayOutboxCore.Event event;
+        boolean duplicate;
+        synchronized (OUTBOX_LOCK) {
+            List<PayOutboxCore.Event> events = loadOutboxLocked(ctx);
+            String id = PayOutboxCore.eventId(receipt.channel,
+                    receipt.amountCents, when, notifKey);
+            event = null;
+            for (PayOutboxCore.Event e : events) {
+                if (e.id.equals(id)) { event = e; break; }
+            }
+            duplicate = event != null;
+            if (!duplicate) {
+                event = PayOutboxCore.newEvent(receipt.channel,
+                        receipt.amountCents, when, notifKey, now);
+                events.add(event);
+                saveOutboxLocked(ctx, events);
+            }
         }
-        CallbackResult cb = null;
+        if (duplicate) {
+            AppState.appendLog(ctx, "收款系统：同一条到账通知重复推送，"
+                    + "已按同一笔处理（" + receipt.channelLabel()
+                    + " ¥" + receipt.amountYuan() + "）");
+        }
+        kickOutbox(ctx);
+        return event;
+    }
+
+    /** Legacy entry: enqueue with receive time, drain inline. */
+    public static String dispatch(Context ctx,
+                                  PayWatchCore.Receipt receipt) {
+        PayOutboxCore.Event e = enqueueReceipt(ctx, receipt,
+                System.currentTimeMillis(), "");
+        drainOutbox(ctx.getApplicationContext());
+        synchronized (OUTBOX_LOCK) {
+            for (PayOutboxCore.Event cur : loadOutboxLocked(ctx)) {
+                if (cur.id.equals(e.id)) {
+                    return cur.channelLabel() + "到账 ¥"
+                            + cur.amountYuan() + " → "
+                            + (cur.message.isEmpty()
+                                    ? "已记录，等待自动确认重试"
+                                    : cur.message);
+                }
+            }
+        }
+        return receipt.channelLabel() + "到账 ¥"
+                + receipt.amountYuan() + " → 已记录，等待自动确认";
+    }
+
+    /**
+     * Ask the outbox to send whatever is due. Called on receipt,
+     * boot / app start, server start and listener reconnect.
+     * Cheap no-op when nothing is waiting.
+     */
+    public static void kickOutbox(Context ctx) {
+        if (ctx == null) return;
+        Context app = ctx.getApplicationContext();
         try {
-            cb = postCallback(ctx, receipt.channel,
-                    receipt.amountCents, false);
+            OUTBOX_EXEC.execute(() -> {
+                try {
+                    drainOutbox(app);
+                } catch (Throwable e) {
+                    try {
+                        AppState.appendLog(app,
+                                "收款发件箱补发出错（已拦下）：" + e);
+                    } catch (Throwable ignored) { }
+                }
+            });
+        } catch (Throwable ignored) { }
+    }
+
+    private static void scheduleOutboxWake(Context app, long delayMs) {
+        synchronized (OUTBOX_LOCK) {
+            if (outboxWake != null) outboxWake.cancel(false);
+            long delay = Math.max(1_000L,
+                    Math.min(delayMs, 30L * 60_000L));
+            outboxWake = OUTBOX_EXEC.schedule(
+                    () -> drainOutbox(app), delay,
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /**
+     * Send every due event once, persist each transition, emit
+     * terminal notifications/records exactly once, and arm the
+     * wake timer for the next backoff. Single-drainer guarded.
+     */
+    static void drainOutbox(Context app) {
+        if (!OUTBOX_DRAINING.compareAndSet(false, true)) return;
+        try {
+            while (true) {
+                long now = System.currentTimeMillis();
+                PayOutboxCore.Event due = null;
+                List<PayOutboxCore.Event> unnotified =
+                        new ArrayList<>();
+                synchronized (OUTBOX_LOCK) {
+                    List<PayOutboxCore.Event> events =
+                            loadOutboxLocked(app);
+                    for (PayOutboxCore.Event e : events) {
+                        if (e.terminal() && !e.notified) {
+                            unnotified.add(e);
+                        } else if (due == null
+                                && PayOutboxCore.isDue(e, now)) {
+                            due = e;
+                        }
+                    }
+                }
+                // Terminal events whose notification was lost to a
+                // crash between save and notify: emit once now.
+                for (PayOutboxCore.Event e : unnotified) {
+                    emitTerminal(app, e);
+                }
+                if (due == null) break;
+                processEvent(app, due);
+            }
+            long now = System.currentTimeMillis();
+            long next;
+            synchronized (OUTBOX_LOCK) {
+                next = PayOutboxCore.nextDueAtMs(
+                        loadOutboxLocked(app), now);
+            }
+            if (next > now) scheduleOutboxWake(app, next - now);
         } finally {
-            // A callback that never reached the shop stays retryable.
-            DEDUPE.end(key, cb != null && cb.processed,
-                    android.os.SystemClock.elapsedRealtime());
+            OUTBOX_DRAINING.set(false);
         }
-        if (cb.confirmed) {
-            // Only a real auto-confirmation counts toward today;
-            // duplicates / unmatched / failures must not inflate it.
-            recordConfirmed(ctx, receipt.amountCents);
-            // v2.6.4: heads-up pay_event notification (switch
-            // notify_pay, default on). The shop callback carries
-            // qrpay_kind (order=recharge distinction) + order_no,
-            // but there is no new-order event source in the app,
-            // so no order_event is posted from here.
-            boolean recharge = "recharge".equals(cb.kind);
-            Notify.pay(ctx,
-                    receipt.channelLabel() + "到账 ¥"
-                            + receipt.amountYuan(),
+    }
+
+    private static void processEvent(Context app,
+                                     PayOutboxCore.Event event) {
+        long now = System.currentTimeMillis();
+        // Site stopped / secret missing: wait without burning the
+        // retry budget; server start / test success re-kicks.
+        if (!ServerService.isRunning()) {
+            updateEvent(app, event.id, e -> PayOutboxCore.defer(e,
+                    "网站还没启动，启动后自动补发确认",
+                    System.currentTimeMillis(), 60_000L));
+            return;
+        }
+        if (secret(app).isEmpty()) {
+            updateEvent(app, event.id, e -> PayOutboxCore.defer(e,
+                    "还没生成密钥，先在收款系统里生成并填到商城后台",
+                    System.currentTimeMillis(), 5L * 60_000L));
+            warnOnce(app, event,
+                    "还没生成密钥，填好后会自动补发确认");
+            return;
+        }
+        updateEvent(app, event.id,
+                e -> PayOutboxCore.markSending(e,
+                        System.currentTimeMillis()));
+        CallbackResult cb;
+        try {
+            cb = postCallbackOnce(app, event.channel,
+                    event.amountCents, false, event.id);
+        } catch (Throwable t) {
+            cb = new CallbackResult("连不上商城：" + t, false,
+                    "", "", false, PayOutboxCore.Outcome.RETRYABLE);
+        }
+        final CallbackResult result = cb;
+        PayOutboxCore.Event after = updateEvent(app, event.id, e -> {
+            e.kind = result.kind;
+            e.orderNo = result.orderNo;
+            PayOutboxCore.applyOutcome(e, result.outcome,
+                    result.message, System.currentTimeMillis());
+        });
+        if (after == null) return;
+        if (after.terminal()) {
+            emitTerminal(app, after);
+        } else if (after.attempts >= 3) {
+            warnOnce(app, after, after.message
+                    + "。APP 会继续自动重试（已试 "
+                    + after.attempts + " 次），也可以去商城后台"
+                    + "手动确认。");
+        }
+        AppState.appendLog(app, "收款系统：" + after.channelLabel()
+                + "到账 ¥" + after.amountYuan() + " → "
+                + after.message + "（状态 " + after.state
+                + "，已试 " + after.attempts + " 次）");
+    }
+
+    private interface EventEdit {
+        void apply(PayOutboxCore.Event e);
+    }
+
+    /** Load, edit one event, save; returns the edited copy. */
+    private static PayOutboxCore.Event updateEvent(
+            Context app, String id, EventEdit edit) {
+        synchronized (OUTBOX_LOCK) {
+            List<PayOutboxCore.Event> events = loadOutboxLocked(app);
+            for (PayOutboxCore.Event e : events) {
+                if (e.id.equals(id)) {
+                    edit.apply(e);
+                    saveOutboxLocked(app, events);
+                    return e;
+                }
+            }
+            return null;
+        }
+    }
+
+    /** "Still retrying" heads-up, at most once per event. */
+    private static void warnOnce(Context app,
+                                 PayOutboxCore.Event event,
+                                 String detail) {
+        boolean shouldWarn;
+        synchronized (OUTBOX_LOCK) {
+            List<PayOutboxCore.Event> events = loadOutboxLocked(app);
+            shouldWarn = false;
+            for (PayOutboxCore.Event e : events) {
+                if (e.id.equals(event.id) && !e.warned
+                        && !e.terminal()) {
+                    e.warned = true;
+                    shouldWarn = true;
+                }
+            }
+            if (shouldWarn) saveOutboxLocked(app, events);
+        }
+        if (shouldWarn) {
+            Notify.pay(app, event.channelLabel() + "到账 ¥"
+                    + event.amountYuan() + "，还没自动确认", detail);
+        }
+    }
+
+    /**
+     * Terminal transition side effects, exactly once: today's
+     * totals (confirmed only), heads-up notification, record.
+     * The notified flag is persisted after emitting; a crash in
+     * between re-emits on next drain rather than losing it.
+     */
+    private static void emitTerminal(Context app,
+                                     PayOutboxCore.Event event) {
+        synchronized (OUTBOX_LOCK) {
+            List<PayOutboxCore.Event> events = loadOutboxLocked(app);
+            boolean already = true;
+            for (PayOutboxCore.Event e : events) {
+                if (e.id.equals(event.id)) already = e.notified;
+            }
+            if (already) return;
+        }
+        if (event.state == PayOutboxCore.State.DONE
+                && event.confirmed) {
+            recordConfirmed(app, event.amountCents);
+            boolean recharge = "recharge".equals(event.kind);
+            Notify.pay(app,
+                    event.channelLabel() + "到账 ¥"
+                            + event.amountYuan(),
                     (recharge ? "已自动确认充值到账" : "已自动确认发卡")
-                            + (cb.orderNo.isEmpty() ? ""
-                                    : "（订单 " + cb.orderNo + "）")
+                            + (event.orderNo.isEmpty() ? ""
+                                    : "（订单 " + event.orderNo + "）")
                             + "。今日已确认 "
-                            + todaySummary(ctx).count + " 笔，共 ¥"
-                            + todaySummary(ctx).amountYuan() + "。");
-        }
-        if (!cb.confirmed) {
-            // Money arrived but did not auto-confirm: the user
-            // must hear about it now, not find it in records later.
-            Notify.pay(ctx,
-                    receipt.channelLabel() + "到账 ¥"
-                            + receipt.amountYuan() + "，还没自动确认",
-                    cb.message + "。点开收款系统看「付了没自动确认」，"
+                            + todaySummary(app).count + " 笔，共 ¥"
+                            + todaySummary(app).amountYuan() + "。");
+        } else {
+            Notify.pay(app,
+                    event.channelLabel() + "到账 ¥"
+                            + event.amountYuan() + "，还没自动确认",
+                    event.message + "。点开收款系统看待处理记录，"
                             + "或去商城后台手动确认。");
         }
-        String line = receipt.channelLabel() + "到账 ¥"
-                + receipt.amountYuan() + " → " + cb.message;
-        addRecord(ctx, line);
-        AppState.appendLog(ctx, "收款系统：" + line);
-        return line;
+        String line = event.channelLabel() + "到账 ¥"
+                + event.amountYuan() + " → " + event.message;
+        addRecord(app, line);
+        updateEvent(app, event.id, e -> e.notified = true);
+    }
+
+    // ---- outbox status / manual entry (for the payment page) ----
+
+    /** All events, newest first. */
+    public static List<PayOutboxCore.Event> outboxEvents(Context ctx) {
+        synchronized (OUTBOX_LOCK) {
+            List<PayOutboxCore.Event> events = loadOutboxLocked(ctx);
+            java.util.Collections.reverse(events);
+            return events;
+        }
+    }
+
+    /** One-line summary; "" when the outbox is empty/all done. */
+    public static String outboxSummaryLine(Context ctx) {
+        int waiting = 0, manual = 0, failed = 0;
+        for (PayOutboxCore.Event e : outboxEvents(ctx)) {
+            switch (e.state) {
+                case PENDING:
+                case SENDING:
+                    waiting++;
+                    break;
+                case MANUAL:
+                    manual++;
+                    break;
+                case FAILED:
+                    failed++;
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (waiting == 0 && manual == 0 && failed == 0) return "";
+        StringBuilder sb = new StringBuilder("待处理到账：");
+        if (waiting > 0) sb.append(waiting).append(" 笔等待自动重试");
+        if (manual > 0) {
+            if (waiting > 0) sb.append("，");
+            sb.append(manual).append(" 笔商城没匹配到订单、需手动确认");
+        }
+        if (failed > 0) {
+            if (waiting > 0 || manual > 0) sb.append("，");
+            sb.append(failed).append(" 笔多次重试没成功");
+        }
+        sb.append("。到账记录已保存在手机里，不会丢。");
+        return sb.toString();
+    }
+
+    /** Human lines for MANUAL / FAILED events (manual entry). */
+    public static List<String> outboxManualLines(Context ctx) {
+        List<String> out = new ArrayList<>();
+        for (PayOutboxCore.Event e : outboxEvents(ctx)) {
+            if (e.state == PayOutboxCore.State.MANUAL
+                    || e.state == PayOutboxCore.State.FAILED) {
+                out.add(e.channelLabel() + " ¥" + e.amountYuan()
+                        + "：" + e.message);
+            }
+        }
+        return out;
+    }
+
+    public static boolean hasRetryableFailed(Context ctx) {
+        for (PayOutboxCore.Event e : outboxEvents(ctx)) {
+            if (e.state == PayOutboxCore.State.FAILED) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Manual retry entry: requeue every FAILED event (same event
+     * id / nonce, so the shop stays idempotent) and kick.
+     * Returns how many were requeued.
+     */
+    public static int retryFailedOutbox(Context ctx) {
+        int n = 0;
+        synchronized (OUTBOX_LOCK) {
+            List<PayOutboxCore.Event> events = loadOutboxLocked(ctx);
+            long now = System.currentTimeMillis();
+            for (PayOutboxCore.Event e : events) {
+                if (e.state == PayOutboxCore.State.FAILED) {
+                    PayOutboxCore.requeue(e, now);
+                    n++;
+                }
+            }
+            if (n > 0) saveOutboxLocked(ctx, events);
+        }
+        if (n > 0) kickOutbox(ctx);
+        return n;
     }
 
     /** Test button: signed test callback, no order touched. */
     public static String testCallback(Context ctx) {
-        // Test callbacks never count toward today's totals.
-        String result = postCallback(ctx, PayWatchCore.CHANNEL_WECHAT,
-                1, true).message;
+        // Test callbacks never count toward today's totals and
+        // never enter the outbox.
+        String nonce = PayWatchCore.generateNonce();
+        String result = postCallbackOnce(ctx,
+                PayWatchCore.CHANNEL_WECHAT, 1, true, nonce).message;
         if ("商城已收到，密钥和网址都对".equals(result)) {
             AppState.prefs(ctx).edit().putLong(PREF_TEST_OK_AT,
                     System.currentTimeMillis()).apply();
+            // Config just proven good: give failed receipts
+            // another run automatically.
+            retryFailedOutbox(ctx);
+            kickOutbox(ctx);
         }
         addRecord(ctx, "测试回调 → " + result);
         AppState.appendLog(ctx, "收款系统：测试回调 → " + result);
@@ -610,69 +987,76 @@ public final class PayWatch {
         /** "recharge" / "order" from qrpay_kind, "" when unknown. */
         final String kind;
         final String orderNo;
-        /** Shop received and processed it (match/duplicate/unmatched).
-         *  Only then may the dedupe slot be taken; a callback that
-         *  never reached the shop must stay retryable. */
+        /** Shop received and processed it (match/duplicate/unmatched). */
         final boolean processed;
-
-        CallbackResult(String message, boolean confirmed) {
-            this(message, confirmed, "", "", false);
-        }
+        final PayOutboxCore.Outcome outcome;
 
         CallbackResult(String message, boolean confirmed,
-                       String kind, String orderNo) {
-            this(message, confirmed, kind, orderNo, false);
-        }
-
-        CallbackResult(String message, boolean confirmed,
-                       String kind, String orderNo, boolean processed) {
+                       String kind, String orderNo, boolean processed,
+                       PayOutboxCore.Outcome outcome) {
             this.message = message;
             this.confirmed = confirmed;
             this.kind = kind == null ? "" : kind;
             this.orderNo = orderNo == null ? "" : orderNo;
             this.processed = processed;
+            this.outcome = outcome;
         }
     }
 
-    private static CallbackResult postCallback(Context ctx, String channel,
-                                               long amountCents,
-                                               boolean test) {
+    /**
+     * One callback attempt. v2 signature first (covers the test
+     * flag + event id); a shop still on the old template answers
+     * bad_sign, so retry once with the legacy signature and the
+     * same nonce - already-running shops keep working after an
+     * APP update. Fresh timestamp per attempt keeps retries
+     * inside the shop's freshness window; the nonce (event id)
+     * never changes, so the shop side stays idempotent.
+     */
+    private static CallbackResult postCallbackOnce(
+            Context ctx, String channel, long amountCents,
+            boolean test, String eventId) {
         String secret = secret(ctx);
         if (secret.isEmpty()) {
             return new CallbackResult(
-                    "还没生成密钥，先在收款系统里生成并填到商城后台", false);
+                    "还没生成密钥，先在收款系统里生成并填到商城后台",
+                    false, "", "", false,
+                    PayOutboxCore.Outcome.RETRYABLE);
         }
         SiteStore.Site site = boundSite(ctx);
         int port = callbackPort(ctx, site);
-        String url = "http://127.0.0.1:" + port + PayWatchCore.CALLBACK_PATH;
-        String nonce = PayWatchCore.generateNonce();
+        String url = "http://127.0.0.1:" + port
+                + PayWatchCore.CALLBACK_PATH;
         long ts = System.currentTimeMillis() / 1000L;
-        String body = PayWatchCore.callbackBody(secret, channel,
-                amountCents, ts, nonce, test);
-        String lastError = "";
-        for (int attempt = 0; attempt < 3; attempt++) {
-            try {
-                String resp = httpPost(url, body);
-                boolean processed = resp != null
-                        && (resp.contains("\"matched\"")
-                                || PayQrCore.isDuplicateResponse(resp));
-                return new CallbackResult(describeResponse(resp, test),
-                        !test && PayQrCore.isAutoConfirmedResponse(resp),
-                        extract(resp, "qrpay_kind"),
-                        extract(resp, "order_no"), processed);
-            } catch (Exception e) {
-                AppState.appendLog(ctx, "收款回调失败：" + e);
-                lastError = "连不上商城";
-                try { Thread.sleep(800L * (attempt + 1)); }
-                catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
+        String bodyV2 = PayWatchCore.callbackBodyV2(secret, channel,
+                amountCents, ts, eventId, test, eventId);
+        try {
+            String resp = httpPost(url, bodyV2);
+            if (resp != null && resp.contains("bad_sign")) {
+                // Old-template shop (or wrong secret): one legacy
+                // attempt distinguishes the two.
+                long ts2 = System.currentTimeMillis() / 1000L;
+                String legacy = PayWatchCore.callbackBody(secret,
+                        channel, amountCents, ts2, eventId, test);
+                resp = httpPost(url, legacy);
             }
+            PayOutboxCore.Outcome outcome =
+                    PayOutboxCore.classify(resp);
+            boolean processed =
+                    outcome != PayOutboxCore.Outcome.RETRYABLE;
+            return new CallbackResult(describeResponse(resp, test),
+                    !test && outcome
+                            == PayOutboxCore.Outcome.CONFIRMED,
+                    extract(resp, "qrpay_kind"),
+                    extract(resp, "order_no"), processed, outcome);
+        } catch (Exception e) {
+            AppState.appendLog(ctx, "收款回调失败：" + e);
+            return new CallbackResult(
+                    "连不上商城（网站没启动或端口不对？）。"
+                            + "到账已记录，会自动重试，"
+                            + "也可以在商城后台手动确认",
+                    false, "", "", false,
+                    PayOutboxCore.Outcome.RETRYABLE);
         }
-        return new CallbackResult(
-                "回调失败（网站没启动或端口不对？）：" + lastError
-                        + "。订单不会丢，可在商城后台手动确认", false);
     }
 
     private static String describeResponse(String resp, boolean test) {
