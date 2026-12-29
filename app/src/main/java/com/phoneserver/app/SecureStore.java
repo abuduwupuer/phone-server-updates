@@ -106,6 +106,49 @@ public final class SecureStore {
         return prefs(ctx).contains(name);
     }
 
+    /**
+     * v4.1.9 换手机搬家: decrypt EVERY secret for the move pack
+     * (domain token, payment secret, admin auto-login, database
+     * env, ...). The caller packs them inside the move pack,
+     * encrypted by the user's move password when one is set;
+     * never log the result.
+     */
+    public static synchronized java.util.Map<String, String> exportAll(
+            Context ctx) {
+        java.util.Map<String, String> out =
+                new java.util.TreeMap<>();
+        for (String name : prefs(ctx).getAll().keySet()) {
+            if (name == null || name.endsWith(IV_SUFFIX)) continue;
+            String v = get(ctx, name);
+            if (v != null && !v.isEmpty()) out.put(name, v);
+        }
+        return out;
+    }
+
+    /**
+     * v4.1.9: restore secrets from a move pack, re-encrypted with
+     * THIS phone's Keystore key. Names are validated so a crafted
+     * pack cannot write arbitrary preference keys. Returns how
+     * many secrets were stored.
+     */
+    public static synchronized int importAll(Context ctx,
+            java.util.Map<String, String> secrets) {
+        int n = 0;
+        if (secrets == null) return 0;
+        for (java.util.Map.Entry<String, String> e
+                : secrets.entrySet()) {
+            String name = e.getKey();
+            String value = e.getValue();
+            if (name == null || value == null || value.isEmpty()
+                    || name.endsWith(IV_SUFFIX)
+                    || !name.matches("[A-Za-z0-9_\\-]{1,128}")) {
+                continue;
+            }
+            if (put(ctx, name, value)) n++;
+        }
+        return n;
+    }
+
     public static synchronized void remove(Context ctx, String name) {
         CACHE.remove(name);
         prefs(ctx).edit().remove(name).remove(name + IV_SUFFIX).apply();
