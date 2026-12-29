@@ -1,19 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.PhoneServer" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0C0D0D</item>
+        <item name="android:windowBackground">#0B1220</item>
         <item name="android:colorAccent">#22D3EE</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:alertDialogTheme">@style/Theme.PhoneServer.Dialog</item>
-    </style>
-    <style name="Theme.PhoneServer.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
-        <item name="android:colorAccent">#22D3EE</item>
-        <item name="android:textColorPrimary">#F2F2F2</item>
-        <item name="android:textColorSecondary">#A8A8AD</item>
-        <item name="android:textColorHint">#A8A8AD</item>
-        <item name="android:windowBackground">@drawable/dialog_bg_dark</item>
+        <item name="android:alertDialogTheme">@style/Theme.PhoneServer.Dialog.Dark</item>
     </style>
 </resources>
