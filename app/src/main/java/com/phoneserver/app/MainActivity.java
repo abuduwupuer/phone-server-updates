@@ -3411,15 +3411,19 @@ public class MainActivity extends Activity {
                 "搬家包里有全部数据，像保管密码一样保管它。",
                 com.phoneserver.app.core.MigrationCore.moveNote()
                         + "包里有全部网站文件、数据库、收款码、"
-                        + "站点和收款设置，可设搬家密码加密，"
-                        + "还带校验和，损坏的包导入时会被拒绝、"
-                        + "不会恢复一半。大小不再卡小上限："
-                        + "只要新手机剩余空间够，整站加数据都能搬，"
-                        + "打包和导入都有真实进度、能取消。"
-                        + "加密保存的密码密钥（数据库连接密码、"
-                        + "固定网址密钥、后台自动登录、收款监听密钥）"
-                        + "不在包里，新手机要重新填一次；"
-                        + "通知使用权、电池优化、自启动也要重新打开。");
+                        + "全部设置，还有固定网址配置和 Cloudflare "
+                        + "令牌、收款密钥、后台自动登录、数据库"
+                        + "连接等全部密码密钥，新手机导入后不用"
+                        + "重新填，固定网址自动同步、收款监听"
+                        + "自动恢复。设了搬家密码，密钥就随整包"
+                        + "加密（AES-GCM），导入输密码解密；"
+                        + "不设密码密钥是明文，打包前会明确警告"
+                        + "并要你确认。包还带校验和，损坏的包"
+                        + "导入时会被拒绝、不会恢复一半。大小不卡"
+                        + "小上限：只要新手机剩余空间够，整站加"
+                        + "数据都能搬，打包和导入都有真实进度、"
+                        + "能取消。只有通知使用权、电池优化、"
+                        + "自启动这些系统开关要在新手机重新打开。");
         Button exportBtn = UiKit.bigButton(this, "打包发到新手机", 0);
         exportBtn.setOnClickListener(v -> showMoveExportDialog());
         card.addView(exportBtn);
@@ -3767,10 +3771,13 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), 0);
         TextView note = UiKit.label(this,
-                "把全部网站、数据库、收款码和设置打成一个搬家包。"
-                        + "密码可不设；设了的话新手机导入时要输同样的"
-                        + "密码，记牢它。包里有全部数据，"
-                        + "不要发给不相干的人。",
+                "把全部网站、数据库、收款码、固定网址和令牌、收款"
+                        + "密钥、后台自动登录和全部设置打成一个"
+                        + "搬家包，新手机导入后不用重新填。强烈建议"
+                        + "设搬家密码：密钥会随整包加密，导入时输"
+                        + "同样的密码解密，记牢它。不设密码的话"
+                        + "密钥是明文，会先警告并要你确认。包里有"
+                        + "全部数据和密钥，不要发给不相干的人。",
                 13.5f, false, UiKit.textMuted(this));
         note.setLineSpacing(0, 1.4f);
         box.addView(note);
@@ -3799,23 +3806,46 @@ public class MainActivity extends Activity {
             }
             return pw;
         };
+        // v4.1.9: no password = secrets plaintext in the pack.
+        // Explicit warning + confirmation before either route.
+        java.util.function.BiConsumer<String, Runnable> gated =
+                (pw, action) -> {
+                    if (!pw.isEmpty()) {
+                        action.run();
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("没设密码，密钥是明文")
+                            .setMessage(com.phoneserver.app.core
+                                    .MigrationCore.plainPackWarning())
+                            .setPositiveButton("我知道风险，继续打包",
+                                    (d, w) -> action.run())
+                            .setNegativeButton("回去设密码", null)
+                            .show();
+                };
         Button saveBtn = UiKit.smallButton(this, "保存到手机「下载」");
         saveBtn.setOnClickListener(v -> {
             String pw = readPassword.get();
             if (pw == null) return;
-            pendingMovePassword = pw;
-            holder[0].dismiss();
-            createDocument(REQ_EXPORT_MOVE,
-                    com.phoneserver.app.core.MigrationCore.moveFileName(
-                            System.currentTimeMillis(), !pw.isEmpty()));
+            gated.accept(pw, () -> {
+                pendingMovePassword = pw;
+                holder[0].dismiss();
+                createDocument(REQ_EXPORT_MOVE,
+                        com.phoneserver.app.core.MigrationCore
+                                .moveFileName(
+                                        System.currentTimeMillis(),
+                                        !pw.isEmpty()));
+            });
         });
         box.addView(saveBtn);
         Button shareBtn = UiKit.smallButton(this, "发给自己（微信 / 文件）");
         shareBtn.setOnClickListener(v -> {
             String pw = readPassword.get();
             if (pw == null) return;
-            holder[0].dismiss();
-            shareMovePack(pw);
+            gated.accept(pw, () -> {
+                holder[0].dismiss();
+                shareMovePack(pw);
+            });
         });
         box.addView(shareBtn);
         holder[0] = new AlertDialog.Builder(this)
@@ -3865,8 +3895,14 @@ public class MainActivity extends Activity {
                                     + "「从旧手机导入」选这个文件"
                                     + (password.isEmpty() ? "。"
                                             : "，再输搬家密码。")
-                                    + "\n\n里面有全部数据，"
-                                    + "不要发给不相干的人。")
+                                    + (password.isEmpty()
+                                            ? "\n\n里面有全部数据和明文"
+                                                    + "密钥，只发给自己"
+                                                    + "的新手机，搬完立刻"
+                                                    + "删掉这个文件。"
+                                            : "\n\n里面有全部数据和加密"
+                                                    + "的密钥，不要发给"
+                                                    + "不相干的人。"))
                             .setPositiveButton("发送", (d, w) ->
                                     ShareKit.shareFile(this, out2,
                                             "application/octet-stream",
@@ -4009,14 +4045,30 @@ public class MainActivity extends Activity {
                                     + "。\n" + out.verifyText
                                     + (out.mariaNote.isEmpty() ? ""
                                             : "\n" + out.mariaNote)
-                                    + "\n\n还要在这台手机上重新弄的："
-                                    + "\n· 数据库连接密码、固定网址密钥、"
-                                    + "后台自动登录、收款监听密钥"
-                                    + "（不在搬家包里，需要时重新填一次）"
+                                    + (out.packHasSecrets
+                                            ? "\n\n固定网址配置、Cloudflare "
+                                                    + "令牌、收款码和"
+                                                    + "收款密钥、后台自动"
+                                                    + "登录、数据库连接和"
+                                                    + "全部设置都已恢复（"
+                                                    + out.secretsRestored
+                                                    + " 项密码密钥），"
+                                                    + "不用重新填。"
+                                            : "\n\n这是旧版搬家包，里面"
+                                                    + "没有密码密钥："
+                                                    + "数据库连接、固定"
+                                                    + "网址令牌、后台自动"
+                                                    + "登录、收款密钥"
+                                                    + "需要重新填一次。")
+                                    + (out.autoNote.isEmpty() ? ""
+                                            : "\n" + out.autoNote)
+                                    + "\n\n还要在这台手机上重新打开的"
+                                    + "（系统开关，搬不过来）："
                                     + "\n· 通知使用权、微信/支付宝到账通知、"
-                                    + "电池优化、自启动（系统开关，"
-                                    + "到收款页按提示打开）"
-                                    + "\n· 商城后台登录（用原来的账号密码）")
+                                    + "电池优化、自启动（到收款页按提示"
+                                    + "打开）"
+                                    + "\n· 商城后台登录（用原来的账号密码，"
+                                    + "自动登录已恢复的话不用输）")
                             .setPositiveButton("知道了", null)
                             .show();
                 });
