@@ -443,6 +443,9 @@ public class MainActivity extends Activity {
         super.onResume();
         handler.removeCallbacks(ticker);
         handler.post(ticker);
+        // v4.1.4:回前台（含从系统设置回来）自动修复收款连接。
+        try { PayHeal.ensureConnected(this, "回到前台"); }
+        catch (Throwable ignored) { }
         refreshAll();
         // v2.6.5: daily silent update check (notifies only),
         // and coming back from the install-permission page
