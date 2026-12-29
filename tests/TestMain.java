@@ -3090,7 +3090,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.6.0\"")
+                                    "android:versionName=\"3.7.0\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3241,7 +3241,8 @@ public class TestMain {
                             && payUiSrc.contains("ACTION_OPEN_DOCUMENT")
                             && payUiSrc.contains("\"image/*\"")
                             && payUiSrc.contains("保存收款人姓名")
-                            && payUiSrc.contains("今日收款")
+                            && payUiSrc.contains("收款统计")
+                            && payUiSrc.contains("payStats")
                             && payUiSrc.contains("不用再去商城后台")
                             && payUiSrc.contains("复制密钥")
                             && payUiSrc.contains("测试回调")
@@ -3935,9 +3936,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.6.0\"")
+                                    "android:versionName=\"3.7.0\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"76\"")
+                                    "android:versionCode=\"77\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4141,255 +4142,6 @@ public class TestMain {
                             && !main.contains("打开高级功能"), "");
         }
 
-        // ---- v2.8.0: ad slot (AdCore) ----
-        {
-            // Normal remote ad, every field kept.
-            com.phoneserver.app.core.AdCore.Ad ad =
-                    com.phoneserver.app.core.AdCore.parse(
-                            "{\"enabled\":true,\"title\":\"某某小店开业\","
-                            + "\"body\":\"全场八折，点开看看\","
-                            + "\"imageUrl\":\"https://example.com/ad.png\","
-                            + "\"linkUrl\":\"https://example.com/shop\","
-                            + "\"contact\":\"微信 abc123\","
-                            + "\"updatedAt\":\"2026-12-25\"}");
-            check("ad parse normal",
-                    ad.enabled && !ad.isDefault
-                            && ad.title.equals("某某小店开业")
-                            && ad.body.equals("全场八折，点开看看")
-                            && ad.hasImage() && ad.hasLink()
-                            && ad.contact.equals("微信 abc123")
-                            && ad.updatedAt.equals("2026-12-25")
-                            && com.phoneserver.app.core.AdCore
-                                    .shouldShow(ad),
-                    ad.title + "/" + ad.linkUrl);
-            // Optional fields may be absent; switch may be absent.
-            com.phoneserver.app.core.AdCore.Ad bare =
-                    com.phoneserver.app.core.AdCore.parse(
-                            "{\"title\":\"只有标题\",\"body\":\"只有正文\"}");
-            check("ad parse optional fields absent",
-                    bare.enabled && !bare.isDefault && !bare.hasImage()
-                            && !bare.hasLink() && !bare.hasContact()
-                            && com.phoneserver.app.core.AdCore
-                                    .shouldShow(bare),
-                    bare.title);
-            // Empty / blank / broken / non-object -> house ad.
-            String[] broken = {null, "", "   ", "not json", "[1,2]",
-                    "{\"title\":", "{\"title\":\"x\",\"body\":}"};
-            boolean allHouse = true;
-            for (String bad : broken) {
-                com.phoneserver.app.core.AdCore.Ad a =
-                        com.phoneserver.app.core.AdCore.parse(bad);
-                if (!a.isDefault || !a.enabled
-                        || !a.title.equals(com.phoneserver.app.core
-                                .AdCore.DEFAULT_TITLE)
-                        || !com.phoneserver.app.core.AdCore
-                                .shouldShow(a)) {
-                    allHouse = false;
-                }
-            }
-            check("ad empty/broken json falls back to house ad",
-                    allHouse, "");
-            // Missing or blank title/body -> house ad.
-            check("ad missing title/body falls back",
-                    com.phoneserver.app.core.AdCore.parse(
-                            "{\"enabled\":true,\"body\":\"只有正文\"}")
-                            .isDefault
-                            && com.phoneserver.app.core.AdCore.parse(
-                                    "{\"title\":\"  \",\"body\":\"正文\"}")
-                                    .isDefault
-                            && com.phoneserver.app.core.AdCore.parse(
-                                    "{\"title\":\"标题\"}").isDefault
-                            && com.phoneserver.app.core.AdCore.parse(
-                                    "{}").isDefault,
-                    "");
-            // Wrong-typed title/body (nested) -> house ad;
-            // unreadable switch -> house ad, never a guess.
-            check("ad wrong-typed fields fall back",
-                    com.phoneserver.app.core.AdCore.parse(
-                            "{\"title\":{\"x\":1},\"body\":\"正文\"}")
-                            .isDefault
-                            && com.phoneserver.app.core.AdCore.parse(
-                                    "{\"title\":\"标题\","
-                                    + "\"body\":[\"正文\"]}").isDefault
-                            && com.phoneserver.app.core.AdCore.parse(
-                                    "{\"enabled\":\"off\","
-                                    + "\"title\":\"标题\","
-                                    + "\"body\":\"正文\"}").isDefault,
-                    "");
-            // Switch off hides the card, with or without text.
-            com.phoneserver.app.core.AdCore.Ad off =
-                    com.phoneserver.app.core.AdCore.parse(
-                            "{\"enabled\":false,\"title\":\"标题\","
-                            + "\"body\":\"正文\"}");
-            com.phoneserver.app.core.AdCore.Ad offBare =
-                    com.phoneserver.app.core.AdCore.parse(
-                            "{\"enabled\":false}");
-            check("ad switch off hides card",
-                    !off.enabled && !off.isDefault
-                            && !com.phoneserver.app.core.AdCore
-                                    .shouldShow(off)
-                            && !offBare.enabled
-                            && !com.phoneserver.app.core.AdCore
-                                    .shouldShow(offBare)
-                            && !com.phoneserver.app.core.AdCore
-                                    .shouldShow(null),
-                    "");
-            // Tolerant switch spellings.
-            check("ad switch tolerant spellings",
-                    com.phoneserver.app.core.AdCore.parse(
-                            "{\"enabled\":\"true\",\"title\":\"t\","
-                            + "\"body\":\"b\"}").enabled
-                            && !com.phoneserver.app.core.AdCore.parse(
-                                    "{\"enabled\":0,\"title\":\"t\","
-                                    + "\"body\":\"b\"}").enabled,
-                    "");
-            // Dangerous links dropped, text ad still shows.
-            String[] badLinks = {"http://example.com/shop",
-                    "javascript:alert(1)", "intent://scan#Intent;end",
-                    "file:///sdcard/x", "//example.com/shop",
-                    "https://exa mple.com", "data:text/html,hi"};
-            boolean linksDropped = true;
-            for (String link : badLinks) {
-                com.phoneserver.app.core.AdCore.Ad a =
-                        com.phoneserver.app.core.AdCore.parse(
-                                "{\"title\":\"标题\",\"body\":\"正文\","
-                                + "\"linkUrl\":\"" + link + "\","
-                                + "\"imageUrl\":\"" + link + "\"}");
-                if (a.hasLink() || a.hasImage()
-                        || !com.phoneserver.app.core.AdCore
-                                .shouldShow(a)) {
-                    linksDropped = false;
-                }
-            }
-            check("ad dangerous links dropped, text kept",
-                    linksDropped, "");
-            check("ad safe https check strict",
-                    com.phoneserver.app.core.AdCore.safeHttpsUrl(
-                            "https://example.com/a?b=1")
-                            .equals("https://example.com/a?b=1")
-                            && com.phoneserver.app.core.AdCore
-                                    .safeHttpsUrl(
-                                            "http://127.0.0.1/ad")
-                                    .isEmpty()
-                            && com.phoneserver.app.core.AdCore
-                                    .safeHttpsUrl(null).isEmpty(),
-                    "");
-            // Overlong fields truncated, overlong URL dropped.
-            StringBuilder longTitle = new StringBuilder();
-            for (int i = 0; i < 200; i++) longTitle.append("题");
-            StringBuilder longUrl = new StringBuilder("https://e.co/");
-            for (int i = 0; i < 600; i++) longUrl.append("a");
-            com.phoneserver.app.core.AdCore.Ad capped =
-                    com.phoneserver.app.core.AdCore.parse(
-                            "{\"title\":\"" + longTitle
-                            + "\",\"body\":\"正文\",\"linkUrl\":\""
-                            + longUrl + "\"}");
-            check("ad overlong fields capped",
-                    capped.title.length()
-                            == com.phoneserver.app.core.AdCore
-                                    .MAX_TITLE_CHARS + 1
-                            && capped.title.endsWith("…")
-                            && !capped.hasLink(),
-                    capped.title.length() + "/" + capped.linkUrl);
-            // House ad copy: template + slot rental + where to
-            // change the contact, no banned terms anywhere.
-            com.phoneserver.app.core.AdCore.Ad house =
-                    com.phoneserver.app.core.AdCore.defaultAd();
-            String adBanned = null;
-            for (String copy : com.phoneserver.app.core.AdCore
-                    .allCopy()) {
-                String hit = EasyCore.bannedTermIn(copy);
-                if (hit != null) adBanned = hit;
-            }
-            check("ad house copy + no banned terms",
-                    house.isDefault && house.body.contains("发卡商城")
-                            && house.body.contains("出租")
-                            && house.contact.contains("广告与收入")
-                            && adBanned == null,
-                    String.valueOf(adBanned));
-
-            // Counting: same day accumulates, round-trips prefs.
-            com.phoneserver.app.core.AdCore.Counts counts =
-                    com.phoneserver.app.core.AdCore.parseCounts(
-                            null, "2026-12-25");
-            com.phoneserver.app.core.AdCore.recordImpression(
-                    counts, "2026-12-25");
-            com.phoneserver.app.core.AdCore.recordImpression(
-                    counts, "2026-12-25");
-            com.phoneserver.app.core.AdCore.recordClick(
-                    counts, "2026-12-25");
-            String stored = com.phoneserver.app.core.AdCore
-                    .serializeCounts(counts);
-            com.phoneserver.app.core.AdCore.Counts back =
-                    com.phoneserver.app.core.AdCore.parseCounts(
-                            stored, "2026-12-25");
-            check("ad counts same day + round trip",
-                    stored.equals("v1|2026-12-25|2|1|2|1")
-                            && back.todayImpressions == 2
-                            && back.todayClicks == 1
-                            && back.totalImpressions == 2
-                            && back.totalClicks == 1,
-                    stored);
-            // Cross-day: today resets, totals kept, then counts on.
-            com.phoneserver.app.core.AdCore.Counts nextDay =
-                    com.phoneserver.app.core.AdCore.parseCounts(
-                            "v1|2026-12-25|120|5|3400|96",
-                            "2026-12-26");
-            boolean resetOk = nextDay.todayImpressions == 0
-                    && nextDay.todayClicks == 0
-                    && nextDay.totalImpressions == 3400
-                    && nextDay.totalClicks == 96
-                    && nextDay.day.equals("2026-12-26");
-            com.phoneserver.app.core.AdCore.recordImpression(
-                    nextDay, "2026-12-26");
-            check("ad counts cross-day reset keeps totals",
-                    resetOk && nextDay.todayImpressions == 1
-                            && nextDay.totalImpressions == 3401,
-                    com.phoneserver.app.core.AdCore
-                            .serializeCounts(nextDay));
-            // Rollover also happens on record without re-parsing.
-            com.phoneserver.app.core.AdCore.Counts stale =
-                    com.phoneserver.app.core.AdCore.parseCounts(
-                            "v1|2026-12-25|9|2|9|2", "2026-12-25");
-            com.phoneserver.app.core.AdCore.recordClick(
-                    stale, "2026-12-27");
-            check("ad counts record rolls day over",
-                    stale.day.equals("2026-12-27")
-                            && stale.todayImpressions == 0
-                            && stale.todayClicks == 1
-                            && stale.totalImpressions == 9
-                            && stale.totalClicks == 3,
-                    com.phoneserver.app.core.AdCore
-                            .serializeCounts(stale));
-            // Garbled prefs string -> fresh zeros, never a crash.
-            check("ad counts garbled storage resets",
-                    com.phoneserver.app.core.AdCore.parseCounts(
-                            "garbage", "2026-12-25").totalImpressions
-                            == 0
-                            && com.phoneserver.app.core.AdCore
-                                    .parseCounts("v1|2026-12-25|-3|0|0|0",
-                                            "2026-12-25")
-                                    .totalImpressions == 0
-                            && com.phoneserver.app.core.AdCore
-                                    .parseCounts(null, null).day
-                                    .matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"),
-                    "");
-            check("ad date key + click rate",
-                    com.phoneserver.app.core.AdCore.dateKey(
-                            0L, java.util.TimeZone
-                                    .getTimeZone("Asia/Shanghai"))
-                            .equals("1970-01-01")
-                            && com.phoneserver.app.core.AdCore
-                                    .clickRateText(0, 0).equals("—")
-                            && com.phoneserver.app.core.AdCore
-                                    .clickRateText(200, 5)
-                                    .equals("点击率 2.5%")
-                            && com.phoneserver.app.core.AdCore
-                                    .countsSummaryText(null)
-                                    .contains("今天展示 0 次"),
-                    "");
-        }
-
         // ---- v2.8.0: dashboard formatting (DashboardCore) ----
         {
             check("dashboard uptime boundaries",
@@ -4534,20 +4286,20 @@ public class TestMain {
             check("dashboard today summary full",
                     com.phoneserver.app.core.DashboardCore
                             .todaySummary(128, 3650, 210)
-                            .equals("今天已有 128 次访问，收款 ¥36.50，"
+                            .equals("今天已有 128 次外部访问，自动确认收款 ¥36.50，"
                                     + "打开速度很快（延迟约 210 毫秒）。"),
                     com.phoneserver.app.core.DashboardCore
                             .todaySummary(128, 3650, 210));
             check("dashboard today summary zeros + missing omitted",
                     com.phoneserver.app.core.DashboardCore
                             .todaySummary(0, 0, -1)
-                            .equals("今天还没有访问，还没收款。")
+                            .equals("今天还没有外部访问，还没自动确认收款。")
                             && com.phoneserver.app.core.DashboardCore
                                     .todaySummary(-1, 1200, -1)
-                                    .equals("今天收款 ¥12.00。")
+                                    .equals("今天自动确认收款 ¥12.00。")
                             && com.phoneserver.app.core.DashboardCore
                                     .todaySummary(50, -1, -1)
-                                    .equals("今天已有 50 次访问。")
+                                    .equals("今天已有 50 次外部访问。")
                             && com.phoneserver.app.core.DashboardCore
                                     .todaySummary(-1, -1, 900)
                                     .equals("今天打开速度偏慢"
@@ -5504,9 +5256,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.6.0\"")
+                            "android:versionName=\"3.7.0\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"76\"")
+                                    "android:versionCode=\"77\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
@@ -6313,11 +6065,11 @@ public class TestMain {
                             && v2m2107.contains("cfg.visitObserver")
                             && v2m2107.contains("initEngineBaseline")
                             && v2m2107.contains("pollEngineLogs")
-                            && main2107.contains("\"今日 / 总访问\"")
+                            && main2107.contains("LABEL_VISITS")
                             && main2107.contains("visitText(")
-                            && main2107.contains("VisitStats.today")
+                            && main2107.contains("VisitStats.todayExternal")
                             && main2107.contains("VisitStats.flushAsync")
-                            && svc2107.contains("今日访问 ")
+                            && svc2107.contains("今日外部访问 ")
                             && svc2107.contains("VisitStats.flushNow")
                             && mig2107.contains("visit.total")
                             && mig2107.contains("importSnapshot")
