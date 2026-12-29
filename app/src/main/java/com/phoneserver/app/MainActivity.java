@@ -3387,25 +3387,46 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** v2.9.1 我的换手机搬家卡: the real single-device move path. */
+    /**
+     * v2.9.1 我的换手机搬家卡; v4.1.6: one-sentence status with
+     * site count + estimated pack size up top, big pack/import
+     * buttons, long explanation folded behind 说明.
+     */
     private void buildMoveCard(LinearLayout root) {
         LinearLayout card = UiKit.card(this, root, "换手机搬家");
-        TextView note = UiKit.label(this,
-                com.phoneserver.app.core.MigrationCore.moveNote()
-                        + "搬家包里有全部网站、数据库、收款码和设置，"
-                        + "可设搬家密码加密。",
-                13.5f, false, UiKit.textMuted(this));
+        java.util.List<SiteStore.Site> movable =
+                MigrationManager.movableSites(store);
+        long est = MigrationManager.estimatedMoveBytes(store);
+        String status = movable.isEmpty()
+                ? "还没有自己的网站，有网站后这里能一键打包搬走。"
+                : "现在有 " + movable.size() + " 个网站，约 "
+                        + HttpServerCore.humanSize(est)
+                        + "，打包发到新手机导入就能全部恢复。";
+        TextView note = UiKit.label(this, status, 14.5f, true,
+                UiKit.textPrimary(this));
         note.setPadding(0, dp(10), 0, 0);
         note.setLineSpacing(0, 1.4f);
         card.addView(note);
-        LinearLayout row = UiKit.row(this);
-        Button exportBtn = UiKit.smallButton(this, "打包发到新手机");
+        UiKit.riskHelp(this, card, "move-pack",
+                "搬家包里有全部数据，像保管密码一样保管它。",
+                com.phoneserver.app.core.MigrationCore.moveNote()
+                        + "包里有全部网站文件、数据库、收款码、"
+                        + "站点和收款设置，可设搬家密码加密，"
+                        + "还带校验和，损坏的包导入时会被拒绝、"
+                        + "不会恢复一半。大小不再卡小上限："
+                        + "只要新手机剩余空间够，整站加数据都能搬，"
+                        + "打包和导入都有真实进度、能取消。"
+                        + "加密保存的密码密钥（数据库连接密码、"
+                        + "固定网址密钥、后台自动登录、收款监听密钥）"
+                        + "不在包里，新手机要重新填一次；"
+                        + "通知使用权、电池优化、自启动也要重新打开。");
+        Button exportBtn = UiKit.bigButton(this, "打包发到新手机", 0);
         exportBtn.setOnClickListener(v -> showMoveExportDialog());
-        row.addView(exportBtn);
-        Button importBtn = UiKit.smallButton(this, "从旧手机导入");
+        card.addView(exportBtn);
+        Button importBtn = UiKit.secondaryBigButton(this,
+                "从旧手机导入");
         importBtn.setOnClickListener(v -> pickFile(REQ_IMPORT_MOVE, "*/*"));
-        row.addView(importBtn);
-        card.addView(row);
+        card.addView(importBtn);
         // v2.10.6: 分享这个软件本身到另一台手机（扫码/蓝牙/微信），
         // 和搬家包是两回事：这个只发软件，搬家包发网站和数据。
         LinearLayout shareRow = UiKit.row(this);
@@ -3650,6 +3671,97 @@ public class MainActivity extends Activity {
         }, "share-app-apk").start();
     }
 
+    /**
+     * v4.1.6 real progress dialog for move pack/import: stage +
+     * percent + bytes done/total from actual streaming work, with
+     * a working cancel button. Never a fake spinner for big files.
+     */
+    private final class MoveProgress implements
+            com.phoneserver.app.core.BackupCore.Progress {
+        final java.util.concurrent.atomic.AtomicBoolean cancelled =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        private final AlertDialog dialog;
+        private final ProgressBar bar;
+        private final TextView label;
+        private volatile long lastUiMs;
+        private volatile int lastPct = -2;
+
+        MoveProgress(String title) {
+            LinearLayout box = new LinearLayout(MainActivity.this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(24), dp(18), dp(24), dp(8));
+            label = UiKit.label(MainActivity.this, "正在准备…",
+                    14.5f, false, UiKit.textPrimary(MainActivity.this));
+            label.setLineSpacing(0, 1.4f);
+            box.addView(label);
+            bar = new ProgressBar(MainActivity.this, null,
+                    android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(100);
+            bar.setIndeterminate(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+            lp.topMargin = dp(14);
+            bar.setLayoutParams(lp);
+            box.addView(bar);
+            dialog = new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(title)
+                    .setView(box)
+                    .setCancelable(false)
+                    .setNegativeButton("取消", (d, w) -> {
+                        cancelled.set(true);
+                        label.setText("正在取消…");
+                    })
+                    .create();
+            dialog.show();
+        }
+
+        @Override
+        public boolean isCancelled() { return cancelled.get(); }
+
+        @Override
+        public void onProgress(String stage, long done, long total) {
+            int pct = com.phoneserver.app.core.BackupCore
+                    .progressPercent(done, total);
+            long now = System.currentTimeMillis();
+            if (pct == lastPct && now - lastUiMs < 300) return;
+            lastPct = pct;
+            lastUiMs = now;
+            runOnUiThread(() -> {
+                if (!alive() || !dialog.isShowing()) return;
+                if (pct >= 0) {
+                    bar.setIndeterminate(false);
+                    bar.setProgress(pct);
+                    label.setText(stage + " " + pct + "%（"
+                            + HttpServerCore.humanSize(done) + " / "
+                            + HttpServerCore.humanSize(total) + "）");
+                } else {
+                    bar.setIndeterminate(true);
+                    label.setText(stage + "（已处理 "
+                            + HttpServerCore.humanSize(done) + "）");
+                }
+            });
+        }
+
+        void dismiss() {
+            runOnUiThread(() -> dismissQuietly(dialog));
+        }
+    }
+
+    /** Picked-file size for progress/space checks, 0 when unknown. */
+    private long uriSize(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(
+                uri, new String[]{
+                        android.provider.OpenableColumns.SIZE},
+                null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(
+                        android.provider.OpenableColumns.SIZE);
+                if (idx >= 0 && !c.isNull(idx)) return c.getLong(idx);
+            }
+        } catch (Exception ignored) { }
+        return 0;
+    }
+
     private void showMoveExportDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -3715,25 +3827,38 @@ public class MainActivity extends Activity {
     }
 
     private void shareMovePack(String password) {
-        AlertDialog progress = loadingDialog(
-                "正在打包全部网站，请稍等…", 600_000);
+        MoveProgress progress = new MoveProgress("正在打包搬家包");
         new Thread(() -> {
+            File out = null;
+            File writing = null;
             try {
-                File out = new File(BackupFileProvider.shareDir(this),
+                out = new File(BackupFileProvider.shareDir(this),
                         com.phoneserver.app.core.MigrationCore.moveFileName(
                                 System.currentTimeMillis(),
                                 !password.isEmpty()));
-                try (OutputStream os = new FileOutputStream(out)) {
+                // v4.1.6: write to a temp name, rename only when
+                // complete -- a cancelled/failed pack never leaves
+                // a half file that looks like a finished pack.
+                writing = new File(out.getParentFile(),
+                        out.getName() + ".writing");
+                try (OutputStream os = new FileOutputStream(writing)) {
                     MigrationManager.exportMovePack(
-                            this, store, os, password);
+                            this, store, os, password, progress);
                 }
+                if (!writing.renameTo(out)) {
+                    throw new java.io.IOException(
+                            "打包好了但保存位置写不进去，"
+                                    + "换「保存到手机「下载」」再试。");
+                }
+                final File doneFile = out;
                 runOnUiThread(() -> {
-                    dismissQuietly(progress);
+                    progress.dismiss();
+                    File out2 = doneFile;
                     if (!alive()) return;
                     new AlertDialog.Builder(this)
                             .setTitle("搬家包打包好了")
-                            .setMessage("文件：" + out.getName() + "（"
-                                    + HttpServerCore.humanSize(out.length())
+                            .setMessage("文件：" + out2.getName() + "（"
+                                    + HttpServerCore.humanSize(out2.length())
                                     + "）\n\n点「发送」发到新手机，"
                                     + "新手机装好手机服务器后，"
                                     + "在「我的 → 换手机搬家」点"
@@ -3743,7 +3868,7 @@ public class MainActivity extends Activity {
                                     + "\n\n里面有全部数据，"
                                     + "不要发给不相干的人。")
                             .setPositiveButton("发送", (d, w) ->
-                                    ShareKit.shareFile(this, out,
+                                    ShareKit.shareFile(this, out2,
                                             "application/octet-stream",
                                             "把搬家包发到新手机"))
                             .setNegativeButton("先不发", null)
@@ -3753,8 +3878,11 @@ public class MainActivity extends Activity {
                 // v2.10.4: Throwable, not Exception -- an
                 // OutOfMemoryError while packing used to kill the
                 // whole app (user: 打包发微信全是闪退).
+                if (writing != null) {
+                    try { writing.delete(); } catch (Exception ignored) { }
+                }
                 runOnUiThread(() -> {
-                    dismissQuietly(progress);
+                    progress.dismiss();
                     if (alive()) UiKit.toast(this,
                             ErrorCore.plain("打包搬家包失败", e)
                                     + "。手机剩余空间和内存不够时"
@@ -3768,42 +3896,49 @@ public class MainActivity extends Activity {
     private void handleMoveExport(Uri uri) {
         String password = pendingMovePassword;
         pendingMovePassword = "";
-        AlertDialog progress = loadingDialog(
-                "正在打包全部网站，请稍等…", 600_000);
+        MoveProgress progress = new MoveProgress("正在打包搬家包");
         new Thread(() -> {
             try (OutputStream os = getContentResolver()
                     .openOutputStream(uri)) {
                 if (os == null) throw new Exception("打不开保存位置。");
-                MigrationManager.exportMovePack(this, store, os, password);
+                MigrationManager.exportMovePack(this, store, os,
+                        password, progress);
                 runOnUiThread(() -> {
-                    dismissQuietly(progress);
+                    progress.dismiss();
                     if (alive()) UiKit.toast(this,
                             "搬家包已保存。发到新手机后，"
                                     + "在「我的 → 换手机搬家」导入。");
                 });
             } catch (Throwable e) {
                 runOnUiThread(() -> {
-                    dismissQuietly(progress);
+                    progress.dismiss();
                     if (alive()) UiKit.toast(this,
-                            ErrorCore.plain("保存搬家包失败", e));
+                            ErrorCore.plain("保存搬家包失败", e)
+                                    + "。刚才选的那个文件没打完，"
+                                    + "删掉它，重新打包一次。");
                 });
             }
         }, "move-pack-export").start();
     }
 
     private void handleMovePicked(Uri uri) {
-        AlertDialog progress = loadingDialog("正在读取搬家包…", 300_000);
+        MoveProgress progress = new MoveProgress("正在读取搬家包");
         new Thread(() -> {
             File tmp = null;
             try {
+                // v4.1.6: no small fixed cap -- judged by free
+                // space inside copyToCache/import; 8 GB is only
+                // the anti-bomb ceiling.
                 tmp = BackupManager.copyToCache(this, uri, "move-pack",
-                        1024L * 1024 * 1024);
+                        com.phoneserver.app.core.MigrationCore
+                                .MAX_PACK_UNCOMPRESSED,
+                        progress, uriSize(uri));
                 final File pack = tmp;
                 boolean encrypted =
                         com.phoneserver.app.core.MigrationCore
                                 .isEncrypted(pack);
                 runOnUiThread(() -> {
-                    dismissQuietly(progress);
+                    progress.dismiss();
                     if (!alive()) { pack.delete(); return; }
                     if (encrypted) {
                         LinearLayout box = new LinearLayout(this);
@@ -3834,7 +3969,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 if (tmp != null) tmp.delete();
                 runOnUiThread(() -> {
-                    dismissQuietly(progress);
+                    progress.dismiss();
                     if (alive()) UiKit.toast(this,
                             ErrorCore.plain("读搬家包失败", e));
                 });
@@ -3843,37 +3978,51 @@ public class MainActivity extends Activity {
     }
 
     private void doMoveImport(File pack, String password) {
-        AlertDialog progress = loadingDialog(
-                "正在把网站搬进来，请稍等…", 600_000);
+        MoveProgress progress = new MoveProgress("正在导入搬家包");
         new Thread(() -> {
             try {
                 MigrationManager.ImportOutcome out =
                         MigrationManager.importMovePack(
-                                this, store, pack, password);
+                                this, store, pack, password, progress);
                 runOnUiThread(() -> {
-                    dismissQuietly(progress);
+                    progress.dismiss();
                     pack.delete();
                     if (!alive()) return;
                     refreshAll();
                     showTab(EasyCore.TAB_HOME);
                     new AlertDialog.Builder(this)
                             .setTitle("搬家完成")
-                            .setMessage("已导入 " + out.restoredNames.size()
+                            .setMessage("已恢复 "
+                                    + out.restoredNames.size()
                                     + " 个网站："
                                     + String.join("、", out.restoredNames)
+                                    + "\n数据约 "
+                                    + HttpServerCore.humanSize(
+                                            out.restoredBytes)
+                                    + (out.payQrFiles > 0
+                                            ? "，收款码 " + out.payQrFiles
+                                                    + " 张已恢复"
+                                            : "")
+                                    + (out.checksumVerified
+                                            ? "，校验和核对通过"
+                                            : "（旧版搬家包，没有校验和）")
                                     + "。\n" + out.verifyText
                                     + (out.mariaNote.isEmpty() ? ""
                                             : "\n" + out.mariaNote)
-                                    + "\n\n提醒：数据库连接密码、"
-                                    + "固定网址密钥、后台自动登录、"
-                                    + "收款监听密钥不在搬家包里，"
-                                    + "需要时重新填一次。")
+                                    + "\n\n还要在这台手机上重新弄的："
+                                    + "\n· 数据库连接密码、固定网址密钥、"
+                                    + "后台自动登录、收款监听密钥"
+                                    + "（不在搬家包里，需要时重新填一次）"
+                                    + "\n· 通知使用权、微信/支付宝到账通知、"
+                                    + "电池优化、自启动（系统开关，"
+                                    + "到收款页按提示打开）"
+                                    + "\n· 商城后台登录（用原来的账号密码）")
                             .setPositiveButton("知道了", null)
                             .show();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    dismissQuietly(progress);
+                    progress.dismiss();
                     pack.delete();
                     if (!alive()) return;
                     new AlertDialog.Builder(this)
@@ -7574,7 +7723,9 @@ showTab(EasyCore.TAB_HOME);
         new Thread(() -> {
             try {
                 File tmp = BackupManager.copyToCache(this, uri,
-                        "restore-backup", 500L * 1024 * 1024);
+                        "restore-backup",
+                        SiteStore.MAX_TOTAL_UNCOMPRESSED,
+                        null, uriSize(uri));
                 runOnUiThread(() -> {
                     dismissQuietly(progress);
                     if (!alive()) { tmp.delete(); return; }
