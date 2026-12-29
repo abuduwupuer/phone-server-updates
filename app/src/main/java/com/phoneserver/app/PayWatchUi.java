@@ -22,6 +22,7 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import com.phoneserver.app.core.PayHealCore;
 import com.phoneserver.app.core.PayOutboxCore;
 import com.phoneserver.app.core.PayQrCore;
 import com.phoneserver.app.core.PaySetupCore;
@@ -92,8 +93,15 @@ public final class PayWatchUi {
             new Handler(Looper.getMainLooper()).post(() -> {
                 if (activity.isFinishing()
                         || activity.isDestroyed()) return;
+                if (result == null) {
+                    // v4.1.4: uploading a QR is the user's whole
+                    // job — switch, binding, secret, sync and
+                    // listener connection happen by themselves.
+                    PayHeal.autoSetup(activity);
+                }
                 UiKit.toast(activity, result == null
-                        ? label + "收款码已保存，" + PayWatch.syncStatus(activity)
+                        ? label + "收款码已保存，收款已自动打开，"
+                                + PayWatch.syncStatus(activity)
                         : result);
                 if (refresh != null) refresh.run();
             });
@@ -117,23 +125,38 @@ public final class PayWatchUi {
         int pad = UiKit.dp(activity, 20);
         root.setPadding(pad, UiKit.dp(activity, 8), pad, UiKit.dp(activity, 8));
 
+        // v4.1.4 省心版: like the server — upload and start.
+        // Only essential steps stay visible; the old long
+        // instructions and complex settings are locked away
+        // under 高级设置 at the bottom, collapsed by default.
         TextView intro = UiKit.label(activity,
-                "在这里上传你的微信、支付宝收款码，顾客下单或充值时"
-                + "商城就会显示这个码；买家付款后这台手机收到到账"
-                + "通知，APP 自动告诉商城确认订单、自动发卡，"
-                + "不用你手动确认，也不用再去商城后台传收款码。",
+                "传好收款码，点一键开通，其余 APP 自己弄好："
+                + "顾客付款后自动确认、自动发卡，连接断了自己修复。"
+                + "旧的详细说明在最下面「高级设置」里，一般不用看。",
                 13.5f, false, UiKit.textMuted(activity));
         root.addView(intro);
+        TextView healStatus = UiKit.label(activity, "", 16, true,
+                UiKit.textPrimary(activity));
+        healStatus.setSingleLine(false);
+        healStatus.setPadding(0, UiKit.dp(activity, 10), 0, 0);
+        root.addView(healStatus);
+        Button healBtn = UiKit.bigButton(activity, "一键开通收款",
+                UiKit.primaryFill(activity));
+        healBtn.setSingleLine(false);
+        root.addView(healBtn);
+        // Advanced body: built alongside, attached folded at end.
+        LinearLayout advanced = new LinearLayout(activity);
+        advanced.setOrientation(LinearLayout.VERTICAL);
 
         // ---- v2.10 收款开通检查: uploading QR codes alone is not
         // enough; every item below is read from real phone state.
-        root.addView(sectionTitle(activity, "收款开通检查"));
+        root.addView(sectionTitle(activity, "只剩这几步要你动手"));
         TextView checkTitle = UiKit.label(activity, "", 14, true,
                 UiKit.textPrimary(activity));
         root.addView(checkTitle);
         TextView checkHint = UiKit.label(activity,
-                "只上传收款码还不能自动确认，下面每一项都要开好。"
-                + "逐项点右边按钮去开，开完回来点「刷新检查」。",
+                "开关、绑商城、生成密钥、同步收款码，APP 都自己弄好了。"
+                + "下面是只有你能做的几步，点按钮照着开就行。",
                 13, false, UiKit.textMuted(activity));
         checkHint.setPadding(0, UiKit.dp(activity, 4), 0, 0);
         root.addView(checkHint);
@@ -147,14 +170,22 @@ public final class PayWatchUi {
         checkRow.addView(checkRefreshBtn);
         checkRow.addView(testGuideBtn);
         checkRow.addView(troubleBtn);
-        root.addView(checkRow);
+        advanced.addView(checkRow);
         testGuideBtn.setOnClickListener(v -> showTextDialog(activity,
                 "测试一笔怎么做", PaySetupCore.TEST_GUIDE));
         troubleBtn.setOnClickListener(v -> showTextDialog(activity,
                 "付了没自动确认怎么办", PaySetupCore.TROUBLESHOOT));
+        advanced.addView(sectionTitle(activity,
+                "完整开通检查（高级）"));
+        TextView advCheckTitle = UiKit.label(activity, "", 14, true,
+                UiKit.textPrimary(activity));
+        advanced.addView(advCheckTitle);
+        LinearLayout advCheckList = new LinearLayout(activity);
+        advCheckList.setOrientation(LinearLayout.VERTICAL);
+        advanced.addView(advCheckList);
 
         // ---- 1. upload collection QR codes ----
-        root.addView(sectionTitle(activity, "第一步：上传收款码"));
+        root.addView(sectionTitle(activity, "上传收款码（传一个就行）"));
         QrBlock wechat = qrBlock(activity, root, PayQrCore.CHANNEL_WECHAT);
         QrBlock alipay = qrBlock(activity, root, PayQrCore.CHANNEL_ALIPAY);
 
@@ -162,17 +193,17 @@ public final class PayWatchUi {
                 "收款人姓名（显示在收款码下面，让顾客核对，可不填）",
                 13.5f, false, UiKit.textMuted(activity));
         payeeLabel.setPadding(0, UiKit.dp(activity, 12), 0, 0);
-        root.addView(payeeLabel);
+        advanced.addView(payeeLabel);
         EditText payeeInput = new EditText(activity);
         payeeInput.setHint("比如：张三");
         payeeInput.setSingleLine(true);
         payeeInput.setText(PayWatch.payee(activity));
         UiKit.styleInput(activity, payeeInput);
-        root.addView(payeeInput);
+        advanced.addView(payeeInput);
         LinearLayout payeeRow = UiKit.row(activity);
         Button payeeBtn = UiKit.smallButton(activity, "保存收款人姓名");
         payeeRow.addView(payeeBtn);
-        root.addView(payeeRow);
+        advanced.addView(payeeRow);
 
         TextView syncLine = UiKit.label(activity, "", 13, false,
                 UiKit.textMuted(activity));
@@ -180,49 +211,57 @@ public final class PayWatchUi {
         root.addView(syncLine);
 
         // ---- 2. auto-confirm listener ----
-        root.addView(sectionTitle(activity, "第二步：开启自动确认"));
+        advanced.addView(sectionTitle(activity, "自动确认详细设置"));
         TextView status = UiKit.label(activity, "", 14, true,
                 UiKit.textPrimary(activity));
-        root.addView(status);
+        advanced.addView(status);
 
         Switch toggle = new Switch(activity);
         toggle.setText("开启收款监听（到账自动确认订单）");
         toggle.setTextSize(15);
         toggle.setTextColor(UiKit.textPrimary(activity));
         toggle.setPadding(0, UiKit.dp(activity, 10), 0, UiKit.dp(activity, 4));
-        root.addView(toggle);
+        advanced.addView(toggle);
 
         TextView siteLine = UiKit.label(activity, "", 13.5f, false,
                 UiKit.textMuted(activity));
         siteLine.setPadding(0, UiKit.dp(activity, 8), 0, 0);
-        root.addView(siteLine);
+        advanced.addView(siteLine);
 
-        LinearLayout row1 = UiKit.row(activity);
         Button accessBtn = UiKit.smallButton(activity, "开通知使用权");
         Button siteBtn = UiKit.smallButton(activity, "选择绑定网站");
-        row1.addView(accessBtn);
-        row1.addView(siteBtn);
-        root.addView(row1);
+        LinearLayout advRow1 = UiKit.row(activity);
+        advRow1.addView(siteBtn);
+        advanced.addView(advRow1);
 
         TextView secretLine = UiKit.label(activity, "", 13, false,
                 UiKit.textMuted(activity));
         secretLine.setTextIsSelectable(true);
         secretLine.setPadding(0, UiKit.dp(activity, 10), 0, 0);
-        root.addView(secretLine);
+        advanced.addView(secretLine);
 
-        LinearLayout row2 = UiKit.row(activity);
         Button copyBtn = UiKit.smallButton(activity, "复制密钥");
         Button regenBtn = UiKit.smallButton(activity, "重新生成密钥");
-        row2.addView(copyBtn);
-        row2.addView(regenBtn);
-        root.addView(row2);
-
-        LinearLayout row3 = UiKit.row(activity);
         Button testBtn = UiKit.smallButton(activity, "测试回调");
         Button batteryBtn = UiKit.smallButton(activity, "保活设置");
-        row3.addView(testBtn);
-        row3.addView(batteryBtn);
-        root.addView(row3);
+        // Essential actions stay visible; the rest is advanced.
+        root.addView(sectionTitle(activity, "密钥填到商城后台"));
+        TextView secretHint = UiKit.label(activity,
+                "点「复制密钥」，到商城后台 → 支付设置 → "
+                + "V免签自动确认，打开开关粘贴保存，只填这一次。"
+                + "填好点「测试回调」，显示商城已收到就通了。",
+                13, false, UiKit.textMuted(activity));
+        secretHint.setPadding(0, UiKit.dp(activity, 4), 0, 0);
+        root.addView(secretHint);
+        LinearLayout essentialRow = UiKit.row(activity);
+        essentialRow.addView(accessBtn);
+        essentialRow.addView(copyBtn);
+        essentialRow.addView(testBtn);
+        root.addView(essentialRow);
+        LinearLayout advRow2 = UiKit.row(activity);
+        advRow2.addView(regenBtn);
+        advRow2.addView(batteryBtn);
+        advanced.addView(advRow2);
 
         TextView steps = UiKit.label(activity,
                 "开通步骤：\n"
@@ -239,52 +278,67 @@ public final class PayWatchUi {
                 + "微信和支付宝要装在这台手机上，并打开收款到账通知。",
                 13, false, UiKit.textMuted(activity));
         steps.setPadding(0, UiKit.dp(activity, 12), 0, 0);
-        root.addView(steps);
+        advanced.addView(steps);
 
         // ---- 3. statistics + recent receipts ----
-        root.addView(sectionTitle(activity, "收款统计"));
+        advanced.addView(sectionTitle(activity, "收款统计"));
         TextView todayLine = UiKit.label(activity, "", 13.5f,
                 false, UiKit.textPrimary(activity));
         todayLine.setSingleLine(false);
-        root.addView(todayLine);
+        advanced.addView(todayLine);
         TextView recordsTitle = UiKit.label(activity, "最近到账记录",
                 14, true, UiKit.textPrimary(activity));
         recordsTitle.setPadding(0, UiKit.dp(activity, 10), 0, 0);
-        root.addView(recordsTitle);
+        advanced.addView(recordsTitle);
         TextView records = UiKit.label(activity, "暂无记录", 12.5f,
                 false, UiKit.textMuted(activity));
         records.setPadding(0, UiKit.dp(activity, 4), 0, 0);
-        root.addView(records);
+        advanced.addView(records);
         // v2.9.2: grow with content — newest few first, expand
         // for the rest, instead of all 30 lines up front.
         final boolean[] recordsExpanded = {false};
         Button recordsToggle = UiKit.smallButton(activity, "展开全部");
         recordsToggle.setVisibility(View.GONE);
-        root.addView(recordsToggle);
+        advanced.addView(recordsToggle);
         // v3.5.0: persistent outbox status + manual retry entry.
         // Empty (all confirmed) takes no space.
         TextView outboxLine = UiKit.label(activity, "", 13, false,
                 UiKit.textMuted(activity));
         outboxLine.setPadding(0, UiKit.dp(activity, 8), 0, 0);
         outboxLine.setVisibility(View.GONE);
-        root.addView(outboxLine);
+        advanced.addView(outboxLine);
         Button outboxRetryBtn = UiKit.smallButton(activity,
                 "重试没确认的到账");
         outboxRetryBtn.setVisibility(View.GONE);
-        root.addView(outboxRetryBtn);
+        advanced.addView(outboxRetryBtn);
         // v3.6.0 manual workbench: one block per MANUAL/FAILED
         // receipt with pick-order confirm / reject / resend.
         // Empty takes no space.
         LinearLayout workbench = new LinearLayout(activity);
         workbench.setOrientation(LinearLayout.VERTICAL);
-        root.addView(workbench);
+        advanced.addView(workbench);
 
         final Runnable[] refreshRef = new Runnable[1];
         Runnable refresh = () -> {
           if (activity.isFinishing() || activity.isDestroyed()) return;
           try {
             buildChecklist(activity, checkTitle, checkList,
-                    refreshRef[0]);
+                    refreshRef[0], true);
+            buildChecklist(activity, advCheckTitle, advCheckList,
+                    refreshRef[0], false);
+            boolean healOn = PayWatch.enabled(activity);
+            boolean healAccess =
+                    PayWatch.notificationAccessGranted(activity);
+            boolean healConn = PayWatch.listenerConnected();
+            healStatus.setText(PayHealCore.statusLine(healOn,
+                    healAccess, healConn, PayHeal.healing(activity),
+                    PayHeal.exhausted(activity)));
+            String healLabel = PayHealCore.fixLabel(healOn,
+                    healAccess, healConn, PayHeal.healing(activity),
+                    PayHeal.exhausted(activity));
+            healBtn.setVisibility(healLabel.isEmpty()
+                    ? View.GONE : View.VISIBLE);
+            if (!healLabel.isEmpty()) healBtn.setText(healLabel);
             refreshQrBlock(activity, wechat);
             refreshQrBlock(activity, alipay);
             String sync = PayWatch.syncStatus(activity);
@@ -482,6 +536,27 @@ public final class PayWatchUi {
             }
         });
 
+        healBtn.setOnClickListener(v -> PayHeal.autoFix(activity,
+                refresh, false));
+        // 高级设置 fold: collapsed by default, every open.
+        Button advancedHead = UiKit.smallButton(activity,
+                "▸ 高级设置（旧说明和复杂设置，一般不用动）");
+        advancedHead.setSingleLine(false);
+        advancedHead.setGravity(
+                Gravity.START | Gravity.CENTER_VERTICAL);
+        advancedHead.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        advanced.setVisibility(View.GONE);
+        advancedHead.setOnClickListener(v -> {
+            boolean now = advanced.getVisibility() != View.VISIBLE;
+            advanced.setVisibility(now ? View.VISIBLE : View.GONE);
+            advancedHead.setText(now
+                    ? "▾ 高级设置（旧说明和复杂设置，一般不用动）"
+                    : "▸ 高级设置（旧说明和复杂设置，一般不用动）");
+        });
+        root.addView(advancedHead);
+        root.addView(advanced);
         refresh.run();
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(root, new ViewGroup.LayoutParams(
@@ -881,16 +956,38 @@ public final class PayWatchUi {
                 .show();
     }
 
+    /**
+     * v4.1.4: essentialOnly=true renders just the steps only
+     * the user can do (still missing); false renders the old
+     * full detail under 高级设置.
+     */
     private static void buildChecklist(Activity activity,
                                        TextView checkTitle,
                                        LinearLayout checkList,
-                                       Runnable refresh) {
+                                       Runnable refresh,
+                                       boolean essentialOnly) {
         boolean[] done = PaySetupCheck.doneStates(activity);
         boolean[] skipped = PaySetupCheck.skippedStates(activity);
-        checkTitle.setText(PaySetupCore.cardTitle(done, skipped)
-                + "（" + PaySetupCore.progressText(done, skipped) + "）");
+        if (essentialOnly) {
+            checkTitle.setText(PayHealCore.essentialTitle(
+                    PayHealCore.remainingEssentialSteps(
+                            done, skipped)));
+        } else {
+            checkTitle.setText(PaySetupCore.cardTitle(done, skipped)
+                    + "（" + PaySetupCore.progressText(done, skipped)
+                    + "）");
+        }
         checkList.removeAllViews();
+        int rendered = 0;
         for (PaySetupCore.Item item : PaySetupCore.Item.values()) {
+            boolean essential = PayHealCore.tierOf(item)
+                    == PayHealCore.Tier.ESSENTIAL;
+            if (essentialOnly != essential) continue;
+            if (essentialOnly && PaySetupCore.isSettled(
+                    done, skipped, item)) {
+                continue; // done steps are not homework
+            }
+            rendered++;
             boolean ok = done[item.ordinal()];
             boolean skip = !ok && skipped[item.ordinal()];
             String mark = ok ? "✓ " : skip ? "— " : "× ";
@@ -959,6 +1056,13 @@ public final class PayWatchUi {
                 row.addView(skipBtn);
             }
             checkList.addView(row);
+        }
+        if (essentialOnly && rendered == 0) {
+            TextView okLine = UiKit.label(activity,
+                    "✓ 必要步骤都开好了，不用再管。",
+                    13.5f, false, UiKit.textMuted(activity));
+            okLine.setPadding(0, UiKit.dp(activity, 8), 0, 0);
+            checkList.addView(okLine);
         }
     }
 
