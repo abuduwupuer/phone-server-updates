@@ -5,7 +5,9 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ImageDecoder;
 import android.graphics.Matrix;
+import android.os.Build;
 import android.media.ExifInterface;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -352,36 +354,38 @@ public final class PayWatch {
             if (size == 0) {
                 return "这张图是空的，读不到内容，请换一张收款码图片。";
             }
-            byte[] head = new byte[16];
-            int headLen;
-            try (InputStream hin = new FileInputStream(raw)) {
-                headLen = hin.read(head);
-            }
-            String sniffed = PayQrCore.sniffExt(
-                    headLen > 0 ? java.util.Arrays.copyOf(head, headLen)
-                            : new byte[0]);
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeFile(raw.getAbsolutePath(), bounds);
-            int w = bounds.outWidth, h = bounds.outHeight;
+            byte[] head = readHead(raw, 64);
+            String sniffed = PayQrCore.sniffExt(head);
+            int[] bounds = probeBounds(raw);
+            int w = bounds[0], h = bounds[1];
             boolean decodable = w > 0 && h > 0;
-            if (!decodable) {
-                // Not an image Android can read at all.
-                return "这张图读不出来，可能不是图片，"
-                        + "请选微信/支付宝收款码的截图。";
-            }
             String ext;
-            if (!sniffed.isEmpty()
-                    && !PayQrCore.needsCompression(size, w, h)) {
-                // Small enough: keep original bytes untouched.
+            if (PayQrCore.acceptOriginalBytes(sniffed)
+                    && (!decodable
+                        || !PayQrCore.needsCompression(size, w, h))) {
+                // v4.1.8 路径1 原样拷贝: magic bytes say PNG/JPG/
+                // WEBP/GIF, the browser can serve it. Never refuse
+                // it just because this phone's decoder cannot
+                // report bounds (the v4.1.7 failure).
+                ext = sniffed;
+                copyFile(raw, tmp);
+            } else if (compressToJpeg(raw, tmp, w, h)) {
+                // 路径2/3: BitmapFactory 多采样策略, then
+                // ImageDecoder (HEIC/AVIF where supported).
+                ext = "jpg";
+            } else if (PayQrCore.acceptOriginalBytes(sniffed)) {
+                // Compression failed but original is servable:
+                // keep it whole rather than refusing the upload.
                 ext = sniffed;
                 copyFile(raw, tmp);
             } else {
-                // Big (or HEIC etc.): scale + recompress to JPEG.
-                ext = "jpg";
-                if (!compressToJpeg(raw, tmp, w, h)) {
-                    return "这张图处理失败，请重新选一次收款码截图。";
-                }
+                String reason = PayQrCore.decodeFailureReason(
+                        size, mimeType, head, w, h);
+                try {
+                    AppState.appendLog(ctx, "收款码图片处理失败: "
+                            + reason);
+                } catch (Throwable ignored) { }
+                return reason;
             }
             String err = PayQrCore.validateImage(channel, ext,
                     tmp.length());
@@ -395,7 +399,10 @@ public final class PayWatch {
                 return "保存失败，请重新选一次。";
             }
         } catch (IOException e) {
-            return "读取这张图失败，请重新从相册选一次。";
+            String why = e instanceof java.io.FileNotFoundException
+                    ? "文件找不到了" : "读取中途断了";
+            return "读取这张图失败（" + why
+                    + "），请重新从相册选一次；还不行把这条截图发我。";
         } catch (OutOfMemoryError e) {
             return "这张图太大了，手机内存不够处理，"
                     + "请先打开收款码截图，再选那张截图。";
@@ -414,7 +421,8 @@ public final class PayWatch {
         byte[] buf = new byte[65536];
         try (OutputStream os = new FileOutputStream(dest)) {
             int n;
-            while ((n = in.read(buf)) > 0) {
+            while ((n = in.read(buf)) >= 0) {
+                if (n == 0) continue;
                 total += n;
                 if (total > cap) return -1;
                 os.write(buf, 0, n);
@@ -439,12 +447,112 @@ public final class PayWatch {
      * (QR codes need a light background), JPEG-encode stepping
      * quality down until near the target size. True on success.
      */
+    private static byte[] readHead(File f, int max) throws IOException {
+        byte[] buf = new byte[max];
+        int got = 0;
+        try (InputStream in = new FileInputStream(f)) {
+            while (got < max) {
+                int n = in.read(buf, got, max - got);
+                if (n < 0) break;
+                got += n;
+            }
+        }
+        return java.util.Arrays.copyOf(buf, got);
+    }
+
+    /** Bounds via decodeFile, decodeStream and ImageDecoder. */
+    private static int[] probeBounds(File raw) {
+        try {
+            BitmapFactory.Options b = new BitmapFactory.Options();
+            b.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(raw.getAbsolutePath(), b);
+            if (b.outWidth > 0 && b.outHeight > 0) {
+                return new int[]{b.outWidth, b.outHeight};
+            }
+        } catch (Throwable ignored) { }
+        try (InputStream in = new FileInputStream(raw)) {
+            BitmapFactory.Options b = new BitmapFactory.Options();
+            b.inJustDecodeBounds = true;
+            BitmapFactory.decodeStream(in, null, b);
+            if (b.outWidth > 0 && b.outHeight > 0) {
+                return new int[]{b.outWidth, b.outHeight};
+            }
+        } catch (Throwable ignored) { }
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                final int[] wh = {-1, -1};
+                ImageDecoder.decodeBitmap(
+                        ImageDecoder.createSource(raw),
+                        (decoder, info, source) -> {
+                            wh[0] = info.getSize().getWidth();
+                            wh[1] = info.getSize().getHeight();
+                            decoder.setTargetSize(1, 1);
+                        });
+                if (wh[0] > 0 && wh[1] > 0) return wh;
+            } catch (Throwable ignored) { }
+        }
+        return new int[]{-1, -1};
+    }
+
+    /**
+     * Decode with escalating strategies: sampled decodeFile,
+     * larger samples, RGB_565, decodeStream, ImageDecoder
+     * (software allocator, target size). Null only if all fail.
+     */
+    private static Bitmap decodeMulti(File raw, int srcW, int srcH) {
+        int base = (srcW > 0 && srcH > 0)
+                ? PayQrCore.sampleSizeFor(srcW, srcH) : 4;
+        int[] samples = {base, base * 2, base * 4, 16, 32};
+        for (int sample : samples) {
+            try {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inSampleSize = Math.max(1, sample);
+                Bitmap bmp = BitmapFactory.decodeFile(
+                        raw.getAbsolutePath(), o);
+                if (bmp != null) return bmp;
+            } catch (Throwable ignored) { }
+        }
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = Math.max(1, base);
+            o.inPreferredConfig = Bitmap.Config.RGB_565;
+            Bitmap bmp = BitmapFactory.decodeFile(
+                    raw.getAbsolutePath(), o);
+            if (bmp != null) return bmp;
+        } catch (Throwable ignored) { }
+        try (InputStream in = new FileInputStream(raw)) {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = Math.max(1, base);
+            Bitmap bmp = BitmapFactory.decodeStream(in, null, o);
+            if (bmp != null) return bmp;
+        } catch (Throwable ignored) { }
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                return ImageDecoder.decodeBitmap(
+                        ImageDecoder.createSource(raw),
+                        (decoder, info, source) -> {
+                            decoder.setAllocator(
+                                    ImageDecoder.ALLOCATOR_SOFTWARE);
+                            int w = info.getSize().getWidth();
+                            int h = info.getSize().getHeight();
+                            int longest = Math.max(w, h);
+                            if (longest > PayQrCore
+                                    .MAX_STORED_DIMENSION) {
+                                double s = (double) PayQrCore
+                                        .MAX_STORED_DIMENSION / longest;
+                                decoder.setTargetSize(
+                                        Math.max(1, (int) (w * s)),
+                                        Math.max(1, (int) (h * s)));
+                            }
+                        });
+            } catch (Throwable ignored) { }
+        }
+        return null;
+    }
+
     private static boolean compressToJpeg(File raw, File dest,
                                           int srcW, int srcH) {
-        BitmapFactory.Options opts = new BitmapFactory.Options();
-        opts.inSampleSize = PayQrCore.sampleSizeFor(srcW, srcH);
-        Bitmap bmp = BitmapFactory.decodeFile(
-                raw.getAbsolutePath(), opts);
+        Bitmap bmp = decodeMulti(raw, srcW, srcH);
         if (bmp == null) return false;
         try {
             bmp = applyExifRotation(raw, bmp);
