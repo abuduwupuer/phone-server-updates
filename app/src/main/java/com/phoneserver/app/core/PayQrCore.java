@@ -36,8 +36,20 @@ public final class PayQrCore {
     /** Manifest file name inside SITE_DIR_NAME. */
     public static final String SITE_JSON_NAME = "app_qrpay.json";
 
-    /** 5 MB cap: a QR screenshot is far smaller; bigger is a mistake. */
-    public static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
+    /**
+     * v4.1.7: input ceiling only guards against a pathological pick
+     * (a video renamed .jpg, a decompression bomb). Any ordinary
+     * screenshot -- 6 MB, 20 MB, a full-resolution photo -- is
+     * accepted and auto-scaled/recompressed before storing; the
+     * old 5 MB rejection is gone.
+     */
+    public static final long MAX_IMAGE_BYTES = 200L * 1024 * 1024;
+    /** Stored copy target: above this, recompress (never reject). */
+    public static final long COMPRESS_ABOVE_BYTES = 2L * 1024 * 1024;
+    /** Longest stored side; a QR stays crisply scannable at this. */
+    public static final int MAX_STORED_DIMENSION = 1600;
+    /** Recompressed JPEG should land at or below this if possible. */
+    public static final long COMPRESSED_TARGET_BYTES = 1536L * 1024;
 
     /** Extensions the shop can serve in a browser, normalized. */
     public static final String[] ALLOWED_EXTS = {"png", "jpg", "webp", "gif"};
@@ -139,8 +151,8 @@ public final class PayQrCore {
             return "这张图是空的，读不到内容，请换一张收款码图片。";
         }
         if (sizeBytes > MAX_IMAGE_BYTES) {
-            return "这张图太大了（超过 5MB），收款码截图一般不到 1MB，"
-                    + "请换一张小一点的图，或者先截图再选截图。";
+            return "这张图大得不正常（超过 200MB），不像收款码截图，"
+                    + "请确认选的是收款码图片。";
         }
         if (normalizeExt(ext).isEmpty()) {
             return "这张图不是常见的图片格式，顾客的浏览器打不开。"
@@ -148,6 +160,41 @@ public final class PayQrCore {
                     + "也可以先打开收款码截图，再选那张截图。";
         }
         return null;
+    }
+
+    /** v4.1.7: big/oversized images are compressed, not refused. */
+    public static boolean needsCompression(long sizeBytes,
+                                           int width, int height) {
+        return sizeBytes > COMPRESS_ABOVE_BYTES
+                || width > MAX_STORED_DIMENSION
+                || height > MAX_STORED_DIMENSION;
+    }
+
+    /**
+     * Power-of-two decode sample so a huge photo never lands in
+     * memory at full size: smallest sample bringing both sides to
+     * at most twice the stored dimension (final exact scale after).
+     */
+    public static int sampleSizeFor(int width, int height) {
+        int sample = 1;
+        while (Math.max(width, height) / (sample * 2)
+                >= MAX_STORED_DIMENSION && sample < 64) {
+            sample *= 2;
+        }
+        return sample;
+    }
+
+    /** Exact stored size: longest side capped, aspect kept, >=1. */
+    public static int[] scaledDimensions(int width, int height) {
+        if (width <= 0 || height <= 0) return new int[]{0, 0};
+        int longest = Math.max(width, height);
+        if (longest <= MAX_STORED_DIMENSION) {
+            return new int[]{width, height};
+        }
+        double scale = (double) MAX_STORED_DIMENSION / longest;
+        return new int[]{
+                Math.max(1, (int) Math.round(width * scale)),
+                Math.max(1, (int) Math.round(height * scale))};
     }
 
     /** Private original name, e.g. wechat.png. "" when invalid. */
