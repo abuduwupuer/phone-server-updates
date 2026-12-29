@@ -141,6 +141,10 @@ public final class SecureStore {
     // secret, never shown back, only sent to the user's own
     // configured API address when they tap AI 诊断.
     public static final String AI_BUTLER_KEY = "ai_butler_api_key";
+    // v4.1 stage 2: WebDAV off-site backup app password.
+    // Keystore-encrypted, never shown back, only sent as HTTP
+    // Basic auth to the user's own WebDAV address on upload.
+    public static final String WEBDAV_PASSWORD = "webdav_password";
 
     /**
      * Strip every decrypted secret we currently hold from a log line.
