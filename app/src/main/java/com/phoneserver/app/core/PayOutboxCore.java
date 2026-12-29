@@ -1,0 +1,386 @@
+package com.phoneserver.app.core;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Persistent payment-callback outbox, pure logic (v3.5.0, V4.0
+ * stage-1 P0 reliability).
+ *
+ * Before this, a collection notification lived only in a bare
+ * thread: three quick retries, then the event was gone if the
+ * process died, the site was down, or the shop rejected the
+ * callback. Worse, dedupe was channel+amount inside 90 seconds,
+ * so two real payments of the same amount in quick succession
+ * could see the second one silently dropped.
+ *
+ * Now every receipt is first written to a durable outbox (the
+ * Android side owns the file; this class owns identity, states,
+ * backoff and the on-disk line format):
+ *
+ *  - Event identity is derived from channel + amount + the
+ *    notification's own post time + its Android notification
+ *    key, so the same notification re-posted by the system maps
+ *    to the same event, while a second real payment (new
+ *    notification, even for the identical amount seconds later)
+ *    is a different event and is never deduped away.
+ *  - The event id doubles as the callback nonce, so retries
+ *    across process death stay idempotent on the shop side
+ *    (its nonce table answers "duplicate" instead of matching
+ *    a second order).
+ *  - States: PENDING (waiting / backing off) -> SENDING ->
+ *    DONE (shop confirmed), MANUAL (shop processed it but did
+ *    not match an order; nonce is burned shop-side, a human
+ *    must confirm in the shop admin), FAILED (retry budget
+ *    exhausted; kept for the manual "retry now" entry).
+ *  - Retryable failures back off exponentially with a cap and
+ *    a hard attempt budget, after which the event waits for a
+ *    human instead of spinning forever.
+ */
+public final class PayOutboxCore {
+
+    public enum State { PENDING, SENDING, DONE, FAILED, MANUAL }
+
+    /** What one callback attempt's shop response means. */
+    public enum Outcome {
+        /** Shop matched and auto-confirmed (or had already). */
+        CONFIRMED,
+        /** Shop processed it, no order matched: human needed. */
+        MANUAL,
+        /** Not processed (or unknown): safe to retry later. */
+        RETRYABLE
+    }
+
+    /** Hard retry budget before an event waits for a human. */
+    public static final int MAX_ATTEMPTS = 16;
+    /** A SENDING event older than this is assumed crashed. */
+    public static final long SENDING_STALE_MS = 120_000L;
+    /** Terminal events kept on disk for the manual-entry list. */
+    public static final int MAX_TERMINAL_KEPT = 100;
+
+    private PayOutboxCore() { }
+
+    public static final class Event {
+        public String id;
+        public String channel;
+        public long amountCents;
+        public long notifyTimeMs;
+        public long createdAtMs;
+        public int attempts;
+        public long nextRetryAtMs;
+        public State state = State.PENDING;
+        public String lastError = "";
+        /** Shop confirmed (for DONE): counts toward today. */
+        public boolean confirmed;
+        /** Terminal notification + record already emitted. */
+        public boolean notified;
+        /** "still retrying" warning already emitted. */
+        public boolean warned;
+        public String kind = "";      // order / recharge / ""
+        public String orderNo = "";
+        public String message = "";   // human result line
+
+        public boolean terminal() {
+            return state == State.DONE || state == State.FAILED
+                    || state == State.MANUAL;
+        }
+
+        public String channelLabel() {
+            return PayWatchCore.CHANNEL_ALIPAY.equals(channel)
+                    ? "支付宝" : "微信";
+        }
+
+        public String amountYuan() {
+            return PayWatchCore.formatCents(amountCents);
+        }
+    }
+
+    /**
+     * Stable event id for one notification. Same notification
+     * re-posted (same key + post time) -> same id. A different
+     * notification for the same amount -> different id, so real
+     * same-amount payments are never merged. When the caller
+     * has no notification key/time (legacy path), the receive
+     * time the caller passes still separates distinct events.
+     */
+    public static String eventId(String channel, long amountCents,
+                                 long notifyTimeMs, String notifKey) {
+        String material = channel + "|" + amountCents + "|"
+                + notifyTimeMs + "|" + (notifKey == null ? "" : notifKey);
+        try {
+            byte[] raw = MessageDigest.getInstance("SHA-256")
+                    .digest(material.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 16; i++) {
+                sb.append(String.format(Locale.US, "%02x", raw[i]));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            // SHA-256 is guaranteed on Android/JVM; never throw on
+            // the notification path.
+            return Integer.toHexString(material.hashCode());
+        }
+    }
+
+    public static Event newEvent(String channel, long amountCents,
+                                 long notifyTimeMs, String notifKey,
+                                 long nowMs) {
+        Event e = new Event();
+        e.id = eventId(channel, amountCents, notifyTimeMs, notifKey);
+        e.channel = channel;
+        e.amountCents = amountCents;
+        e.notifyTimeMs = notifyTimeMs;
+        e.createdAtMs = nowMs;
+        e.attempts = 0;
+        e.nextRetryAtMs = nowMs;
+        e.state = State.PENDING;
+        return e;
+    }
+
+    /**
+     * Backoff after the n-th failed attempt (1-based):
+     * 5s, 10s, 20s, ... doubling to a 30-minute cap. With
+     * MAX_ATTEMPTS the whole budget spans a few hours, long
+     * enough for the site / phone to come back, short enough
+     * that a human entry appears the same day.
+     */
+    public static long backoffMs(int failedAttempts) {
+        if (failedAttempts <= 0) return 0;
+        long ms = 5_000L << Math.min(failedAttempts - 1, 10);
+        return Math.min(ms, 30L * 60_000L);
+    }
+
+    /** Due to be (re)sent at {@code nowMs}? */
+    public static boolean isDue(Event e, long nowMs) {
+        if (e == null) return false;
+        if (e.state == State.PENDING) return nowMs >= e.nextRetryAtMs;
+        // Crashed mid-send (process death): reclaim after a grace
+        // period. The shop nonce makes the resend idempotent.
+        if (e.state == State.SENDING) {
+            return nowMs - e.nextRetryAtMs >= SENDING_STALE_MS;
+        }
+        return false;
+    }
+
+    /** Earliest time any event becomes due, or -1 when none wait. */
+    public static long nextDueAtMs(List<Event> events, long nowMs) {
+        long best = -1;
+        for (Event e : events) {
+            long at;
+            if (e.state == State.PENDING) {
+                at = Math.max(e.nextRetryAtMs, nowMs);
+            } else if (e.state == State.SENDING) {
+                at = Math.max(e.nextRetryAtMs + SENDING_STALE_MS, nowMs);
+            } else {
+                continue;
+            }
+            if (best < 0 || at < best) best = at;
+        }
+        return best;
+    }
+
+    /** Mark an event as being sent; persisted before the POST. */
+    public static void markSending(Event e, long nowMs) {
+        e.state = State.SENDING;
+        // nextRetryAtMs doubles as "sending since" for stale
+        // reclaim while in SENDING.
+        e.nextRetryAtMs = nowMs;
+    }
+
+    /**
+     * Apply one attempt's outcome. Returns the new state.
+     * RETRYABLE consumes one attempt; exhausting the budget
+     * lands in FAILED (manual retry entry), never drops.
+     */
+    public static State applyOutcome(Event e, Outcome outcome,
+                                     String message, long nowMs) {
+        e.message = message == null ? "" : message;
+        switch (outcome) {
+            case CONFIRMED:
+                e.state = State.DONE;
+                e.confirmed = true;
+                e.lastError = "";
+                break;
+            case MANUAL:
+                e.state = State.MANUAL;
+                e.lastError = e.message;
+                break;
+            default:
+                e.attempts++;
+                e.lastError = e.message;
+                if (e.attempts >= MAX_ATTEMPTS) {
+                    e.state = State.FAILED;
+                } else {
+                    e.state = State.PENDING;
+                    e.nextRetryAtMs = nowMs + backoffMs(e.attempts);
+                }
+                break;
+        }
+        return e.state;
+    }
+
+    /**
+     * Defer without consuming an attempt (site not running yet,
+     * secret not configured): the event simply waits.
+     */
+    public static void defer(Event e, String reason, long nowMs,
+                             long delayMs) {
+        e.state = State.PENDING;
+        e.lastError = reason == null ? "" : reason;
+        e.nextRetryAtMs = nowMs + Math.max(1_000L, delayMs);
+    }
+
+    /** Manual retry entry: FAILED (or MANUAL) back to PENDING. */
+    public static void requeue(Event e, long nowMs) {
+        e.state = State.PENDING;
+        e.attempts = 0;
+        e.nextRetryAtMs = nowMs;
+        e.notified = false;
+        e.warned = false;
+    }
+
+    /**
+     * Classify a shop callback response body. Unknown / empty /
+     * error bodies are RETRYABLE: the nonce is stable, so a
+     * resend can only ever get the shop's duplicate answer,
+     * never a double delivery.
+     */
+    public static Outcome classify(String resp) {
+        if (resp == null) return Outcome.RETRYABLE;
+        if (PayQrCore.isDuplicateResponse(resp)) {
+            // Same event already processed shop-side.
+            return resp.contains("\"matched\":true")
+                    || resp.contains("\"matched\": true")
+                    ? Outcome.CONFIRMED : Outcome.MANUAL;
+        }
+        if (PayQrCore.isAutoConfirmedResponse(resp)) {
+            return Outcome.CONFIRMED;
+        }
+        if (resp.contains("\"matched\":false")
+                || resp.contains("\"matched\": false")
+                || resp.contains("deliver_failed")) {
+            // Shop recorded the nonce as unmatched/failed; a
+            // resend would only bounce off the duplicate table.
+            return Outcome.MANUAL;
+        }
+        // bad_sign / vmq_disabled / stale / bad_params / anything
+        // else: not recorded shop-side, retry after backoff (the
+        // user may fix the secret / switch meanwhile).
+        return Outcome.RETRYABLE;
+    }
+
+    // ---- on-disk line format (one event per line) ----
+    // v1|id|channel|cents|notifyMs|createdMs|attempts|nextRetryMs|
+    // state|confirmed|notified|warned|kind|orderNo|b64(message)|
+    // b64(lastError)
+
+    public static String encode(List<Event> events) {
+        StringBuilder sb = new StringBuilder();
+        for (Event e : events) {
+            sb.append("v1|").append(e.id)
+                    .append('|').append(e.channel)
+                    .append('|').append(e.amountCents)
+                    .append('|').append(e.notifyTimeMs)
+                    .append('|').append(e.createdAtMs)
+                    .append('|').append(e.attempts)
+                    .append('|').append(e.nextRetryAtMs)
+                    .append('|').append(e.state.name())
+                    .append('|').append(e.confirmed ? '1' : '0')
+                    .append('|').append(e.notified ? '1' : '0')
+                    .append('|').append(e.warned ? '1' : '0')
+                    .append('|').append(safe(e.kind))
+                    .append('|').append(safe(e.orderNo))
+                    .append('|').append(b64(e.message))
+                    .append('|').append(b64(e.lastError))
+                    .append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** Tolerant decode: bad lines are skipped, never fatal. */
+    public static List<Event> decode(String text) {
+        List<Event> out = new ArrayList<>();
+        if (text == null) return out;
+        for (String line : text.split("\n")) {
+            Event e = decodeLine(line.trim());
+            if (e != null) out.add(e);
+        }
+        return out;
+    }
+
+    private static Event decodeLine(String line) {
+        if (line.isEmpty()) return null;
+        String[] p = line.split("\\|", -1);
+        if (p.length < 16 || !"v1".equals(p[0])) return null;
+        try {
+            Event e = new Event();
+            e.id = p[1];
+            e.channel = p[2];
+            e.amountCents = Long.parseLong(p[3]);
+            e.notifyTimeMs = Long.parseLong(p[4]);
+            e.createdAtMs = Long.parseLong(p[5]);
+            e.attempts = Integer.parseInt(p[6]);
+            e.nextRetryAtMs = Long.parseLong(p[7]);
+            e.state = State.valueOf(p[8]);
+            e.confirmed = "1".equals(p[9]);
+            e.notified = "1".equals(p[10]);
+            e.warned = "1".equals(p[11]);
+            e.kind = p[12];
+            e.orderNo = p[13];
+            e.message = unb64(p[14]);
+            e.lastError = unb64(p[15]);
+            if (e.id.isEmpty() || e.amountCents <= 0) return null;
+            return e;
+        } catch (Exception bad) {
+            return null;
+        }
+    }
+
+    /**
+     * Bound the file: every non-terminal event is kept forever
+     * (money must not fall out of the queue); terminal events
+     * keep only the newest {@link #MAX_TERMINAL_KEPT}.
+     */
+    public static List<Event> prune(List<Event> events) {
+        int terminal = 0;
+        for (Event e : events) if (e.terminal()) terminal++;
+        if (terminal <= MAX_TERMINAL_KEPT) return events;
+        // Events are appended in arrival order; drop oldest
+        // terminal ones first.
+        int drop = terminal - MAX_TERMINAL_KEPT;
+        List<Event> out = new ArrayList<>();
+        for (Event e : events) {
+            if (e.terminal() && drop > 0) {
+                drop--;
+                continue;
+            }
+            out.add(e);
+        }
+        return out;
+    }
+
+    private static String safe(String s) {
+        if (s == null) return "";
+        return s.replace('|', ' ').replace('\n', ' ').trim();
+    }
+
+    private static String b64(String s) {
+        if (s == null || s.isEmpty()) return "";
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(s.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String unb64(String s) {
+        if (s == null || s.isEmpty()) return "";
+        try {
+            return new String(Base64.getUrlDecoder().decode(s),
+                    StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+}
