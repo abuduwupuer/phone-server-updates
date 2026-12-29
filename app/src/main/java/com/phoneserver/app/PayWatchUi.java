@@ -22,6 +22,7 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import com.phoneserver.app.core.PayOutboxCore;
 import com.phoneserver.app.core.PayQrCore;
 import com.phoneserver.app.core.PaySetupCore;
 import com.phoneserver.app.core.SiteStore;
@@ -270,6 +271,12 @@ public final class PayWatchUi {
                 "重试没确认的到账");
         outboxRetryBtn.setVisibility(View.GONE);
         root.addView(outboxRetryBtn);
+        // v3.6.0 manual workbench: one block per MANUAL/FAILED
+        // receipt with pick-order confirm / reject / resend.
+        // Empty takes no space.
+        LinearLayout workbench = new LinearLayout(activity);
+        workbench.setOrientation(LinearLayout.VERTICAL);
+        root.addView(workbench);
 
         final Runnable[] refreshRef = new Runnable[1];
         Runnable refresh = () -> {
@@ -292,9 +299,11 @@ public final class PayWatchUi {
                     : "未开启")
                     + "\n" + PayWatch.listenerHeartbeatLine());
             SiteStore.Site site = PayWatch.boundSite(activity);
-            siteLine.setText("绑定网站：" + (site == null
-                    ? "还没有网站，先上传源码 zip"
-                    : site.name));
+            siteLine.setText(PayWatch.boundSiteMissing(activity)
+                    ? PayWatch.boundSiteMissingLine(activity)
+                    : "绑定网站：" + (site == null
+                            ? "还没有网站，先上传源码 zip"
+                            : site.name));
             String secret = PayWatch.secret(activity);
             secretLine.setText(secret.isEmpty()
                     ? "密钥：还没生成，点「复制密钥」会自动生成"
@@ -320,12 +329,8 @@ public final class PayWatchUi {
                             com.phoneserver.app.core.ListDisplayCore
                                     .RECORDS_COLLAPSED);
             String outbox = PayWatch.outboxSummaryLine(activity);
-            java.util.List<String> manual =
-                    PayWatch.outboxManualLines(activity);
-            if (!manual.isEmpty()) {
-                outbox = outbox + "\n" + String.join("\n", manual);
-            }
             outboxLine.setText(outbox);
+            buildWorkbench(activity, workbench, refreshRef[0]);
             outboxLine.setVisibility(outbox.isEmpty()
                     ? View.GONE : View.VISIBLE);
             outboxRetryBtn.setVisibility(
@@ -483,6 +488,180 @@ public final class PayWatchUi {
         // changed elsewhere, ...). No-op write when nothing was
         // ever uploaded here, so shop-admin codes stay untouched.
         syncAsync(activity, refresh);
+    }
+
+
+    /**
+     * v3.6.0 待人工处理工作台: every unmatched / ambiguous /
+     * late / failed receipt gets its own block - what happened,
+     * candidate orders when the shop knows them, the audit
+     * trail, and 选订单确认 / 驳回 / 重发 actions. Nothing here
+     * auto-confirms: a human picks, the shop verifies amount +
+     * order state, and every action leaves a record.
+     */
+    private static void buildWorkbench(Activity activity,
+                                       LinearLayout box,
+                                       Runnable refresh) {
+        box.removeAllViews();
+        java.util.List<PayOutboxCore.Event> events =
+                PayWatch.manualEvents(activity);
+        if (events.isEmpty()) return;
+        TextView title = UiKit.label(activity,
+                "待人工处理（" + events.size() + " 笔）",
+                14, true, UiKit.textPrimary(activity));
+        title.setPadding(0, UiKit.dp(activity, 12), 0, 0);
+        box.addView(title);
+        TextView hint = UiKit.label(activity,
+                "下面每一笔都是钱已到账、但没自动确认的。"
+                + "核对无误后选订单确认；不是订单的钱就驳回；"
+                + "订单刚建好/刚改好可点重发让商城重新匹配。"
+                + "每一步都会留记录。",
+                12.5f, false, UiKit.textMuted(activity));
+        box.addView(hint);
+        for (PayOutboxCore.Event e : events) {
+            TextView line = UiKit.label(activity,
+                    PayWatch.manualLine(e), 13, false,
+                    UiKit.textPrimary(activity));
+            line.setPadding(0, UiKit.dp(activity, 10), 0, 0);
+            box.addView(line);
+            java.util.List<String> audit = PayWatch.auditLines(e);
+            if (!audit.isEmpty()) {
+                TextView auditView = UiKit.label(activity,
+                        "处理记录：\n" + String.join("\n", audit),
+                        12, false, UiKit.textMuted(activity));
+                box.addView(auditView);
+            }
+            LinearLayout row = UiKit.row(activity);
+            Button confirmBtn = UiKit.smallButton(activity,
+                    "选订单确认");
+            Button rejectBtn = UiKit.smallButton(activity, "驳回");
+            Button resendBtn = UiKit.smallButton(activity, "重发");
+            row.addView(confirmBtn);
+            row.addView(rejectBtn);
+            row.addView(resendBtn);
+            box.addView(row);
+            final String eventId = e.id;
+            confirmBtn.setOnClickListener(v ->
+                    pickOrderToConfirm(activity, e, refresh));
+            rejectBtn.setOnClickListener(v ->
+                    new AlertDialog.Builder(activity)
+                            .setTitle("驳回这笔到账？")
+                            .setMessage(PayWatch.manualLine(e)
+                                    + "\n\n驳回后不会确认任何订单，"
+                                    + "这笔从待处理里清掉并留记录。"
+                                    + "确定这不是要确认的订单款再驳回。")
+                            .setPositiveButton("确定驳回", (d, w) ->
+                                    runManualAction(activity, eventId,
+                                            false, "", refresh))
+                            .setNegativeButton("取消", null)
+                            .show());
+            resendBtn.setOnClickListener(v -> {
+                boolean done = PayWatch.resendEvent(activity, eventId);
+                UiKit.toast(activity, done
+                        ? "已重发，商城会重新匹配，稍等几秒看记录。"
+                        : "这笔已经处理过了，刷新看看。");
+                if (refresh != null) refresh.run();
+            });
+        }
+    }
+
+    private static void pickOrderToConfirm(
+            Activity activity, PayOutboxCore.Event e,
+            Runnable refresh) {
+        java.util.List<String> candidates =
+                new java.util.ArrayList<>();
+        if (e.candidates != null && !e.candidates.isEmpty()) {
+            for (String c : e.candidates.split(",")) {
+                if (!c.trim().isEmpty()) candidates.add(c.trim());
+            }
+        }
+        if (!candidates.isEmpty()) {
+            String[] names = new String[candidates.size() + 1];
+            for (int i = 0; i < candidates.size(); i++) {
+                names[i] = "订单 " + candidates.get(i);
+            }
+            names[candidates.size()] = "填其他订单号…";
+            new AlertDialog.Builder(activity)
+                    .setTitle("确认到哪个订单？（"
+                            + e.channelLabel() + " ¥"
+                            + e.amountYuan() + "）")
+                    .setItems(names, (d, which) -> {
+                        if (which < candidates.size()) {
+                            confirmPicked(activity, e,
+                                    candidates.get(which), refresh);
+                        } else {
+                            typeOrderToConfirm(activity, e, refresh);
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        } else {
+            typeOrderToConfirm(activity, e, refresh);
+        }
+    }
+
+    private static void typeOrderToConfirm(
+            Activity activity, PayOutboxCore.Event e,
+            Runnable refresh) {
+        EditText input = new EditText(activity);
+        input.setHint("订单号（在商城后台订单列表里看）");
+        input.setSingleLine(true);
+        UiKit.styleInput(activity, input);
+        new AlertDialog.Builder(activity)
+                .setTitle("选订单确认（" + e.channelLabel()
+                        + " ¥" + e.amountYuan() + "）")
+                .setMessage("填这笔钱对应的订单号。商城会核对金额，"
+                        + "对不上会拦下，不会乱发卡。")
+                .setView(input)
+                .setPositiveButton("确认到这个订单", (d, w) -> {
+                    String orderNo = input.getText().toString().trim();
+                    if (orderNo.isEmpty()) {
+                        UiKit.toast(activity, "先填订单号。");
+                        return;
+                    }
+                    confirmPicked(activity, e, orderNo, refresh);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private static void confirmPicked(Activity activity,
+                                      PayOutboxCore.Event e,
+                                      String orderNo,
+                                      Runnable refresh) {
+        new AlertDialog.Builder(activity)
+                .setTitle("确认这笔到账？")
+                .setMessage(e.channelLabel() + " ¥" + e.amountYuan()
+                        + " 确认到订单 " + orderNo
+                        + "，商城会立刻发卡/入账。核对无误再点确认。")
+                .setPositiveButton("确定确认", (d, w) ->
+                        runManualAction(activity, e.id, true,
+                                orderNo, refresh))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private static void runManualAction(Activity activity,
+                                        String eventId,
+                                        boolean confirm,
+                                        String orderNo,
+                                        Runnable refresh) {
+        new Thread(() -> {
+            String result;
+            try {
+                result = PayWatch.manualAction(activity, eventId,
+                        confirm, orderNo);
+            } catch (Throwable ex) {
+                result = "处理没成功，这笔还留在待处理里，再试一次。";
+            }
+            final String shown = result;
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (activity.isFinishing()
+                        || activity.isDestroyed()) return;
+                UiKit.toast(activity, shown);
+                if (refresh != null) refresh.run();
+            });
+        }, "paywatch-manual").start();
     }
 
     private static TextView sectionTitle(Activity activity, String text) {
