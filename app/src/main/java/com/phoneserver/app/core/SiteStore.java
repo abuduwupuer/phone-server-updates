@@ -467,6 +467,10 @@ public final class SiteStore {
                               BackupCore.ExportOptions opt)
             throws IOException {
         File siteDir = siteDirOf(site);
+        // v3.7.0: SHA-256 of every entry, written as the last
+        // entry (checksums.sha256) and verified on restore.
+        java.util.Map<String, String> sums =
+                new java.util.LinkedHashMap<>();
         try (ZipOutputStream zos = new ZipOutputStream(out)) {
             Properties manifest = BackupCore.buildManifest(
                     site.id, site.name, opt);
@@ -479,10 +483,14 @@ public final class SiteStore {
             }
             zos.write(mb.toByteArray());
             zos.closeEntry();
-            addToZip(zos, new File(siteDir, "meta.properties"), "meta.properties");
+            sums.put(BackupCore.MANIFEST,
+                    BackupCore.sha256Hex(mb.toByteArray()));
+            addToZip(zos, new File(siteDir, "meta.properties"),
+                    "meta.properties", sums);
             File cfgFile = SiteConfig.configFile(siteDir);
             if (cfgFile.isFile()) {
-                addToZip(zos, cfgFile, "site-config.properties");
+                addToZip(zos, cfgFile, "site-config.properties",
+                        sums);
             } else {
                 // Settings never saved yet: still ship the effective
                 // defaults so a restore reproduces this site exactly.
@@ -496,17 +504,26 @@ public final class SiteStore {
                 }
                 zos.write(cb.toByteArray());
                 zos.closeEntry();
+                sums.put("site-config.properties",
+                        BackupCore.sha256Hex(cb.toByteArray()));
             }
-            addDirToZip(zos, site.filesDir, "files");
-            addDirToZip(zos, site.dataDir, "data");
+            addDirToZip(zos, site.filesDir, "files", sums);
+            addDirToZip(zos, site.dataDir, "data", sums);
             for (java.util.Map.Entry<String, File> e
                     : opt.extraFiles.entrySet()) {
                 if (e.getValue() != null && e.getValue().isFile()) {
-                    addToZip(zos, e.getValue(), e.getKey());
+                    addToZip(zos, e.getValue(), e.getKey(), sums);
                 }
             }
+            byte[] noteBytes = BackupCore.noteText(site.name, opt)
+                    .getBytes(StandardCharsets.UTF_8);
             zos.putNextEntry(new ZipEntry(BackupCore.NOTE));
-            zos.write(BackupCore.noteText(site.name, opt)
+            zos.write(noteBytes);
+            zos.closeEntry();
+            sums.put(BackupCore.NOTE,
+                    BackupCore.sha256Hex(noteBytes));
+            zos.putNextEntry(new ZipEntry(BackupCore.CHECKSUMS));
+            zos.write(BackupCore.checksumsText(sums)
                     .getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
         }
@@ -600,24 +617,42 @@ public final class SiteStore {
         return dest;
     }
 
-    private void addToZip(ZipOutputStream zos, File f, String entryName) throws IOException {
+    private void addToZip(ZipOutputStream zos, File f,
+                          String entryName,
+                          java.util.Map<String, String> sums)
+            throws IOException {
         if (!f.isFile()) return;
         zos.putNextEntry(new ZipEntry(entryName));
+        java.security.MessageDigest md = null;
+        try {
+            md = java.security.MessageDigest
+                    .getInstance("SHA-256");
+        } catch (Exception ignored) { }
         try (InputStream in = new FileInputStream(f)) {
             byte[] buf = new byte[32768];
             int n;
-            while ((n = in.read(buf)) > 0) zos.write(buf, 0, n);
+            while ((n = in.read(buf)) > 0) {
+                zos.write(buf, 0, n);
+                if (md != null) md.update(buf, 0, n);
+            }
         }
         zos.closeEntry();
+        if (sums != null && md != null) {
+            sums.put(entryName, BackupCore.hex(md.digest()));
+        }
     }
 
-    private void addDirToZip(ZipOutputStream zos, File dir, String prefix)
+    private void addDirToZip(ZipOutputStream zos, File dir,
+                             String prefix,
+                             java.util.Map<String, String> sums)
             throws IOException {
-        addDirToZip(zos, dir, prefix, 0);
+        addDirToZip(zos, dir, prefix, 0, sums);
     }
 
     private void addDirToZip(ZipOutputStream zos, File dir, String prefix,
-                             int depth) throws IOException {
+                             int depth,
+                             java.util.Map<String, String> sums)
+            throws IOException {
         if (dir == null || depth > 40 || !dir.isDirectory()
                 || Files.isSymbolicLink(dir.toPath())) return;
         File[] files = dir.listFiles();
@@ -631,8 +666,11 @@ public final class SiteStore {
             // a leftover restore dump stay out (v2.6.0). Uploaded
             // images and collection QR codes in data/ DO go in.
             if (BackupCore.shouldExcludeFromBackup(entry)) continue;
-            if (f.isDirectory()) addDirToZip(zos, f, entry, depth + 1);
-            else addToZip(zos, f, entry);
+            if (f.isDirectory()) {
+                addDirToZip(zos, f, entry, depth + 1, sums);
+            } else {
+                addToZip(zos, f, entry, sums);
+            }
         }
     }
 
