@@ -1332,6 +1332,7 @@ public final class UiKit {
         private final Activity activity;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private Bitmap art;
+        private Bitmap siteIcon;
         private int state = STATE_STOPPED;
 
         public ServerVisualView(Activity a) {
@@ -1343,6 +1344,21 @@ public final class UiKit {
         public void setState(int newState) {
             if (state == newState) return;
             state = newState;
+            invalidate();
+        }
+
+        /**
+         * v4.2.0: show the current site's own icon (favicon or
+         * manually uploaded) in the glass plate, keeping the
+         * orbit rings / glow / state dimming. Null restores the
+         * default 手机服务器 launcher art -- never a blank plate.
+         */
+        public void setSiteIcon(Bitmap bmp, String description) {
+            if (siteIcon == bmp) return;
+            siteIcon = bmp;
+            setContentDescription(description == null
+                    || description.isEmpty()
+                    ? "服务器状态图" : description);
             invalidate();
         }
 
@@ -1428,13 +1444,28 @@ public final class UiKit {
             paint.setStrokeWidth(Math.max(1f, r * 0.012f));
             paint.setColor(stroke(activity));
             c.drawRoundRect(plateRect, corner, corner, paint);
-            Bitmap bmp = art();
+            // v4.2.0: site icon replaces the launcher art inside
+            // the same glass plate; contain-fit so a wide/tall
+            // logo is shown whole, never stretched or cropped.
+            Bitmap bmp = siteIcon != null ? siteIcon : art();
             if (bmp != null) {
-                float inset = plate * 0.07f;
-                RectF dst = new RectF(plateRect.left + inset,
+                float inset = plate * (siteIcon != null
+                        ? 0.13f : 0.07f);
+                RectF box = new RectF(plateRect.left + inset,
                         plateRect.top + inset,
                         plateRect.right - inset,
                         plateRect.bottom - inset);
+                RectF dst = box;
+                if (siteIcon != null && bmp.getWidth() > 0
+                        && bmp.getHeight() > 0) {
+                    float scale = Math.min(
+                            box.width() / bmp.getWidth(),
+                            box.height() / bmp.getHeight());
+                    float dw = bmp.getWidth() * scale;
+                    float dh = bmp.getHeight() * scale;
+                    dst = new RectF(cx - dw / 2f, cy - dh / 2f,
+                            cx + dw / 2f, cy + dh / 2f);
+                }
                 paint.setStyle(Paint.Style.FILL);
                 if (state == STATE_STOPPED) {
                     // Dim + desaturate when stopped.
@@ -1447,7 +1478,12 @@ public final class UiKit {
                 }
                 c.save();
                 Path clip = new Path();
-                clip.addRoundRect(dst, corner * 0.85f, corner * 0.85f,
+                float clipCorner = siteIcon != null
+                        ? Math.min(corner * 0.85f,
+                                Math.min(dst.width(), dst.height())
+                                        * 0.22f)
+                        : corner * 0.85f;
+                clip.addRoundRect(dst, clipCorner, clipCorner,
                         Path.Direction.CW);
                 c.clipPath(clip);
                 c.drawBitmap(bmp, null, dst, paint);
