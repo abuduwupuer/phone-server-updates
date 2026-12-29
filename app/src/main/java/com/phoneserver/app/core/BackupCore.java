@@ -51,6 +51,76 @@ public final class BackupCore {
     public static final int KEEP_SNAPSHOTS = 5;
     public static final long DAILY_MS = 24L * 60 * 60 * 1000;
 
+    /**
+     * v4.1.6 real progress for long pack/import work: stage text +
+     * bytes done/total (total <= 0 = not known yet). Implementations
+     * must be cheap and thread-safe; called off the UI thread.
+     * isCancelled lets the user stop a big pack/import; core code
+     * checks it between chunks and aborts with a plain message,
+     * leaving existing data untouched.
+     */
+    public interface Progress {
+        void onProgress(String stage, long doneBytes, long totalBytes);
+        default boolean isCancelled() { return false; }
+    }
+
+    public static final Progress NO_PROGRESS = (stage, done, total) -> { };
+
+    public static void checkCancelled(Progress p) throws IOException {
+        if (p != null && p.isCancelled()) {
+            throw new IOException("已取消，现在的数据没有动。"
+                    + "想继续的话重新点一次就行。");
+        }
+    }
+
+    /** 0..100, or -1 when the total is not known yet. */
+    public static int progressPercent(long done, long total) {
+        if (total <= 0) return -1;
+        if (done <= 0) return 0;
+        if (done >= total) return 100;
+        return (int) (done * 100L / total);
+    }
+
+    /**
+     * Plain-language shortfall when usable space cannot hold
+     * neededBytes (plus a safety margin), else null. v4.1.6:
+     * import size is judged against the phone's real free space,
+     * not a small fixed cap.
+     */
+    public static String spaceShortfall(long neededBytes,
+                                        long usableBytes) {
+        if (neededBytes <= 0 || usableBytes <= 0) return null;
+        long margin = Math.min(512L * 1024 * 1024,
+                Math.max(64L * 1024 * 1024, neededBytes / 10));
+        long need = neededBytes + margin;
+        if (usableBytes >= need) return null;
+        return "手机剩余空间不够：这次大约需要 "
+                + HttpServerCore.humanSize(need) + "，现在只剩 "
+                + HttpServerCore.humanSize(usableBytes) + "，还差约 "
+                + HttpServerCore.humanSize(need - usableBytes)
+                + "。先删掉不用的大文件/视频再试，现在的数据没有动。";
+    }
+
+    /** File types that are already compressed: storing them as-is
+     *  packs much faster and barely changes the size (v4.1.6). */
+    public static boolean isAlreadyCompressed(String name) {
+        if (name == null) return false;
+        String n = name.toLowerCase(Locale.ROOT);
+        int dot = n.lastIndexOf('.');
+        if (dot < 0) return false;
+        switch (n.substring(dot + 1)) {
+            case "zip": case "jar": case "apk": case "gz":
+            case "tgz": case "bz2": case "xz": case "7z":
+            case "rar": case "jpg": case "jpeg": case "png":
+            case "gif": case "webp": case "mp4": case "mov":
+            case "mkv": case "mp3": case "ogg": case "m4a":
+            case "woff": case "woff2": case "psmove":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     /** Everything the export side knows that the core cannot see. */
     public static final class ExportOptions {
         public long createdAt = System.currentTimeMillis();
@@ -63,6 +133,12 @@ public final class BackupCore {
         public Map<String, File> extraFiles = new LinkedHashMap<>();
         /** Why this backup was made: export / auto / before-delete… */
         public String reason = "export";
+        /** v4.1.6 optional real progress + cancel for big sites. */
+        public Progress progress;
+        /** Estimated uncompressed bytes to pack (0 = unknown);
+            progressDoneBytes accumulates as files are written. */
+        public long progressTotalBytes;
+        public long progressDoneBytes;
     }
 
     /** What a backup zip contains, for the restore preview. */
@@ -235,6 +311,19 @@ public final class BackupCore {
      * nothing is extracted here.
      */
     public static Preview inspect(File zip) throws IOException {
+        return inspect(zip, SiteStore.MAX_TOTAL_UNCOMPRESSED,
+                NO_PROGRESS);
+    }
+
+    /**
+     * v4.1.6: maxTotalBytes is judged against real free space by
+     * the caller (hard ceiling SiteStore.MAX_TOTAL_UNCOMPRESSED);
+     * progress reports the checksum-verification bytes.
+     */
+    public static Preview inspect(File zip, long maxTotalBytes,
+                                  Progress progress)
+            throws IOException {
+        if (progress == null) progress = NO_PROGRESS;
         if (zip == null || !zip.isFile() || zip.length() == 0) {
             throw new IOException("这个备份文件读不到，可能已经损坏。"
                     + "换一个备份文件再试，原网站没有动。");
@@ -262,17 +351,18 @@ public final class BackupCore {
                 }
                 if (e.isDirectory()) continue;
                 pv.fileEntries++;
-                // v3.7.0: hash every entry so a present
-                // checksums.sha256 can be verified before
-                // anything is extracted. Streaming, bounded by
-                // the total-size cap checked just below.
-                if (!name.equals(CHECKSUMS)) {
-                    actualSums.put(name, hashEntry(zf, e));
-                }
+                // v4.1.6: do NOT hash here. Hashing every entry
+                // even when the backup carries no checksum list
+                // doubled import time on big sites. Entries are
+                // hashed in a second pass only when a
+                // checksums.sha256 is actually present.
                 if (e.getSize() > 0) pv.totalBytes += e.getSize();
-                if (pv.totalBytes > SiteStore.MAX_TOTAL_UNCOMPRESSED) {
-                    throw new IOException("这个备份解开后太大了，"
-                            + "已取消恢复，原网站没有动。");
+                if (pv.totalBytes > maxTotalBytes) {
+                    throw new IOException("这个备份解开后太大了（约 "
+                            + HttpServerCore.humanSize(pv.totalBytes)
+                            + "），手机剩余空间装不下，"
+                            + "已取消恢复，原网站没有动。"
+                            + "先清理存储再试。");
                 }
                 if (name.equals("meta.properties")) {
                     hasMeta = true;
@@ -314,6 +404,28 @@ public final class BackupCore {
         // flags checksumVerified=false so the UI can say the
         // integrity could not be checked).
         if (checksumsBody != null) {
+            // Second pass: hash every entry (streaming) and
+            // compare with the list before anything is extracted.
+            try (ZipFile zf = new ZipFile(zip,
+                    StandardCharsets.UTF_8)) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                long hashed = 0;
+                while (en.hasMoreElements()) {
+                    ZipEntry e = en.nextElement();
+                    if (e.isDirectory()) continue;
+                    String name = e.getName().replace('\\', '/');
+                    if (name.equals(CHECKSUMS)) continue;
+                    checkCancelled(progress);
+                    actualSums.put(name, hashEntry(zf, e));
+                    if (e.getSize() > 0) hashed += e.getSize();
+                    progress.onProgress("正在校验备份完整性",
+                            hashed, pv.totalBytes);
+                }
+            } catch (java.util.zip.ZipException ze) {
+                throw new IOException("这个文件不是完好的 zip 备份，"
+                        + "可能下载时损坏了。换一个备份文件再试，"
+                        + "原网站没有动。");
+            }
             Map<String, String> expected =
                     parseChecksums(checksumsBody);
             if (expected.isEmpty()) {
