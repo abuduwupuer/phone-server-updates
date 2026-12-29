@@ -1,17 +1,17 @@
 {
-  "versionCode": 78,
-  "versionName": "4.0.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
+  "versionCode": 79,
+  "versionName": "4.1.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.0.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk"
   ],
-  "sha256": "d2bc009e0530244e5cb77f61417b55d46ab68afe40ce8160106c16654ff000f7",
-  "size": 127238707,
-  "notes": "4.0.0 AI智能管家（只读诊断）：首页工作台/工具→监控记录独立入口，没配AI本地规则诊断直接可用（网站打不开/PHP/数据库/收款未确认/隧道外网/安全，依据真实状态与历史事件）；可自配自己的AI API地址/模型/密钥（默认关，密钥Keystore加密不回显），只发白名单脱敏状态，只给步骤不自动执行、不读其他密钥，AI不可用不影响服务器。工作台/收款中心/监控记录入口统一直达，深色青色克制无渐变，按钮文字换行不截断。含3.5-3.7可靠性/收款待人工/安全/监控真实性全部改动，3.4.11一次更新直达。覆盖安装不要卸载，商城与收款数据保留；升级后开一次外网让固定域名同步一次。",
+  "sha256": "6cacffea223deec05ec9231a7bf919164b957512936799865d013937b86ad902",
+  "size": 127304532,
+  "notes": "4.1.0 V4.1正式版：玻璃拟态五大导航（工作台/网站/收款/监控/我的，深浅色跟随系统）+AI工作空间（对话/快捷诊断/结果卡/历史，自配AI只发白名单脱敏，只给步骤不执行）+收款页专业化（今日/近7天真实自动确认统计、交易筛选）+监控页真实采样图表+十项能力（定时任务/健康检查/WebDAV备份/部署模板/流量分析/资源预警/SMTP告警/安全体检/安全插件，公网远程与代码插件规划中）+全局搜索/通知中心/桌面小组件。真实数据无假曲线。覆盖安装不要卸载，商城与收款数据保留；升级后开一次外网让固定域名同步。",
   "minVersionCode": 40
 }
