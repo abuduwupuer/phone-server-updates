@@ -71,7 +71,7 @@ public final class GuideCore {
                 "导出整站备份", ""),
         DONE("完成",
                 "开店准备完成",
-                "下面是当前状态。以后在首页点「新手开店向导」可以随时再走一遍。",
+                "下面是当前状态。以后在工作台点「新手开店向导」可以随时再走一遍。",
                 "完成，回到首页", "再走一遍");
 
         public final String kicker;
@@ -271,7 +271,7 @@ public final class GuideCore {
         out.add("运行：" + (f != null && f.running
                 ? "正在运行" : "未启动"));
         out.add("网址：" + (publicUrl != null && !publicUrl.isEmpty()
-                ? publicUrl : "还没生成，首页点「让别人也能打开」"));
+                ? publicUrl : "还没生成，工作台点「让别人也能打开」"));
         out.add("后台：" + (f != null && f.adminReady
                 ? "已填账号，可自动登录" : "还没填账号"));
         out.add("收款：" + (f != null && f.hasQr
