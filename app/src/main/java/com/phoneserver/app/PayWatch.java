@@ -1,6 +1,12 @@
 package com.phoneserver.app;
 
 import android.content.ComponentName;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.provider.Settings;
@@ -314,44 +320,193 @@ public final class PayWatch {
      * Save one picked QR image into the private folder, then sync
      * to the bound site. Blocking; call off-main. Returns null on
      * success (sync outcome is in syncStatus) or a human error.
-     * The real type is sniffed from the bytes, so a renamed or
-     * HEIC file is rejected instead of breaking the shop page.
+     *
+     * v4.1.7: no more 5 MB rejection. The pick is streamed to a
+     * temp file (never whole-in-memory), and a big screenshot /
+     * photo is auto-scaled and recompressed to a scannable JPEG
+     * before storing. Small images keep their original bytes.
+     * Formats Android itself can decode (incl. HEIC on phones
+     * that support it) are converted instead of refused.
      */
     public static String saveQrImage(Context ctx, String channel,
                                      InputStream in, String mimeType) {
         if (in == null) {
             return "读不到这张图，请重新从相册选一次。";
         }
-        byte[] bytes;
-        try {
-            bytes = readCapped(in, PayQrCore.MAX_IMAGE_BYTES + 1);
-        } catch (IOException e) {
-            return "读取这张图失败，请重新从相册选一次。";
+        if (!PayQrCore.isChannel(channel)) {
+            return "不知道这是哪个收款码，请重新选一次。";
         }
-        String ext = PayQrCore.sniffExt(bytes);
-        String err = PayQrCore.validateImage(channel, ext, bytes.length);
-        if (err != null) return err;
         File dir = qrDir(ctx);
         if (!dir.exists() && !dir.mkdirs()) {
             return "保存失败：APP 里存不下这张图，请检查手机存储空间。";
         }
+        File raw = new File(dir, channel + ".raw.tmp");
         File tmp = new File(dir, channel + ".tmp");
-        try (OutputStream os = new FileOutputStream(tmp)) {
-            os.write(bytes);
+        try {
+            long size = streamCapped(in, raw,
+                    PayQrCore.MAX_IMAGE_BYTES);
+            if (size < 0) {
+                return "这张图大得不正常（超过 200MB），不像收款码截图，"
+                        + "请确认选的是收款码图片。";
+            }
+            if (size == 0) {
+                return "这张图是空的，读不到内容，请换一张收款码图片。";
+            }
+            byte[] head = new byte[16];
+            int headLen;
+            try (InputStream hin = new FileInputStream(raw)) {
+                headLen = hin.read(head);
+            }
+            String sniffed = PayQrCore.sniffExt(
+                    headLen > 0 ? java.util.Arrays.copyOf(head, headLen)
+                            : new byte[0]);
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(raw.getAbsolutePath(), bounds);
+            int w = bounds.outWidth, h = bounds.outHeight;
+            boolean decodable = w > 0 && h > 0;
+            if (!decodable) {
+                // Not an image Android can read at all.
+                return "这张图读不出来，可能不是图片，"
+                        + "请选微信/支付宝收款码的截图。";
+            }
+            String ext;
+            if (!sniffed.isEmpty()
+                    && !PayQrCore.needsCompression(size, w, h)) {
+                // Small enough: keep original bytes untouched.
+                ext = sniffed;
+                copyFile(raw, tmp);
+            } else {
+                // Big (or HEIC etc.): scale + recompress to JPEG.
+                ext = "jpg";
+                if (!compressToJpeg(raw, tmp, w, h)) {
+                    return "这张图处理失败，请重新选一次收款码截图。";
+                }
+            }
+            String err = PayQrCore.validateImage(channel, ext,
+                    tmp.length());
+            if (err != null) return err;
+            // Replace any previous code for this channel, whatever
+            // its old extension was, then move the new into place.
+            deletePrivateVariants(ctx, channel);
+            File dest = new File(dir,
+                    PayQrCore.privateFileName(channel, ext));
+            if (!tmp.renameTo(dest)) {
+                return "保存失败，请重新选一次。";
+            }
         } catch (IOException e) {
+            return "读取这张图失败，请重新从相册选一次。";
+        } catch (OutOfMemoryError e) {
+            return "这张图太大了，手机内存不够处理，"
+                    + "请先打开收款码截图，再选那张截图。";
+        } finally {
+            raw.delete();
             tmp.delete();
-            return "保存失败，请检查手机存储空间后重试。";
-        }
-        // Replace any previous code for this channel, whatever its
-        // old extension was, then move the new one into place.
-        deletePrivateVariants(ctx, channel);
-        File dest = new File(dir, PayQrCore.privateFileName(channel, ext));
-        if (!tmp.renameTo(dest)) {
-            tmp.delete();
-            return "保存失败，请重新选一次。";
         }
         syncToBoundSite(ctx);
         return null;
+    }
+
+    /** Stream to file; returns bytes, or -1 when over cap. */
+    private static long streamCapped(InputStream in, File dest,
+                                     long cap) throws IOException {
+        long total = 0;
+        byte[] buf = new byte[65536];
+        try (OutputStream os = new FileOutputStream(dest)) {
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > cap) return -1;
+                os.write(buf, 0, n);
+            }
+        }
+        return total;
+    }
+
+    private static void copyFile(File src, File dest)
+            throws IOException {
+        try (InputStream in = new FileInputStream(src);
+             OutputStream os = new FileOutputStream(dest)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+        }
+    }
+
+    /**
+     * Decode downsampled, honour EXIF rotation, scale longest
+     * side to PayQrCore.MAX_STORED_DIMENSION, flatten onto white
+     * (QR codes need a light background), JPEG-encode stepping
+     * quality down until near the target size. True on success.
+     */
+    private static boolean compressToJpeg(File raw, File dest,
+                                          int srcW, int srcH) {
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = PayQrCore.sampleSizeFor(srcW, srcH);
+        Bitmap bmp = BitmapFactory.decodeFile(
+                raw.getAbsolutePath(), opts);
+        if (bmp == null) return false;
+        try {
+            bmp = applyExifRotation(raw, bmp);
+            int[] dim = PayQrCore.scaledDimensions(
+                    bmp.getWidth(), bmp.getHeight());
+            if (dim[0] != bmp.getWidth()
+                    || dim[1] != bmp.getHeight()) {
+                Bitmap scaled = Bitmap.createScaledBitmap(
+                        bmp, dim[0], dim[1], true);
+                if (scaled != bmp) { bmp.recycle(); bmp = scaled; }
+            }
+            Bitmap flat = Bitmap.createBitmap(bmp.getWidth(),
+                    bmp.getHeight(), Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(flat);
+            canvas.drawColor(Color.WHITE);
+            canvas.drawBitmap(bmp, 0, 0, null);
+            if (flat != bmp) { bmp.recycle(); bmp = flat; }
+            int[] qualities = {92, 85, 75, 65};
+            for (int q : qualities) {
+                try (OutputStream os = new FileOutputStream(dest)) {
+                    if (!bmp.compress(Bitmap.CompressFormat.JPEG,
+                            q, os)) return false;
+                } catch (IOException e) {
+                    return false;
+                }
+                if (dest.length()
+                        <= PayQrCore.COMPRESSED_TARGET_BYTES) {
+                    return true;
+                }
+            }
+            return dest.length() > 0;
+        } finally {
+            if (!bmp.isRecycled()) bmp.recycle();
+        }
+    }
+
+    private static Bitmap applyExifRotation(File raw, Bitmap bmp) {
+        try {
+            int orientation = new ExifInterface(
+                    raw.getAbsolutePath()).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL);
+            int degrees;
+            switch (orientation) {
+                case ExifInterface.ORIENTATION_ROTATE_90:
+                    degrees = 90; break;
+                case ExifInterface.ORIENTATION_ROTATE_180:
+                    degrees = 180; break;
+                case ExifInterface.ORIENTATION_ROTATE_270:
+                    degrees = 270; break;
+                default:
+                    return bmp;
+            }
+            Matrix m = new Matrix();
+            m.postRotate(degrees);
+            Bitmap rotated = Bitmap.createBitmap(bmp, 0, 0,
+                    bmp.getWidth(), bmp.getHeight(), m, true);
+            if (rotated != bmp) bmp.recycle();
+            return rotated;
+        } catch (Exception e) {
+            return bmp;
+        }
     }
 
     /** Remove one channel's QR here and on the bound site. */
