@@ -518,7 +518,7 @@ public final class JavaManager {
             long deadline = System.currentTimeMillis() + 15000;
             while (System.currentTimeMillis() < deadline) {
                 if (!valkeyProcess.isAlive()) {
-                    return "缓存服务启动失败，看工具页 Java 记录。";
+                    return "缓存服务启动失败，看监控页 Java 记录。";
                 }
                 if (tcpOpen(port)) {
                     AppState.appendLog(ctx, "缓存服务（Valkey "
@@ -721,7 +721,7 @@ public final class JavaManager {
                     fail(ctx, diagnose(tail(new File(site.dataDir,
                                     "java.log"), 65536),
                             "Java 网站反复退出，已停止自动重启。"
-                            + "去工具页看 Java 记录，或点重新构建。"));
+                            + "去监控页看 Java 记录，或点重新构建。"));
                     return;
                 }
                 phase = Phase.STARTING;
@@ -845,7 +845,7 @@ public final class JavaManager {
                 BUILD_TIMEOUT_MS, "java-build");
         if (exit != 0) {
             fail(ctx, diagnose(tail(buildLog, 262144),
-                    "构建失败（退出码 " + exit + "）。去工具页看 Java"
+                    "构建失败（退出码 " + exit + "）。去监控页看 Java"
                     + " 构建记录最后几行，或换个下载源重试。"));
             return null;
         }
@@ -867,7 +867,7 @@ public final class JavaManager {
                 fail(ctx, "构建完了，但这些服务没打出可运行的 jar："
                         + String.join("、", missing)
                         + "。它们可能不是 Spring Boot 可执行包，"
-                        + "去工具页看构建记录。");
+                        + "去监控页看构建记录。");
                 return null;
             }
             return entryJar;
@@ -876,7 +876,7 @@ public final class JavaManager {
         if (jar == null) {
             fail(ctx, "构建完了但没找到可运行的 jar。项目可能不是"
                     + " Spring Boot 可执行包，或启动模块识别错了；"
-                    + "去工具页看构建记录。");
+                    + "去监控页看构建记录。");
             return null;
         }
         AppState.appendLog(ctx, "构建完成：" + jar.getName());
@@ -1042,7 +1042,7 @@ public final class JavaManager {
                         .shouldRestart(sr.crashCount, uptime)) {
                     fail(ctx, "服务 " + sr.plan.serviceName + " 反复退出，"
                             + diagnose(tail(sr.logFile, 65536),
-                                    "已停止自动重启。去工具页看该服务记录。"));
+                                    "已停止自动重启。去监控页看该服务记录。"));
                     stopAllServices();
                     return;
                 }
@@ -1136,7 +1136,7 @@ public final class JavaManager {
             if (state == JavaProjectCore.Readiness.FAILED_PROCESS_EXITED) {
                 fail(ctx, "服务 " + sp.serviceName + " 启动后马上退出了。"
                         + diagnose(tail(sr.logFile, 262144),
-                                "去工具页看该服务记录最后几行。"));
+                                "去监控页看该服务记录最后几行。"));
                 return false;
             }
             if (state == JavaProjectCore.Readiness.TIMEOUT) {
@@ -1144,7 +1144,7 @@ public final class JavaManager {
                 fail(ctx, "服务 " + sp.serviceName
                         + " 启动超时（3 分钟还没准备好）。"
                         + diagnose(tail(sr.logFile, 262144),
-                                "去工具页看该服务记录，或重新构建。"));
+                                "去监控页看该服务记录，或重新构建。"));
                 return false;
             }
             Thread.sleep(Math.max(300,
@@ -1228,7 +1228,7 @@ public final class JavaManager {
             if (state == JavaProjectCore.Readiness.READY) return true;
             if (state == JavaProjectCore.Readiness.FAILED_PROCESS_EXITED) {
                 fail(ctx, diagnose(tail(logFile, 262144),
-                        "Java 网站启动后马上退出了。去工具页看 Java"
+                        "Java 网站启动后马上退出了。去监控页看 Java"
                         + " 运行记录最后几行。"));
                 return false;
             }
@@ -1236,7 +1236,7 @@ public final class JavaManager {
                 proc.destroyForcibly();
                 fail(ctx, diagnose(tail(logFile, 262144),
                         "Java 网站启动超时（3 分钟还没准备好）。"
-                        + "去工具页看运行记录，或重新构建。"));
+                        + "去监控页看运行记录，或重新构建。"));
                 return false;
             }
             phaseText = checker.describe();
