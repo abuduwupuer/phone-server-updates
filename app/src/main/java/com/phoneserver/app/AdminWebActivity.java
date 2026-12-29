@@ -57,6 +57,7 @@ public class AdminWebActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        UiKit.applyAppTheme(this);
         super.onCreate(savedInstanceState);
         siteId = getIntent().getStringExtra(EXTRA_SITE_ID);
         siteName = getIntent().getStringExtra(EXTRA_SITE_NAME);
