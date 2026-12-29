@@ -208,7 +208,9 @@ public final class ToolsUi {
         }
         phpCard.addView(phpRow);
         UiKit.help(activity, phpCard, "tools-php-version",
-                "老源码跑不了新版时切 7.4/7.3；新站建议 8.2 以上。切换后重启服务器生效。");
+                "老源码跑不了新版时切 7.4/7.3；新站建议 8.2 以上。切换后重启服务器生效。"
+                + "旧版本为兼容老源码保留、不删除：7.3/7.4 已停止安全更新（EOL），"
+                + "只建议临时跑老源码，不要长期开外网。");
 
         // ---- Java (v2.3) ----
         LinearLayout javaCard = UiKit.card(activity, root, "Java 网站（Spring 等）");
@@ -294,7 +296,9 @@ public final class ToolsUi {
         engineCard.addView(engineRow2);
         UiKit.help(activity, engineCard, "tools-engine",
                 "自研引擎最稳、带全部中文诊断；Nginx 是原版服务器，"
-                + "兼容性更全。引擎启动失败会自动回退自研引擎，不会打不开站。");
+                + "兼容性更全。引擎启动失败会自动回退自研引擎，不会打不开站。"
+                + "旧引擎（Lighttpd/Apache）为兼容已配置站点保留、不删除，"
+                + "新站建议用自研或 Nginx。");
 
         // ---- FTP ----
         LinearLayout ftpCard = UiKit.card(activity, root, "传文件（FTP）");
