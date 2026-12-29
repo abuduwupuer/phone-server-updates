@@ -131,6 +131,8 @@ public class MainActivity extends Activity {
     private LinearLayout navItemsRow;
     private UiKit.PulseDot headDot;
     private TextView headState, headSite, headSpeed, headSpeedNote, headVisits, headUptime;
+    private TextView headPay, headPayNote;
+    private long headPayAt;
     private boolean easyMode = true;
     private View navIndicator;
     private FrameLayout navBar;
@@ -589,20 +591,29 @@ public class MainActivity extends Activity {
 
         LinearLayout metrics = new LinearLayout(this);
         metrics.setPadding(0, dp(6), 0, 0);
+        // v4.1.2: fourth cell (payment status) fills the blank
+        // right side of this row. Weights follow each column's
+        // longest real text (speed value + rating note, the
+        // six-character visits label, uptime words, payment
+        // state + today's amount) so the existing three keep
+        // room for their full text; every value may still wrap
+        // instead of truncating on narrow screens.
         headSpeed = headerMetric(metrics,
-                DashboardCore.LABEL_HEAD_SPEED, true);
+                DashboardCore.LABEL_HEAD_SPEED, true, 1.18f);
         headVisits = headerMetric(metrics,
-                DashboardCore.LABEL_HEAD_VISITS, false);
-        headUptime = headerMetric(metrics, "已运行", false);
+                DashboardCore.LABEL_HEAD_VISITS, false, 0.92f);
+        headUptime = headerMetric(metrics, "已运行", false, 1.05f);
+        metrics.addView(buildHeadPayCell());
         box.addView(metrics);
         return box;
     }
 
-    private TextView headerMetric(LinearLayout row, String name, boolean speedNote) {
+    private TextView headerMetric(LinearLayout row, String name,
+            boolean speedNote, float weight) {
         LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setLayoutParams(new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));
         cell.addView(UiKit.label(this, name, 11, false,
                 UiKit.textMuted(this)));
         TextView value = UiKit.label(this, DashboardCore.MISSING, 15, true,
@@ -620,6 +631,57 @@ public class MainActivity extends Activity {
         }
         row.addView(cell);
         return value;
+    }
+
+    /** v4.1.2 payment status cell at the right of the header
+     *  metrics row: on/off + listener health as the value,
+     *  pending count or today's auto-confirmed amount/count as
+     *  the note (real PayWatch data, refreshed in refreshHeader).
+     *  Whole cell is one tap target into the payment centre.
+     *  Glass plate + theme colours keep it readable in both
+     *  light and dark mode; single-line autosize shrinks a long
+     *  amount instead of truncating it. */
+    private View buildHeadPayCell() {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1.35f);
+        lp.leftMargin = dp(6);
+        cell.setLayoutParams(lp);
+        cell.setPadding(dp(8), dp(5), dp(8), dp(5));
+        cell.setBackground(UiKit.glass(this, 14));
+        cell.setClickable(true);
+        cell.setFocusable(true);
+        cell.setContentDescription("收款系统状态，点进收款中心");
+        cell.setOnClickListener(v -> showTab(EasyCore.TAB_PAY));
+        UiKit.pressable(cell);
+        TextView name = UiKit.label(this,
+                DashboardCore.LABEL_HEAD_PAY, 11, false,
+                UiKit.textMuted(this));
+        name.setSingleLine(true);
+        cell.addView(name);
+        headPay = UiKit.label(this, DashboardCore.MISSING, 15, true,
+                UiKit.textMuted(this));
+        headPay.setSingleLine(true);
+        headPay.setEllipsize(null);
+        if (Build.VERSION.SDK_INT >= 26) {
+            headPay.setAutoSizeTextTypeUniformWithConfiguration(
+                    12, 15, 1,
+                    android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
+        cell.addView(headPay);
+        headPayNote = UiKit.label(this, "", 11, false,
+                UiKit.textMuted(this));
+        headPayNote.setSingleLine(true);
+        headPayNote.setEllipsize(null);
+        headPayNote.setFontFeatureSettings("tnum");
+        if (Build.VERSION.SDK_INT >= 26) {
+            headPayNote.setAutoSizeTextTypeUniformWithConfiguration(
+                    9, 11, 1,
+                    android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
+        cell.addView(headPayNote);
+        return cell;
     }
 
     private void refreshHeader() {
@@ -650,6 +712,43 @@ public class MainActivity extends Activity {
         UiKit.setTextIfChanged(headUptime, running
                 ? DashboardCore.formatUptimeSec(ServerService.uptimeMs() / 1000)
                 : DashboardCore.MISSING);
+        refreshHeadPay();
+    }
+
+    /** v4.1.2: payment cell from real PayWatch state/statistics.
+     *  Throttled to 5s because payStats reads the outbox file;
+     *  the 1s header ticker must not do file IO every second. */
+    private void refreshHeadPay() {
+        if (headPay == null) return;
+        long now = System.currentTimeMillis();
+        if (headPayAt != 0 && now - headPayAt < 5000) return;
+        headPayAt = now;
+        try {
+            boolean enabled = PayWatch.enabled(this);
+            boolean access = PayWatch.notificationAccessGranted(this);
+            boolean connected = PayWatch.listenerConnected();
+            com.phoneserver.app.core.PayQrCore.Today today =
+                    PayWatch.todaySummary(this);
+            com.phoneserver.app.core.PayOutboxCore.Stats stats =
+                    PayWatch.payStats(this);
+            int pending = stats.waiting + stats.manual + stats.failed;
+            UiKit.setTextIfChanged(headPay,
+                    DashboardCore.headPayStateText(enabled, access,
+                            connected));
+            headPay.setTextColor(!enabled ? UiKit.textMuted(this)
+                    : (access && connected ? UiKit.success(this)
+                            : UiKit.warning(this)));
+            UiKit.setTextIfChanged(headPayNote,
+                    DashboardCore.headPayNoteText(today.cents,
+                            today.count, pending));
+            headPayNote.setTextColor(pending > 0
+                    ? UiKit.warning(this) : UiKit.textMuted(this));
+        } catch (Exception ignored) {
+            // Never invent a payment state: say it is unreadable.
+            UiKit.setTextIfChanged(headPay, "暂不可用");
+            headPay.setTextColor(UiKit.textMuted(this));
+            UiKit.setTextIfChanged(headPayNote, "");
+        }
     }
 
     private int dp(int v) { return UiKit.dp(this, v); }
