@@ -227,11 +227,33 @@ public final class PayQrCore {
         public final String date;
         public final int count;
         public final long cents;
+        // v3.7.0 per-channel split of the same auto-confirmed
+        // receipts (收款中心统计). Zero for totals recorded
+        // before the split existed; count/cents stay the truth.
+        public final int wechatCount;
+        public final long wechatCents;
+        public final int alipayCount;
+        public final long alipayCents;
 
         public Today(String date, int count, long cents) {
+            this(date, count, cents, 0, 0, 0, 0);
+        }
+
+        public Today(String date, int count, long cents,
+                     int wechatCount, long wechatCents,
+                     int alipayCount, long alipayCents) {
             this.date = date == null ? "" : date;
             this.count = Math.max(0, count);
             this.cents = Math.max(0, cents);
+            this.wechatCount = Math.max(0, wechatCount);
+            this.wechatCents = Math.max(0, wechatCents);
+            this.alipayCount = Math.max(0, alipayCount);
+            this.alipayCents = Math.max(0, alipayCents);
+        }
+
+        /** True when the channel split covers every receipt. */
+        public boolean channelSplitComplete() {
+            return wechatCount + alipayCount == count;
         }
 
         public String amountYuan() {
@@ -256,27 +278,54 @@ public final class PayQrCore {
 
     /** Add one auto-confirmed receipt; crossing midnight resets. */
     public static Today add(Today stored, String dayKey, long cents) {
-        Today base = forDay(stored, dayKey);
-        if (cents <= 0) return base;
-        return new Today(base.date, base.count + 1, base.cents + cents);
+        return add(stored, dayKey, cents, "");
     }
 
-    /** Compact SharedPreferences form: yyyy-MM-dd|count|cents. */
+    /** Add one auto-confirmed receipt with its channel. */
+    public static Today add(Today stored, String dayKey, long cents,
+                            String channel) {
+        Today base = forDay(stored, dayKey);
+        if (cents <= 0) return base;
+        boolean ali = CHANNEL_ALIPAY.equals(channel);
+        boolean wx = CHANNEL_WECHAT.equals(channel);
+        return new Today(base.date, base.count + 1,
+                base.cents + cents,
+                base.wechatCount + (wx ? 1 : 0),
+                base.wechatCents + (wx ? cents : 0),
+                base.alipayCount + (ali ? 1 : 0),
+                base.alipayCents + (ali ? cents : 0));
+    }
+
+    /** Compact SharedPreferences form:
+        yyyy-MM-dd|count|cents|wxCount|wxCents|aliCount|aliCents
+        (the 3-field pre-v3.7.0 form still decodes). */
     public static String encodeToday(Today t) {
         if (t == null) return "";
-        return t.date + "|" + t.count + "|" + t.cents;
+        return t.date + "|" + t.count + "|" + t.cents
+                + "|" + t.wechatCount + "|" + t.wechatCents
+                + "|" + t.alipayCount + "|" + t.alipayCents;
     }
 
     /** Tolerant decode: garbage / old / missing values read as zero. */
     public static Today decodeToday(String raw) {
         if (raw == null) return new Today("", 0, 0);
         String[] parts = raw.trim().split("\\|", -1);
-        if (parts.length != 3 || !parts[0].matches("\\d{4}-\\d{2}-\\d{2}")) {
+        if ((parts.length != 3 && parts.length != 7)
+                || !parts[0].matches("\\d{4}-\\d{2}-\\d{2}")) {
             return new Today("", 0, 0);
         }
         try {
+            if (parts.length == 3) {
+                return new Today(parts[0],
+                        Integer.parseInt(parts[1]),
+                        Long.parseLong(parts[2]));
+            }
             return new Today(parts[0], Integer.parseInt(parts[1]),
-                    Long.parseLong(parts[2]));
+                    Long.parseLong(parts[2]),
+                    Integer.parseInt(parts[3]),
+                    Long.parseLong(parts[4]),
+                    Integer.parseInt(parts[5]),
+                    Long.parseLong(parts[6]));
         } catch (NumberFormatException e) {
             return new Today("", 0, 0);
         }
