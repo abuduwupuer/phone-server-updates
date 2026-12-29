@@ -32,7 +32,7 @@ import java.util.List;
 
 /**
  * v4.0.0 「AI 智能管家」— independent, read-only diagnosis entry
- * (首页工作台 / 工具→监控记录).
+ * (工作台 / 监控→监控记录).
  *
  * Boundaries:
  *  - Default OFF. The user may configure their OWN OpenAI-
@@ -56,6 +56,27 @@ public final class AiButlerUi {
     private AiButlerUi() { }
 
     static final String PREF_ENABLED = "ai_butler_enabled";
+    static final String PREF_LAST_AT = "ai_butler_last_at";
+    static final String PREF_LAST_STATUS = "ai_butler_last_status";
+
+    /** Workbench card line: last diagnosis time + outcome, or an
+        honest empty state. Read-only; never triggers a diagnosis. */
+    public static String lastDiagnosisLine(Activity a) {
+        long at = AppState.safeLong(a, PREF_LAST_AT, 0);
+        if (at <= 0) return "还没有检查过。点开就能看现在的状态。";
+        String when = new java.text.SimpleDateFormat("MM-dd HH:mm",
+                java.util.Locale.ROOT).format(new java.util.Date(at));
+        String status = AppState.safeString(a, PREF_LAST_STATUS, "");
+        return "最近检查：" + when
+                + (status.isEmpty() ? "" : " · " + status);
+    }
+
+    static void noteDiagnosis(Activity a, String status) {
+        AppState.prefs(a).edit()
+                .putLong(PREF_LAST_AT, System.currentTimeMillis())
+                .putString(PREF_LAST_STATUS, status == null ? "" : status)
+                .apply();
+    }
     static final String PREF_URL = "ai_butler_url";
     static final String PREF_MODEL = "ai_butler_model";
 
@@ -323,13 +344,15 @@ public final class AiButlerUi {
                 local = AiDiagCore.localReport(snapshot, cat);
             } catch (Throwable e) {
                 local = "本地诊断没跑完（已拦下，不影响网站运行）。"
-                        + "关掉再打开试一次；还不行看工具→监控记录。";
+                        + "关掉再打开试一次；还不行看监控→监控记录。";
             }
             final String localText = local;
             final AiDiagCore.Snapshot snap = snapshot;
             handler.post(() -> {
                 if (!alive(activity)) return;
                 result.setText(localText);
+                noteDiagnosis(activity, useAi
+                        ? "本地检查完成，AI 补充中" : "本地检查完成");
                 if (!useAi) {
                     localBtn.setEnabled(true);
                     aiBtn.setEnabled(true);
@@ -348,6 +371,7 @@ public final class AiButlerUi {
             handler.post(() -> {
                 if (!alive(activity)) return;
                 result.setText(shown);
+                noteDiagnosis(activity, "本地 + AI 检查完成");
                 localBtn.setEnabled(true);
                 aiBtn.setEnabled(true);
             });
@@ -445,7 +469,7 @@ public final class AiButlerUi {
     }
 
     /** Ask the user's own endpoint; plain-Chinese failure text. */
-    private static String askAi(Activity activity,
+    static String askAi(Activity activity,
                                 AiDiagCore.Snapshot snapshot,
                                 String cat) {
         if (snapshot == null) {
