@@ -362,7 +362,7 @@ public final class PayWatchUi {
                         "收款页刷新出错（已拦下）：" + e);
             } catch (Throwable ignored) { }
             UiKit.toast(activity, "收款页刷新时出了点问题，"
-                    + "已记在工具→记录。关掉再打开试试。");
+                    + "已记在监控→监控记录。关掉再打开试试。");
           }
         };
         refreshRef[0] = refresh;
