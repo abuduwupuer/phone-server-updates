@@ -28,12 +28,12 @@ public final class PayWatchService extends NotificationListenerService {
     @Override
     public void onListenerDisconnected() {
         PayWatch.noteListenerDisconnected();
-        // Ask the system to rebind instead of staying deaf until
-        // the user toggles notification access off and on.
-        try {
-            requestRebind(new android.content.ComponentName(
-                    this, PayWatchService.class));
-        } catch (Exception ignored) { }
+        // v4.1.4: heal instead of staying deaf until the user
+        // toggles notification access off and on. Immediate
+        // rebind first, then backoff retries, component toggle,
+        // slow background retry (PayHeal / PayHealCore).
+        try { PayHeal.ensureConnected(this, "监听断开"); }
+        catch (Throwable ignored) { }
     }
 
     @Override
