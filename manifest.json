@@ -1,17 +1,17 @@
 {
-  "versionCode": 84,
-  "versionName": "4.1.5",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.5/phone-server-debug.apk",
+  "versionCode": 85,
+  "versionName": "4.1.6",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.6/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.5/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.5/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.5/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.5/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.5/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.5/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.6/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.6/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.6/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.6/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.6/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.6/phone-server-debug.apk"
   ],
-  "sha256": "34c24536aa850b1afc0a1702c99e77304c1fce1208052d0735f1243e631ec0d6",
-  "size": 127312724,
-  "notes": "4.1.5 修工作台顶部文字被切、重叠：打开速度、今日外部访问、已运行三列等宽一行，标签和数字单行自适应字号，不再换行压住数字；收款系统改成整行横条加高显示，收款系统、监听状态、今日金额完整看清，点击进收款中心。覆盖安装不要卸载，数据保留。",
+  "sha256": "d25c76bde16c64618bb210b21c1bcce514fee095f686145078dda8b44a5da59b",
+  "size": 127320916,
+  "notes": "4.1.6 换手机搬家大优化：导入不再卡小上限，整站加数据只要新手机剩余空间够就能搬，空间不够会说还差多少；打包更快更稳，已压缩文件存而不压、流式处理不占内存；搬家包带校验和，导入先校验再恢复，损坏的包拒绝导入、不恢复一半，旧版搬家包仍可导入；打包和导入有真实进度可取消，失败不动现有数据；搬家页一句话状态加预计大小，导入完成给结果清单。覆盖安装不要卸载，数据保留。",
   "minVersionCode": 40
 }
