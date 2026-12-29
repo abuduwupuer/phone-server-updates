@@ -357,6 +357,59 @@ public final class TunnelCore {
         return consecutiveFailures >= 3;
     }
 
+    // ---- v3.5.0 identity health probe ----
+    // The old probe counted ANY HTTP status as alive, so a dead
+    // tunnel serving the provider's error page, a screening /
+    // warning page, or a redirect to nowhere all looked healthy
+    // and the fixed domain kept pointing at a corpse. The probe
+    // now asks for a fixed path that only this app's own HTTP
+    // server answers, with a fixed marker in body + header.
+    // Alive means: status 200 AND the marker came back, i.e.
+    // the request really travelled the tunnel and reached the
+    // site on this phone. Warning pages, error pages and
+    // redirects are dead by definition.
+
+    /** Fixed probe path answered by HttpServerCore / nginx tpl. */
+    public static final String PROBE_PATH = "/__phoneserver_probe__";
+    /** Fixed marker the probe endpoint returns. */
+    public static final String PROBE_MARKER = "phoneserver-probe-ok-v1";
+    /** Response header carrying the same marker. */
+    public static final String PROBE_HEADER = "X-PhoneServer-Probe";
+
+    /** Probe URL for a public tunnel/domain URL (cache-busted). */
+    public static String probeUrl(String publicUrl, long nowMs) {
+        if (publicUrl == null) return null;
+        String base = publicUrl.trim();
+        if (!base.startsWith("http://") && !base.startsWith("https://")) {
+            return null;
+        }
+        while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        // Keep only scheme://authority from the public URL.
+        int path = base.indexOf('/', base.indexOf("://") + 3);
+        if (path >= 0) base = base.substring(0, path);
+        return base + PROBE_PATH + "?_ps=" + nowMs;
+    }
+
+    /** True only when the response provably came from this app. */
+    public static boolean isProbeAlive(int status, String body,
+                                       String headerValue) {
+        if (status != 200) return false;
+        if (PROBE_MARKER.equals(headerValue == null
+                ? "" : headerValue.trim())) return true;
+        return body != null && body.contains(PROBE_MARKER);
+    }
+
+    /** True when a request target is the probe path (query ok). */
+    public static boolean isProbePath(String target) {
+        if (target == null) return false;
+        String p = target;
+        int q = p.indexOf('?');
+        if (q >= 0) p = p.substring(0, q);
+        int h = p.indexOf('#');
+        if (h >= 0) p = p.substring(0, h);
+        return PROBE_PATH.equals(p);
+    }
+
     private static final Pattern PINGGY_URL = Pattern.compile(
             "https://[a-z0-9][a-z0-9-]*\\.(?:a\\.free\\.pinggy\\.link|free\\.pinggy\\.net|run\\.pinggy-free\\.link|a\\.pinggy\\.link|pinggy\\.link)\\b");
     private static final Pattern LOCALHOST_RUN_URL = Pattern.compile(
