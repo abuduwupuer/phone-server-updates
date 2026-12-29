@@ -259,13 +259,13 @@ public final class AiDiagCore {
             if (!s.hasSite) {
                 out.add(new Finding("高", "还没有网站",
                         "当前没有选中的网站。",
-                        "1) 首页点「上传源码」选网站 zip；"
+                        "1) 工作台点「上传源码」选网站 zip；"
                         + "2) 放好后点「启动网站」；"
                         + "3) 再开外网把网址发给别人。"));
             } else if (!s.serverRunning) {
                 out.add(new Finding("高", "网站没有启动",
                         "服务器当前是停止状态，别人和本机都打不开。",
-                        "1) 回首页点「启动网站」；"
+                        "1) 回工作台点「启动网站」；"
                         + "2) 启动后先在本机打开看看；"
                         + "3) 本机能开再开外网。"));
             }
@@ -276,7 +276,7 @@ public final class AiDiagCore {
                 out.add(new Finding("中", "外网没有打开",
                         "网站在本机运行，但外网通道是关的，"
                         + "不在同一 Wi-Fi 的人打不开。",
-                        "1) 首页点「开外网」；"
+                        "1) 工作台点「开外网」；"
                         + "2) 等生成网址后复制发给别人；"
                         + "3) 配了固定域名时等它同步完成再测。"));
             } else if ("FAILED".equals(s.tunnelState)) {
@@ -290,7 +290,7 @@ public final class AiDiagCore {
                         "1) 先关 VPN 再试（VPN 会让通道绕路）；"
                         + "2) 首页关外网再开外网重连；"
                         + "3) 还不行点「测速换最快的网址」换通道；"
-                        + "4) 工具→记录看通道失败原因那一行。"));
+                        + "4) 监控→监控记录看通道失败原因那一行。"));
             } else if ("CONNECTING".equals(s.tunnelState)) {
                 out.add(new Finding("低", "外网正在连接",
                         "通道还在连接中，网址可能还没生成或刚生成。",
@@ -312,7 +312,7 @@ public final class AiDiagCore {
                         + "访客会先看到警告页而不是商城。",
                         "1) 首页关外网再开外网，等无警告通道连上；"
                         + "2) 等固定域名同步完成后再打开域名；"
-                        + "3) 还出现警告页，把工具→记录里通道那行截图留存。"));
+                        + "3) 还出现警告页，把监控→监控记录里通道那行截图留存。"));
             }
             if (s.historyProbeFail24h >= 3) {
                 out.add(new Finding("中", "外网探活多次失败",
@@ -331,7 +331,7 @@ public final class AiDiagCore {
                 out.add(new Finding("高", "PHP 有致命/语法错误",
                         "最近记录里出现 PHP Fatal/Parse error，"
                         + "页面多半白屏或 500。",
-                        "1) 工具→运行环境确认 PHP 版本和源码要求一致"
+                        "1) 监控→运行环境确认 PHP 版本和源码要求一致"
                         + "（老源码试 7.4，新源码用 8.2 以上）；"
                         + "2) 看 PHP 出错记录定位到文件行号；"
                         + "3) 改代码前先导出整站备份。"));
@@ -362,7 +362,7 @@ public final class AiDiagCore {
                     "database is locked")) {
                 out.add(new Finding("高", "数据库连接/表有问题",
                         "最近记录里有数据库连接失败或表不存在一类报错。",
-                        "1) 工具→运行环境看 MariaDB 是否在运行，"
+                        "1) 监控→运行环境看 MariaDB 是否在运行，"
                         + "没运行先启动；"
                         + "2) SQLite 站点在网站→数据库确认数据文件还在；"
                         + "3) 恢复备份前先导出当前整站备份，"
@@ -371,9 +371,9 @@ public final class AiDiagCore {
                 out.add(new Finding("高", "站点需要 MySQL 但 MariaDB 没运行",
                         "站点用 MySQL 数据库，MariaDB 当前停止，"
                         + "页面会报连接失败。",
-                        "1) 工具→运行环境启动 MariaDB；"
+                        "1) 监控→运行环境启动 MariaDB；"
                         + "2) 等它就绪后重启网站；"
-                        + "3) 还报错看工具→记录里数据库那行。"));
+                        + "3) 还报错看监控→监控记录里数据库那行。"));
             } else if ("mysql".equals(s.dbKind) && s.mariaRunning) {
                 out.add(new Finding("正常", "MariaDB 正在运行",
                         "站点数据库类型 MySQL，MariaDB 运行中。",
@@ -481,7 +481,7 @@ public final class AiDiagCore {
                 out.add(new Finding("中", "近 24 小时有异常事件",
                         "异常事件 " + s.historyAnomaly24h
                                 + " 次（通道全灭/额度/备份/数据库等）。",
-                        "工具→监控记录看历史事件里异常那几行，"
+                        "监控→监控记录看历史事件里异常那几行，"
                         + "按时间对上当时发生了什么。"));
             }
             if (out.isEmpty() || allNormal(out)) {
@@ -506,7 +506,7 @@ public final class AiDiagCore {
                     "按当前状态和最近记录，"
                     + categoryLabel(cat) + "没有命中故障规则。",
                     "问题还在时：先在本机打开网站确认，"
-                    + "再看工具→监控记录最新几行，"
+                    + "再看监控→监控记录最新几行，"
                     + "把时间和现象记下来再诊断一次。"));
         }
         return out;
