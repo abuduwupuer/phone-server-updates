@@ -1,17 +1,17 @@
 {
-  "versionCode": 82,
-  "versionName": "4.1.3",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
+  "versionCode": 83,
+  "versionName": "4.1.4",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.4/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.3/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.4/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.4/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.4/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.4/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.4/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.4/phone-server-debug.apk"
   ],
-  "sha256": "38bd64acff3ca5df0c23e3c33676d4cd28b1e316e455afde15599b142aee511f",
-  "size": 127308628,
-  "notes": "4.1.3 收款页整理成小白看得明白：顶部一句话说清收款正不正常，没连上有点这里修；要你处理的事置顶；今天收到多少钱大数字显示；交易记录、开通检查、设置折叠分组，点开才展开，文字改大白话。功能一个没删。覆盖安装不要卸载，数据保留。",
+  "sha256": "7714d213c59cc7063d98cd9a097352e678c324eef1df57abb27397172253dbcc",
+  "size": 127312724,
+  "notes": "4.1.4 收款改省心，像服务器一样只管上传启动：收款连接断了 APP 自己修复（自动重连、重启监听、后台慢慢重试），开机、开站、回前台自动拉起，不用再去系统设置里关了再开。一键开通只剩必要几步：传收款码、允许通知、微信/支付宝到账通知、密钥填商城一次；开关、绑商城、生成密钥、同步收款码全自动。以前的说明和复杂设置收进「高级设置」，默认收起。收款页状态一句话，点按钮自动修复，实在修不了才让你去系统设置。覆盖安装不要卸载，数据保留。",
   "minVersionCode": 40
 }
