@@ -75,6 +75,8 @@ public class MainActivity extends Activity {
     private static final int REQ_IMPORT_DB_EASY = 50;
     private static final int REQ_EXPORT_MOVE = 51;
     private static final int REQ_IMPORT_MOVE = 52;
+    private static final int REQ_PICK_SITE_ICON = 53;
+    private String pendingIconSiteId = null;
     private String pendingMovePassword = "";
     private String pendingSqlDatabase = null;
     // v2.6.0 backup flow state
@@ -268,6 +270,12 @@ public class MainActivity extends Activity {
     private String lastEasySig;
 
     // Site settings
+    private android.widget.ImageView siteIconPreview;
+    private TextView siteIconStatusText;
+    private Button siteIconDeleteBtn;
+    private String heroIconSiteId = null;
+    private long heroIconCheckedAt = 0;
+    private boolean heroIconForce = true;
     private EditText siteNameEdit;
     private EditText indexFileEdit;
     private EditText custom404Edit;
@@ -2316,6 +2324,7 @@ public class MainActivity extends Activity {
                                     : UiKit.ServerVisualView
                                             .STATE_RUNNING
                             : UiKit.ServerVisualView.STATE_STOPPED);
+            updateHeroSiteIcon(site);
         }
         if (heroStateText != null) {
             UiKit.setTextIfChanged(heroStateText, failed
@@ -2545,10 +2554,16 @@ public class MainActivity extends Activity {
             LinearLayout nameRow = new LinearLayout(this);
             nameRow.setOrientation(LinearLayout.HORIZONTAL);
             nameRow.setGravity(Gravity.CENTER_VERTICAL);
+            // v4.2.0: the site's own icon beside its name
+            // (manual > favicon > default 手机服务器 icon).
+            nameRow.addView(siteIconView(site, 44));
             TextView nameTv = UiKit.label(this, site.name, 16, true,
                     UiKit.textPrimary(this));
-            nameTv.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams easyNameLp =
+                    new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            easyNameLp.leftMargin = dp(10);
+            nameTv.setLayoutParams(easyNameLp);
             nameRow.addView(nameTv);
             if (isCurrent) {
                 nameRow.addView(UiKit.chip(this, "正在用这个",
@@ -2606,6 +2621,25 @@ public class MainActivity extends Activity {
             Button backupBtn = UiKit.smallButton(this, "备份 / 恢复");
             backupBtn.setOnClickListener(v -> showBackupDialog(site));
             backupRow.addView(backupBtn);
+            Button iconBtn = UiKit.smallButton(this, "网站图标");
+            iconBtn.setOnClickListener(v -> {
+                if (SiteIcon.hasManual(site)) {
+                    new AlertDialog.Builder(this)
+                            .setTitle("「" + site.name + "」的网站图标")
+                            .setMessage("现在用的是你手动上传的图标，"
+                                    + "工作台和网站列表都显示这张图。")
+                            .setPositiveButton("换一张",
+                                    (d, w) -> pickSiteIcon(site))
+                            .setNeutralButton("删除，恢复默认",
+                                    (d, w) ->
+                                            confirmDeleteSiteIcon(site))
+                            .setNegativeButton("取消", null)
+                            .show();
+                } else {
+                    pickSiteIcon(site);
+                }
+            });
+            backupRow.addView(iconBtn);
             rowBox.addView(backupRow);
             easySiteListLayout.addView(rowBox);
         }
@@ -2634,6 +2668,155 @@ public class MainActivity extends Activity {
                 easySiteListLayout.addView(restoreBtn);
             }
         }
+    }
+
+    // ---- v4.2.0 网站图标 -------------------------------------------
+    // Manual upload > site favicon > default 手机服务器 icon.
+    // Resolution/decoding runs off-main and is cached in SiteIcon;
+    // the hero re-checks at most every 15s (or immediately after
+    // upload/delete/deploy via heroIconForce) so the 1s ticker
+    // does no file IO for the icon.
+
+    private void updateHeroSiteIcon(SiteStore.Site site) {
+        if (heroVisual == null) return;
+        String siteId = site == null ? "" : site.id;
+        long now = System.currentTimeMillis();
+        if (!heroIconForce && siteId.equals(heroIconSiteId)
+                && now - heroIconCheckedAt < 15_000) {
+            return;
+        }
+        heroIconForce = false;
+        heroIconSiteId = siteId;
+        heroIconCheckedAt = now;
+        if (site == null) {
+            heroVisual.setSiteIcon(null, "服务器状态图");
+            return;
+        }
+        new Thread(() -> {
+            SiteIcon.Resolved resolved = SiteIcon.resolve(store, site);
+            runOnUiThread(() -> {
+                if (!alive() || heroVisual == null) return;
+                if (!site.id.equals(AppState.currentSiteId(this))) {
+                    return; // switched away while decoding
+                }
+                heroVisual.setSiteIcon(resolved.bitmap,
+                        resolved.bitmap == null
+                                ? "服务器状态图"
+                                : "网站图标：" + site.name);
+            });
+        }, "site-icon-hero").start();
+    }
+
+    /** Rounded site-icon thumb for list rows / settings preview.
+        Shows the default 手机服务器 icon until (unless) the
+        site's own icon decodes -- never blank. */
+    private android.widget.ImageView siteIconView(
+            SiteStore.Site site, int sizeDp) {
+        android.widget.ImageView iv =
+                new android.widget.ImageView(this);
+        int s = dp(sizeDp);
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(s, s);
+        iv.setLayoutParams(lp);
+        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        iv.setPadding(dp(4), dp(4), dp(4), dp(4));
+        iv.setBackground(UiKit.glass(this, 14));
+        iv.setContentDescription(site.name + " 的网站图标");
+        try {
+            iv.setImageDrawable(getDrawable(R.mipmap.ic_launcher));
+        } catch (Throwable ignored) { }
+        if (site != null) {
+            iv.setTag(site.id);
+            new Thread(() -> {
+                SiteIcon.Resolved resolved =
+                        SiteIcon.resolve(store, site);
+                if (resolved.bitmap == null) return;
+                runOnUiThread(() -> {
+                    if (!alive()) return;
+                    if (site.id.equals(iv.getTag())) {
+                        iv.setImageBitmap(resolved.bitmap);
+                    }
+                });
+            }, "site-icon-thumb").start();
+        }
+        return iv;
+    }
+
+    /** Pick an image as this site's manual icon. */
+    private void pickSiteIcon(SiteStore.Site site) {
+        if (site == null) {
+            UiKit.toast(this, "还没有网站，先上传源码。");
+            return;
+        }
+        pendingIconSiteId = site.id;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        try {
+            startActivityForResult(intent, REQ_PICK_SITE_ICON);
+        } catch (Exception e) {
+            pendingIconSiteId = null;
+            UiKit.toast(this, "打不开相册选择，请先把图标图片存到相册再试。");
+        }
+    }
+
+    private void handleSiteIconPicked(Uri uri) {
+        String siteId = pendingIconSiteId;
+        pendingIconSiteId = null;
+        SiteStore.Site site = siteId == null ? null
+                : store.loadSite(siteId);
+        if (site == null) {
+            UiKit.toast(this, "这个网站不在了，图标没有保存。");
+            return;
+        }
+        AlertDialog progress = loadingDialog("正在保存网站图标…", 120_000);
+        new Thread(() -> {
+            String err;
+            try (InputStream in = getContentResolver()
+                    .openInputStream(uri)) {
+                String mime = getContentResolver().getType(uri);
+                err = SiteIcon.saveManualIcon(site, in, mime);
+            } catch (Throwable e) {
+                err = "读取这张图失败，请重新从相册选一次。";
+            }
+            final String result = err;
+            runOnUiThread(() -> {
+                dismissQuietly(progress);
+                if (!alive()) return;
+                if (result != null) {
+                    new AlertDialog.Builder(this)
+                            .setTitle("网站图标没保存上")
+                            .setMessage(result)
+                            .setPositiveButton("知道了", null)
+                            .show();
+                    return;
+                }
+                heroIconForce = true;
+                refreshAll();
+                refreshEasySiteList();
+                if (panelBuilt[1]) loadSiteSettingsIntoUi();
+                UiKit.toast(this, "网站图标已保存，工作台和网站列表"
+                        + "马上显示这张图。");
+            });
+        }, "site-icon-save").start();
+    }
+
+    private void confirmDeleteSiteIcon(SiteStore.Site site) {
+        if (site == null || !SiteIcon.hasManual(site)) return;
+        new AlertDialog.Builder(this)
+                .setTitle("删除手动上传的网站图标？")
+                .setMessage("删掉后恢复成网站自己的图标；网站本身没有"
+                        + "图标时，显示默认的手机服务器图标。")
+                .setPositiveButton("删除，恢复默认", (d, w) -> {
+                    SiteIcon.deleteManual(site);
+                    heroIconForce = true;
+                    refreshAll();
+                    refreshEasySiteList();
+                    if (panelBuilt[1]) loadSiteSettingsIntoUi();
+                    UiKit.toast(this, "已删除手动图标，恢复默认显示。");
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void updateEasyBackupText(SiteStore.Site site) {
@@ -5969,6 +6152,59 @@ public class MainActivity extends Activity {
         cfgCard.addView(UiKit.label(this, "站点名称", 14, false, UiKit.textMuted(this)));
         siteNameEdit = new EditText(this);
         cfgCard.addView(siteNameEdit);
+        // v4.2.0 网站图标: preview + source + manual upload/delete.
+        cfgCard.addView(UiKit.label(this, "网站图标", 14, false,
+                UiKit.textMuted(this)));
+        LinearLayout iconRow = new LinearLayout(this);
+        iconRow.setOrientation(LinearLayout.HORIZONTAL);
+        iconRow.setGravity(Gravity.CENTER_VERTICAL);
+        iconRow.setPadding(0, dp(8), 0, dp(4));
+        siteIconPreview = new android.widget.ImageView(this);
+        int previewSize = dp(56);
+        siteIconPreview.setLayoutParams(new LinearLayout.LayoutParams(
+                previewSize, previewSize));
+        siteIconPreview.setScaleType(
+                android.widget.ImageView.ScaleType.FIT_CENTER);
+        siteIconPreview.setPadding(dp(5), dp(5), dp(5), dp(5));
+        siteIconPreview.setBackground(UiKit.glass(this, 16));
+        siteIconPreview.setContentDescription("当前网站图标");
+        try {
+            siteIconPreview.setImageDrawable(
+                    getDrawable(R.mipmap.ic_launcher));
+        } catch (Throwable ignored) { }
+        iconRow.addView(siteIconPreview);
+        LinearLayout iconTextCol = new LinearLayout(this);
+        iconTextCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams iconTextLp =
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        iconTextLp.leftMargin = dp(12);
+        iconTextCol.setLayoutParams(iconTextLp);
+        siteIconStatusText = UiKit.label(this,
+                "上传源码后会自动用网站自己的图标；没有的话可以"
+                        + "手动上传一张，工作台中间和网站列表都会显示。",
+                13, false, UiKit.textMuted(this));
+        siteIconStatusText.setSingleLine(false);
+        iconTextCol.addView(siteIconStatusText);
+        LinearLayout iconBtnRow = UiKit.row(this);
+        Button iconUploadBtn = UiKit.smallButton(this,
+                "上传网站图标");
+        iconUploadBtn.setOnClickListener(v -> {
+            SiteStore.Site site =
+                    store.loadSite(AppState.currentSiteId(this));
+            pickSiteIcon(site);
+        });
+        siteIconDeleteBtn = UiKit.smallButton(this, "删除，恢复默认");
+        siteIconDeleteBtn.setOnClickListener(v -> {
+            SiteStore.Site site =
+                    store.loadSite(AppState.currentSiteId(this));
+            confirmDeleteSiteIcon(site);
+        });
+        iconBtnRow.addView(iconUploadBtn);
+        iconBtnRow.addView(siteIconDeleteBtn);
+        iconTextCol.addView(iconBtnRow);
+        iconRow.addView(iconTextCol);
+        cfgCard.addView(iconRow);
         cfgCard.addView(UiKit.label(this, "首页文件（留空自动找 index.html）",
                 14, false, UiKit.textMuted(this)));
         indexFileEdit = new EditText(this);
@@ -6142,6 +6378,43 @@ public class MainActivity extends Activity {
         sitePasswordSwitch.setChecked(cfg.useSitePassword);
         sitePasswordEdit.setText("");
         if (phpUi != null) phpUi.load();
+        refreshSiteIconSettings(site);
+    }
+
+    /** Preview + source line in 当前网站设置 (async decode). */
+    private void refreshSiteIconSettings(SiteStore.Site site) {
+        if (siteIconPreview == null || site == null) return;
+        siteIconPreview.setTag(site.id);
+        try {
+            siteIconPreview.setImageDrawable(
+                    getDrawable(R.mipmap.ic_launcher));
+        } catch (Throwable ignored) { }
+        if (siteIconDeleteBtn != null) {
+            siteIconDeleteBtn.setEnabled(SiteIcon.hasManual(site));
+        }
+        new Thread(() -> {
+            SiteIcon.Resolved resolved = SiteIcon.resolve(store, site);
+            runOnUiThread(() -> {
+                if (!alive() || siteIconPreview == null) return;
+                if (!site.id.equals(siteIconPreview.getTag())) return;
+                if (resolved.bitmap != null) {
+                    siteIconPreview.setImageBitmap(resolved.bitmap);
+                }
+                if (siteIconStatusText != null) {
+                    siteIconStatusText.setText(
+                            com.phoneserver.app.core.SiteIconCore
+                                    .sourceLabel(resolved.source)
+                            + "。上传源码后会自动用网站自己的图标；"
+                            + "手动上传的优先，删掉就恢复默认。"
+                            + "大图会自动压缩，备份和换手机搬家"
+                            + "会一起带走。");
+                }
+                if (siteIconDeleteBtn != null) {
+                    siteIconDeleteBtn.setEnabled(
+                            SiteIcon.hasManual(site));
+                }
+            });
+        }, "site-icon-settings").start();
     }
 
     private void saveSiteSettings() {
@@ -6524,6 +6797,15 @@ public class MainActivity extends Activity {
         // a QR pick touches nothing else.
         if (PayWatchUi.isQrPickRequest(requestCode)) {
             PayWatchUi.onPickResult(this, requestCode, resultCode, data);
+            return;
+        }
+        if (requestCode == REQ_PICK_SITE_ICON) {
+            if (resultCode == RESULT_OK && data != null
+                    && data.getData() != null) {
+                handleSiteIconPicked(data.getData());
+            } else {
+                pendingIconSiteId = null;
+            }
             return;
         }
         if (resultCode != RESULT_OK || data == null) {
@@ -8275,6 +8557,7 @@ showTab(EasyCore.TAB_HOME);
         site list, re-read logs and refreshed the domain page on every
         resume, all on the main thread. */
     private void refreshAll() {
+        heroIconForce = true; // site/icon may have just changed
         refreshHeader();
         cachedSiteAt = 0; // force site re-read after data-changing actions
         lastStatusSig = null;
@@ -8484,14 +8767,13 @@ showTab(EasyCore.TAB_HOME);
             LinearLayout nameRow = new LinearLayout(this);
             nameRow.setOrientation(LinearLayout.HORIZONTAL);
             nameRow.setGravity(Gravity.CENTER_VERTICAL);
-            nameRow.addView(UiKit.icon(this, UiKit.ICON_GLOBE, 20,
-                    isCurrent ? UiKit.accent(this) : UiKit.textMuted(this)));
+            nameRow.addView(siteIconView(site, 40));
             TextView nameTv = UiKit.label(this,
                     site.name + "  ·  " + site.typeLabel,
                     16, true, UiKit.textPrimary(this));
             LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            nameLp.leftMargin = dp(8);
+            nameLp.leftMargin = dp(10);
             nameTv.setLayoutParams(nameLp);
             nameRow.addView(nameTv);
             if (isCurrent) {
