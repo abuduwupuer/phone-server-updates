@@ -9,16 +9,20 @@ import com.phoneserver.app.core.PayWatchCore;
 
 /**
  * V免签收款监听 (v2.5.8): hears WeChat / Alipay collection
- * notifications on this phone and hands parsed receipts to
- * {@link PayWatch#dispatch}. Only the two payment apps are looked
- * at, only while the user has the switch on, and nothing leaves
- * the phone except the signed callback to the local site.
+ * notifications on this phone and hands parsed receipts to the
+ * persistent outbox ({@link PayWatch#enqueueReceipt}), which
+ * delivers the signed callback with durable retries. Only the
+ * two payment apps are looked at, only while the user has the
+ * switch on, and nothing leaves the phone except the signed
+ * callback to the local site.
  */
 public final class PayWatchService extends NotificationListenerService {
 
     @Override
     public void onListenerConnected() {
-        PayWatch.noteListenerConnected();
+        // Also flushes the outbox: receipts persisted while the
+        // listener was disconnected get delivered now.
+        PayWatch.noteListenerConnected(this);
     }
 
     @Override
@@ -44,6 +48,13 @@ public final class PayWatchService extends NotificationListenerService {
             PayWatch.noteHeard(pkg);
             Notification n = sbn.getNotification();
             if (n == null || n.extras == null) return;
+            // Group-summary notifications repeat the children's
+            // text; acting on one would double-count a payment.
+            // Event-level dedupe handles re-posts of the same
+            // notification, summaries are a different event.
+            if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
+                return;
+            }
             Bundle ex = n.extras;
             String title = charSeq(ex.getCharSequence(Notification.EXTRA_TITLE));
             StringBuilder text = new StringBuilder();
@@ -64,21 +75,22 @@ public final class PayWatchService extends NotificationListenerService {
             PayWatchCore.Receipt receipt =
                     PayWatchCore.parse(pkg, title, text.toString());
             if (receipt == null) return;
-            // Callback does network IO with retries: off the binder
-            // thread, and never block notification delivery.
-            new Thread(() -> {
+            // Persist first, deliver async: the event id derives
+            // from this notification's key + post time, so a
+            // system re-post is the same event while a second
+            // real payment of the same amount is a new one.
+            try {
+                PayWatch.enqueueReceipt(this, receipt,
+                        sbn.getPostTime(), sbn.getKey());
+            } catch (Throwable e) {
+                // Arrival handling must never kill the process
+                // (and the site with it).
                 try {
-                    PayWatch.dispatch(this, receipt);
-                } catch (Throwable e) {
-                    // Arrival handling must never kill the
-                    // process (and the site with it).
-                    try {
-                        AppState.appendLog(this,
-                                "到账处理出错（已拦下，订单可在"
-                                        + "商城后台手动确认）：" + e);
-                    } catch (Throwable ignored) { }
-                }
-            }, "paywatch-callback").start();
+                    AppState.appendLog(this,
+                            "到账处理出错（已拦下，订单可在"
+                                    + "商城后台手动确认）：" + e);
+                } catch (Throwable ignored) { }
+            }
         } catch (Exception ignored) {
             // A listener must never crash the system notification path.
         }
