@@ -39,16 +39,31 @@ public final class EasyCore {
 
     /** Panel indices kept stable for saved state: 0 server-advanced,
         1 site-settings, 2 database, 3 domain, 4 logs, 5 tools,
-        6 home, 7 my sites, 8 mine (was help). v2.7 merges the old
-        easy/advanced modes into one four-tab navigation. */
+        6 home, 7 my sites, 8 mine (was help), 9 payment,
+        10 monitor overview. v4.1 five-tab navigation:
+        工作台 / 网站 / 收款 / 监控 / 我的. The old 工具 page (5)
+        becomes the 监控 tab (its runtime/files cards and the logs
+        panel live under 监控 small tabs; its payment card moves
+        under 收款), so no old feature loses its entry. */
     public static final int TAB_HOME = 6;
     public static final int TAB_MY_SITES = 7;
-    public static final int TAB_TOOLS = 5;
+    public static final int TAB_PAY = 9;
+    public static final int TAB_MONITOR = 5;
+    /** Legacy name: the tools panel is the monitor tab's body. */
+    public static final int TAB_TOOLS = TAB_MONITOR;
     public static final int TAB_MINE = 8;
     public static final int TAB_HELP = TAB_MINE;
+    /** Monitor overview panel (new in v4.1, not a nav tab itself). */
+    public static final int PANEL_MONITOR_OVERVIEW = 10;
+    /** v4.1 stage 2 sub-pages (not nav tabs): AI workspace and
+        capability centre, reached from workbench/monitor/search. */
+    public static final int PANEL_AI_WORKSPACE = 11;
+    public static final int PANEL_CAPABILITY = 12;
 
-    public static final int[] NAV_TABS = {TAB_HOME, TAB_MY_SITES, TAB_TOOLS, TAB_MINE};
-    public static final String[] NAV_LABELS = {"首页", "网站", "工具", "我的"};
+    public static final int[] NAV_TABS =
+            {TAB_HOME, TAB_MY_SITES, TAB_PAY, TAB_MONITOR, TAB_MINE};
+    public static final String[] NAV_LABELS =
+            {"工作台", "网站", "收款", "监控", "我的"};
 
     /** One navigation for everyone; the old mode flag no longer
         changes tabs (kept in prefs for migration only). */
@@ -63,23 +78,27 @@ public final class EasyCore {
         return false;
     }
 
-    /** Old saved tab (easy 6-8 / advanced 0-5) -> new nav tab. */
+    /** Old saved tab -> v4.1 nav tab. Old 工具 (5) and logs (4)
+        land on 监控; old 首页 (6) is the 工作台. */
     public static int migrateTab(int old) {
         switch (old) {
             case 0: return TAB_HOME;
             case 1: case 2: case 3: return TAB_MY_SITES;
-            case 4: case 5: return TAB_TOOLS;
-            case TAB_HOME: case TAB_MY_SITES: case TAB_MINE: return old;
+            case 4: case 5: return TAB_MONITOR;
+            case TAB_HOME: case TAB_MY_SITES: case TAB_PAY:
+            case TAB_MINE: return old;
             default: return TAB_HOME;
         }
     }
 
     /** Panels stacked (grouped) under each nav tab. Every old panel
-        appears exactly once: nothing is lost in the merge. */
+        appears exactly once (0 stays the advanced sub-page under
+        我的): nothing is lost in the five-tab merge. */
     public static int[] panelsForTab(int tab) {
         switch (tab) {
             case TAB_MY_SITES: return new int[]{7, 1, 2, 3};
-            case TAB_TOOLS: return new int[]{5, 4};
+            case TAB_PAY: return new int[]{9};
+            case TAB_MONITOR: return new int[]{10, 5, 4};
             case TAB_MINE: return new int[]{8};
             case TAB_HOME: default: return new int[]{6};
         }
@@ -541,14 +560,14 @@ public final class EasyCore {
 
     public static final Faq[] FAQS = {
             new Faq("网址打不开怎么办？",
-                    "先确认首页显示「正在运行」。还打不开就点下面的检查，"
+                    "先确认工作台显示「正在运行」。还打不开就点下面的检查，"
                             + "它会告诉你卡在哪一步。",
                     "检查一下", "self-check"),
             new Faq("我能打开，别人打不开？",
-                    "别人不在你家 Wi-Fi 时，要先在首页点「让别人也能打开」，"
+                    "别人不在你家 Wi-Fi 时，要先在工作台点「让别人也能打开」，"
                             + "等网址生成出来再发给对方。只发你自己看的那个网址，"
                             + "别人是打不开的。",
-                    "去首页开启", "go-home"),
+                    "去工作台开启", "go-home"),
             new Faq("网站打开是空白的？",
                     "多半是网站还没装好，或者它存数据的地方没配好。"
                             + "点下面的检查看提示；还不行就把检查结果截图发给帮你的人。",
@@ -579,13 +598,13 @@ public final class EasyCore {
                     "覆盖安装新版本、换新源码都不会丢。"
                             + "但卸载这个 APP、或者清除它的全部数据，"
                             + "网站和数据就没了，所以不要卸载、不要清数据。"
-                            + "重要数据先备份：首页点「备份 / 恢复」，"
+                            + "重要数据先备份：工作台点「备份恢复」，"
                             + "再点「导出整站备份」，存到手机「下载」里，"
                             + "或者发给自己留一份。以后点「导入备份恢复」"
                             + "选那个文件，商品、用户、订单就都回来了。"
                             + "APP 每天启动时还会自己留一份备份，"
                             + "在「备份 / 恢复」里能看到。",
-                    "去首页备份", "go-home"),
+                    "去工作台备份", "go-home"),
             new Faq("换手机怎么办？东西能跟过去吗？",
                     "这个 APP 是单机版，没有云账号，登录也不会把"
                             + "东西同步到新手机。换手机用「换手机搬家」："
