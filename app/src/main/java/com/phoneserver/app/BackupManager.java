@@ -166,6 +166,10 @@ public final class BackupManager {
             File snap = store.createSnapshot(site, opt);
             AppState.appendLog(ctx, "已留整站自动备份：「" + site.name
                     + "」（" + reason + "）");
+            HistoryLog.record(ctx,
+                    com.phoneserver.app.core.HistoryCore.BACKUP,
+                    "整站备份完成：「" + site.name + "」（" + reason
+                            + "，带 SHA-256 校验和）");
             return snap;
         } finally {
             cleanup(opt);
@@ -204,6 +208,15 @@ public final class BackupManager {
                                 + "，在「备份 / 恢复」里能看到。");
             } catch (Exception e) {
                 AppState.appendLog(app, ErrorCore.plain("每天自动备份没成功", e));
+                // v3.7.0: a silent backup failure means the user
+                // believes they are protected when they are not.
+                HistoryLog.record(app,
+                        com.phoneserver.app.core.HistoryCore.ANOMALY,
+                        "每天自动备份失败");
+                Notify.system(app, "自动备份没成功",
+                        "今天的整站自动备份没做成，网站数据暂时没有"
+                                + "新备份。打开 APP 到「备份 / 恢复」"
+                                + "手动备份一次，原因在工具→记录。");
             } finally {
                 SNAPSHOT_BUSY.set(false);
             }
