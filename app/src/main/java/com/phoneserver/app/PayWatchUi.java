@@ -82,12 +82,45 @@ public final class PayWatchUi {
         String label = PayQrCore.channelLabel(channel);
         new Thread(() -> {
             String err;
-            try (InputStream in = activity.getContentResolver()
-                    .openInputStream(uri)) {
-                err = PayWatch.saveQrImage(activity, channel, in,
-                        activity.getContentResolver().getType(uri));
+            try {
+                try {
+                    activity.getContentResolver()
+                            .takePersistableUriPermission(uri,
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Throwable ignored) { }
+                InputStream in = activity.getContentResolver()
+                        .openInputStream(uri);
+                if (in == null) {
+                    // Some gallery providers only serve a descriptor.
+                    android.os.ParcelFileDescriptor pfd = activity
+                            .getContentResolver()
+                            .openFileDescriptor(uri, "r");
+                    if (pfd != null) {
+                        in = new android.os.ParcelFileDescriptor
+                                .AutoCloseInputStream(pfd);
+                    }
+                }
+                if (in == null) {
+                    err = "相册没把这张图交给 APP（类型 "
+                            + activity.getContentResolver().getType(uri)
+                            + "），请先把收款码截图存到相册再选；"
+                            + "还不行把这条截图发我。";
+                } else {
+                    try (InputStream stream = in) {
+                        err = PayWatch.saveQrImage(activity, channel,
+                                stream, activity.getContentResolver()
+                                        .getType(uri));
+                    }
+                }
             } catch (Throwable e) {
-                err = "读不到这张图，请重新从相册选一次。";
+                String why = e instanceof SecurityException
+                        ? "相册没给读取权限"
+                        : e instanceof java.io.FileNotFoundException
+                        ? "相册里这张图找不到了"
+                        : "读取中途断了";
+                err = "读不到这张图（" + why + "），"
+                        + "请重新从相册选一次；"
+                        + "还不行把这条截图发我。";
             }
             final String result = err;
             new Handler(Looper.getMainLooper()).post(() -> {
@@ -844,6 +877,8 @@ public final class PayWatchUi {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("image/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         int code = PayQrCore.CHANNEL_ALIPAY.equals(channel)
                 ? REQ_PICK_ALIPAY_QR : REQ_PICK_WECHAT_QR;
         try {
