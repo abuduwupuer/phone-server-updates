@@ -52,7 +52,14 @@ public final class MigrationCore {
     public static final String MANIFEST = "move-manifest.properties";
     public static final String SETTINGS = "settings.properties";
     public static final String NOTE = "phone-server-move.txt";
-    public static final int FORMAT_VERSION = 1;
+    /** v4.1.6: per-entry SHA-256 list inside the pack, verified
+        before anything is restored. Format 1 packs (no list)
+        still import; the preview flags them unverified. */
+    public static final String CHECKSUMS = "checksums.sha256";
+    public static final int FORMAT_VERSION = 2;
+    /** Hard anti-bomb ceiling; practical limit is free space. */
+    public static final long MAX_PACK_UNCOMPRESSED =
+            8L * 1024 * 1024 * 1024;
     private static final byte[] MAGIC =
             "PSMOVE1\n".getBytes(StandardCharsets.UTF_8);
     private static final int SALT_BYTES = 16;
@@ -73,6 +80,9 @@ public final class MigrationCore {
         public List<String> siteNames = new ArrayList<>();
         public Properties settings = new Properties();
         public int payQrFiles;
+        public int formatVersion = 1;
+        public long totalBytes;
+        public boolean checksumVerified;
     }
 
     public static String moveFileName(long when, boolean encrypted) {
@@ -113,10 +123,21 @@ public final class MigrationCore {
                             Properties settings, List<File> payQrFiles,
                             String appVersion, long createdAt,
                             String password) throws Exception {
+        pack(out, sites, settings, payQrFiles, appVersion,
+                createdAt, password, null);
+    }
+
+    /** v4.1.6: real byte progress + cancel while packing. */
+    public static void pack(OutputStream out, List<SitePack> sites,
+                            Properties settings, List<File> payQrFiles,
+                            String appVersion, long createdAt,
+                            String password,
+                            BackupCore.Progress progress)
+            throws Exception {
         boolean encrypted = password != null && !password.isEmpty();
         if (!encrypted) {
             writeZip(out, sites, settings, payQrFiles, appVersion,
-                    createdAt, false);
+                    createdAt, false, progress);
             out.flush();
             return;
         }
@@ -124,10 +145,11 @@ public final class MigrationCore {
         try {
             try (OutputStream fos = new FileOutputStream(tmp)) {
                 writeZip(fos, sites, settings, payQrFiles, appVersion,
-                        createdAt, true);
+                        createdAt, true, progress);
             }
             try (InputStream in = new FileInputStream(tmp)) {
-                encryptStream(in, out, password);
+                encryptStream(in, out, password, progress,
+                        tmp.length());
             }
             out.flush();
         } finally {
@@ -135,43 +157,89 @@ public final class MigrationCore {
         }
     }
 
+    /** Total bytes that will go into the pack (for progress). */
+    public static long packTotalBytes(List<SitePack> sites,
+                                      List<File> payQrFiles) {
+        long total = 0;
+        if (sites != null) {
+            for (SitePack s : sites) {
+                if (s.backupZip != null) total += s.backupZip.length();
+            }
+        }
+        if (payQrFiles != null) {
+            for (File f : payQrFiles) {
+                if (f != null && f.isFile()) total += f.length();
+            }
+        }
+        return total;
+    }
+
     private static void writeZip(OutputStream out, List<SitePack> sites,
                                  Properties settings,
                                  List<File> payQrFiles,
                                  String appVersion, long createdAt,
-                                 boolean encrypted) throws Exception {
+                                 boolean encrypted,
+                                 BackupCore.Progress progress)
+            throws Exception {
+        long total = packTotalBytes(sites, payQrFiles);
+        long[] done = {0};
+        java.util.Map<String, String> sums =
+                new java.util.LinkedHashMap<>();
         try (ZipOutputStream zos = new ZipOutputStream(out)) {
+            zos.setLevel(1);
             Properties manifest = new Properties();
             manifest.setProperty("format", String.valueOf(FORMAT_VERSION));
             manifest.setProperty("createdAt", String.valueOf(createdAt));
             manifest.setProperty("appVersion",
                     appVersion == null ? "" : appVersion);
             manifest.setProperty("siteCount", String.valueOf(sites.size()));
+            manifest.setProperty("totalBytes", String.valueOf(total));
             for (int i = 0; i < sites.size(); i++) {
                 manifest.setProperty("site." + i + ".id", sites.get(i).siteId);
                 manifest.setProperty("site." + i + ".name",
                         sites.get(i).siteName);
             }
-            putProperties(zos, MANIFEST, manifest);
-            putProperties(zos, SETTINGS,
-                    settings == null ? new Properties() : settings);
+            sums.put(MANIFEST, putProperties(zos, MANIFEST, manifest));
+            sums.put(SETTINGS, putProperties(zos, SETTINGS,
+                    settings == null ? new Properties() : settings));
             for (SitePack s : sites) {
-                zos.putNextEntry(new ZipEntry("sites/" + s.siteId + ".zip"));
-                copyFile(s.backupZip, zos);
+                // v4.1.6 speed: a site backup is already a zip;
+                // recompressing it was the slowest part of packing
+                // and saved almost nothing. Store as-is.
+                zos.setLevel(0);
+                String entry = "sites/" + s.siteId + ".zip";
+                zos.putNextEntry(new ZipEntry(entry));
+                sums.put(entry, copyFileHash(s.backupZip, zos,
+                        progress, "正在打包网站", done, total));
                 zos.closeEntry();
             }
             if (payQrFiles != null) {
                 for (File f : payQrFiles) {
                     if (f == null || !f.isFile()) continue;
-                    zos.putNextEntry(new ZipEntry("payqr/" + f.getName()));
-                    copyFile(f, zos);
+                    zos.setLevel(0);
+                    String entry = "payqr/" + f.getName();
+                    zos.putNextEntry(new ZipEntry(entry));
+                    sums.put(entry, copyFileHash(f, zos, progress,
+                            "正在打包收款码", done, total));
                     zos.closeEntry();
                 }
             }
+            zos.setLevel(1);
+            byte[] noteBytes = noteText(sites.size(), createdAt,
+                    encrypted).getBytes(StandardCharsets.UTF_8);
             zos.putNextEntry(new ZipEntry(NOTE));
-            zos.write(noteText(sites.size(), createdAt, encrypted)
+            zos.write(noteBytes);
+            zos.closeEntry();
+            sums.put(NOTE, BackupCore.sha256Hex(noteBytes));
+            // Written last: SHA-256 of every other entry. Import
+            // verifies the whole pack before restoring anything.
+            zos.putNextEntry(new ZipEntry(CHECKSUMS));
+            zos.write(BackupCore.checksumsText(sums)
                     .getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
+            if (progress != null) {
+                progress.onProgress("打包完成", total, total);
+            }
         }
     }
 
@@ -187,7 +255,10 @@ public final class MigrationCore {
                 + "，全部网站就回来了，不用重新做。\n"
                 + "里面没有 APP 加密保存的密码和密钥（数据库连接密码、"
                 + "固定网址密钥、后台自动登录密码、收款监听密钥），"
-                + "到新手机后需要重新填一次。\n"
+                + "到新手机后需要重新填一次；通知使用权、电池优化、"
+                + "自启动这些系统开关也要在新手机上重新打开。\n"
+                + "包里带每个文件的 SHA-256 校验和，导入时会自动"
+                + "核对，损坏的包会被拒绝、不会恢复一半。\n"
                 + "注意：搬家包里有全部数据，请像保管密码一样保管，"
                 + "不要发给不相干的人。\n";
     }
@@ -199,6 +270,13 @@ public final class MigrationCore {
      */
     public static File unpackToZip(File packFile, String password,
                                    File tempZip) throws Exception {
+        return unpackToZip(packFile, password, tempZip, null);
+    }
+
+    public static File unpackToZip(File packFile, String password,
+                                   File tempZip,
+                                   BackupCore.Progress progress)
+            throws Exception {
         if (packFile == null || !packFile.isFile()
                 || packFile.length() == 0) {
             throw new IOException("这个搬家包读不到，可能已经损坏。"
@@ -220,13 +298,15 @@ public final class MigrationCore {
             try (OutputStream os = new FileOutputStream(tempZip)) {
                 if (!encrypted) {
                     os.write(head, 0, got);
-                    copy(in, os);
+                    copy(in, os, progress, "正在读取搬家包",
+                            new long[]{got}, packFile.length());
                 } else {
                     if (password == null || password.isEmpty()) {
                         throw new IOException("这个搬家包设了密码，"
                                 + "先输入搬家密码再导入。");
                     }
-                    decryptStream(in, os, password);
+                    decryptStream(in, os, password, progress,
+                            packFile.length());
                 }
             } catch (IOException e) {
                 try { tempZip.delete(); } catch (Exception ignored) { }
@@ -239,9 +319,24 @@ public final class MigrationCore {
     /** Validate an unpacked move zip and read its preview. */
     public static Preview inspect(File zip, boolean encrypted)
             throws IOException {
+        return inspect(zip, encrypted, MAX_PACK_UNCOMPRESSED, null);
+    }
+
+    /**
+     * v4.1.6: maxTotalBytes comes from real free space; when the
+     * pack carries checksums.sha256 every entry is hashed and
+     * compared here, before the caller restores anything. A
+     * mismatch refuses the whole import (never half-restored).
+     * Format 1 packs without a checksum list still pass.
+     */
+    public static Preview inspect(File zip, boolean encrypted,
+                                  long maxTotalBytes,
+                                  BackupCore.Progress progress)
+            throws IOException {
         Preview pv = new Preview();
         pv.encrypted = encrypted;
         Properties manifest = null;
+        String checksumsBody = null;
         try (ZipFile zf = new ZipFile(zip, StandardCharsets.UTF_8)) {
             Enumeration<? extends ZipEntry> en = zf.entries();
             int entries = 0;
@@ -260,14 +355,27 @@ public final class MigrationCore {
                 }
                 if (e.isDirectory()) continue;
                 if (e.getSize() > 0) total += e.getSize();
-                if (total > SiteStore.MAX_TOTAL_UNCOMPRESSED * 2L) {
-                    throw new IOException("这个搬家包解开后太大了，"
-                            + "已取消导入，现在的数据没有动。");
+                if (total > maxTotalBytes) {
+                    throw new IOException("这个搬家包解开后太大了（约 "
+                            + HttpServerCore.humanSize(total)
+                            + "），手机剩余空间装不下，"
+                            + "已取消导入，现在的数据没有动。"
+                            + "先清理存储再试。");
                 }
                 if (name.equals(MANIFEST)) {
                     manifest = readProperties(zf, e);
                 } else if (name.equals(SETTINGS)) {
                     pv.settings = readProperties(zf, e);
+                } else if (name.equals(CHECKSUMS)) {
+                    if (e.getSize() > 4 * 1024 * 1024) {
+                        throw new IOException("搬家包里的校验和文件"
+                                + "异常大，已取消导入，"
+                                + "现在的数据没有动。");
+                    }
+                    try (InputStream in = zf.getInputStream(e)) {
+                        checksumsBody = new String(readChecksumText(in),
+                                StandardCharsets.UTF_8);
+                    }
                 } else if (name.startsWith("payqr/")) {
                     pv.payQrFiles++;
                 }
@@ -277,6 +385,14 @@ public final class MigrationCore {
                         + "搬家包。单站备份请在「备份 / 恢复」里导入；"
                         + "搬家包是「手机服务器-换手机搬家包-日期」"
                         + "这样的文件。现在的数据没有动。");
+            }
+            pv.totalBytes = total;
+            pv.formatVersion = (int) BackupCore.parseLong(
+                    manifest.getProperty("format", "1"));
+            if (pv.formatVersion > FORMAT_VERSION) {
+                throw new IOException("这个搬家包是更新版 APP 打的，"
+                        + "先把手机服务器更新到最新版再导入，"
+                        + "现在的数据没有动。");
             }
             pv.createdAt = BackupCore.parseLong(
                     manifest.getProperty("createdAt", "0"));
@@ -299,12 +415,97 @@ public final class MigrationCore {
                     + "可能发送时损坏了。重新打包再发一次，"
                     + "现在的数据没有动。");
         }
+        if (checksumsBody != null) {
+            java.util.Map<String, String> expected =
+                    BackupCore.parseChecksums(checksumsBody);
+            if (expected.isEmpty()) {
+                throw new IOException("这个搬家包的校验和文件是空的，"
+                        + "不像完好的搬家包，已拒绝导入，"
+                        + "现在的数据没有动。");
+            }
+            long hashed = 0;
+            try (ZipFile zf = new ZipFile(zip,
+                    StandardCharsets.UTF_8)) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                java.util.Set<String> seen =
+                        new java.util.HashSet<>();
+                while (en.hasMoreElements()) {
+                    ZipEntry e = en.nextElement();
+                    if (e.isDirectory()) continue;
+                    String name = e.getName().replace('\\', '/');
+                    if (name.equals(CHECKSUMS)) continue;
+                    BackupCore.checkCancelled(progress);
+                    String want = expected.get(name);
+                    if (want == null) {
+                        throw new IOException("搬家包里多出未登记的"
+                                + "文件「" + name + "」，校验没通过，"
+                                + "已拒绝导入，现在的数据没有动。");
+                    }
+                    String actual = hashEntry(zf, e);
+                    if (!actual.equals(want)) {
+                        throw new IOException("搬家包里的文件「"
+                                + name + "」校验对不上（可能发送时"
+                                + "损坏或被改过），已拒绝导入，"
+                                + "现在的数据没有动。"
+                                + "重新打包再发一次。");
+                    }
+                    seen.add(name);
+                    if (e.getSize() > 0) hashed += e.getSize();
+                    if (progress != null) {
+                        progress.onProgress("正在校验搬家包",
+                                hashed, pv.totalBytes);
+                    }
+                }
+                if (seen.size() != expected.size()) {
+                    throw new IOException("搬家包里少了文件，"
+                            + "校验没通过，已拒绝导入，"
+                            + "现在的数据没有动。");
+                }
+            } catch (java.util.zip.ZipException ze) {
+                throw new IOException("这个文件不是完好的搬家包，"
+                        + "可能发送时损坏了。重新打包再发一次，"
+                        + "现在的数据没有动。");
+            }
+            pv.checksumVerified = true;
+        }
         return pv;
+    }
+
+    private static String hashEntry(ZipFile zf, ZipEntry e)
+            throws IOException {
+        try {
+            java.security.MessageDigest md =
+                    java.security.MessageDigest.getInstance("SHA-256");
+            try (InputStream in = zf.getInputStream(e)) {
+                byte[] buf = new byte[262144];
+                int n;
+                while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+            }
+            return BackupCore.hex(md.digest());
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IOException("这台手机不支持 SHA-256 校验。");
+        }
+    }
+
+    private static byte[] readChecksumText(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[32768];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        return out.toByteArray();
     }
 
     /** Extract one site's whole-site backup zip to dest. */
     public static void extractSiteZip(File moveZip, String siteId,
                                       File dest) throws IOException {
+        extractSiteZip(moveZip, siteId, dest, null, new long[1], 0);
+    }
+
+    public static void extractSiteZip(File moveZip, String siteId,
+                                      File dest,
+                                      BackupCore.Progress progress,
+                                      long[] done, long total)
+            throws IOException {
         try (ZipFile zf = new ZipFile(moveZip, StandardCharsets.UTF_8)) {
             ZipEntry e = zf.getEntry("sites/" + siteId + ".zip");
             if (e == null) {
@@ -313,7 +514,8 @@ public final class MigrationCore {
             }
             try (InputStream in = zf.getInputStream(e);
                  OutputStream os = new FileOutputStream(dest)) {
-                copy(in, os);
+                copy(in, os, progress, "正在取出网站备份", done,
+                        total);
             }
         }
     }
@@ -347,7 +549,9 @@ public final class MigrationCore {
 
     /** Stream-encrypt: MAGIC + salt + iv + AES-GCM ciphertext. */
     private static void encryptStream(InputStream in, OutputStream out,
-                                      String password) throws Exception {
+                                      String password,
+                                      BackupCore.Progress progress,
+                                      long total) throws Exception {
         byte[] salt = new byte[SALT_BYTES];
         byte[] iv = new byte[IV_BYTES];
         SecureRandom rnd = new SecureRandom();
@@ -359,11 +563,17 @@ public final class MigrationCore {
         out.write(MAGIC);
         out.write(salt);
         out.write(iv);
-        byte[] buf = new byte[65536];
+        byte[] buf = new byte[262144];
         int n;
+        long done = 0;
         while ((n = in.read(buf)) > 0) {
+            BackupCore.checkCancelled(progress);
             byte[] chunk = cipher.update(buf, 0, n);
             if (chunk != null && chunk.length > 0) out.write(chunk);
+            done += n;
+            if (progress != null) {
+                progress.onProgress("正在加密搬家包", done, total);
+            }
         }
         byte[] tail = cipher.doFinal();
         if (tail != null && tail.length > 0) out.write(tail);
@@ -377,7 +587,9 @@ public final class MigrationCore {
      * and the caller deletes the partial temp zip.
      */
     private static void decryptStream(InputStream in, OutputStream out,
-                                      String password) throws IOException {
+                                      String password,
+                                      BackupCore.Progress progress,
+                                      long total) throws IOException {
         byte[] salt = readExactly(in, SALT_BYTES);
         byte[] iv = readExactly(in, IV_BYTES);
         if (salt == null || iv == null) {
@@ -388,11 +600,17 @@ public final class MigrationCore {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(password, salt),
                     new GCMParameterSpec(128, iv));
-            byte[] buf = new byte[65536];
+            byte[] buf = new byte[262144];
             int n;
+            long done = 0;
             while ((n = in.read(buf)) > 0) {
+                BackupCore.checkCancelled(progress);
                 byte[] chunk = cipher.update(buf, 0, n);
                 if (chunk != null && chunk.length > 0) out.write(chunk);
+                done += n;
+                if (progress != null) {
+                    progress.onProgress("正在解密搬家包", done, total);
+                }
             }
             byte[] tail = cipher.doFinal();
             if (tail != null && tail.length > 0) out.write(tail);
@@ -436,21 +654,56 @@ public final class MigrationCore {
         return true;
     }
 
-    private static void copyFile(File f, OutputStream out)
-            throws IOException {
-        try (InputStream in = new FileInputStream(f)) {
-            copy(in, out);
+    /** Stream-copy while hashing; returns SHA-256 hex. */
+    private static String copyFileHash(File f, OutputStream out,
+                                       BackupCore.Progress progress,
+                                       String stage, long[] done,
+                                       long total) throws IOException {
+        java.security.MessageDigest md;
+        try {
+            md = java.security.MessageDigest.getInstance("SHA-256");
+        } catch (Exception e) {
+            throw new IOException("这台手机不支持 SHA-256 校验。");
         }
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[262144];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                BackupCore.checkCancelled(progress);
+                out.write(buf, 0, n);
+                md.update(buf, 0, n);
+                done[0] += n;
+                if (progress != null) {
+                    progress.onProgress(stage, done[0], total);
+                }
+            }
+        }
+        return BackupCore.hex(md.digest());
     }
 
     private static void copy(InputStream in, OutputStream out)
             throws IOException {
-        byte[] buf = new byte[32768];
-        int n;
-        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        copy(in, out, null, "", new long[1], 0);
     }
 
-    private static void putProperties(ZipOutputStream zos, String name,
+    private static void copy(InputStream in, OutputStream out,
+                             BackupCore.Progress progress,
+                             String stage, long[] done, long total)
+            throws IOException {
+        byte[] buf = new byte[262144];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            BackupCore.checkCancelled(progress);
+            out.write(buf, 0, n);
+            done[0] += n;
+            if (progress != null) {
+                progress.onProgress(stage, done[0], total);
+            }
+        }
+    }
+
+    /** Writes a properties entry; returns its SHA-256 hex. */
+    private static String putProperties(ZipOutputStream zos, String name,
                                       Properties p) throws IOException {
         zos.putNextEntry(new ZipEntry(name));
         ByteArrayOutputStream mb = new ByteArrayOutputStream();
@@ -458,8 +711,10 @@ public final class MigrationCore {
                 mb, StandardCharsets.UTF_8)) {
             p.store(w, "phone-server move pack");
         }
-        zos.write(mb.toByteArray());
+        byte[] body = mb.toByteArray();
+        zos.write(body);
         zos.closeEntry();
+        return BackupCore.sha256Hex(body);
     }
 
     private static Properties readProperties(ZipFile zf, ZipEntry e)
