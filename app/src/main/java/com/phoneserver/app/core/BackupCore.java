@@ -30,6 +30,8 @@ import java.util.zip.ZipFile;
  *   data/…                      live data dir (SQLite db, QR codes…)
  *   database/mariadb.sql        MariaDB dump, when the site uses it
  *   phone-server-backup.txt     plain-language note
+ *   checksums.sha256            v3.7.0 SHA-256 of every other
+ *                               entry; verified before restore
  *
  * Secrets that live in the Android Keystore (env passwords, domain
  * token, admin auto-login password, V免签 key, MariaDB root password)
@@ -43,6 +45,8 @@ public final class BackupCore {
     public static final String MANIFEST = "backup-manifest.properties";
     public static final String NOTE = "phone-server-backup.txt";
     public static final String MARIA_SQL_ENTRY = "database/mariadb.sql";
+    /** v3.7.0 per-entry SHA-256 list, written last on export. */
+    public static final String CHECKSUMS = "checksums.sha256";
     public static final int FORMAT_VERSION = 1;
     public static final int KEEP_SNAPSHOTS = 5;
     public static final long DAILY_MS = 24L * 60 * 60 * 1000;
@@ -74,6 +78,65 @@ public final class BackupCore {
         public int fileEntries;
         public long totalBytes;
         public boolean legacy; // pre-v2.6 backup without a manifest
+        /** v3.7.0: checksums.sha256 present and every entry
+            matched it. False for older backups (no checksum
+            list) - restore still allowed, preview says so. */
+        public boolean checksumVerified;
+        public int checksumEntries;
+    }
+
+    /** SHA-256 hex of a byte block (export side). */
+    public static String sha256Hex(byte[] data) {
+        try {
+            java.security.MessageDigest md =
+                    java.security.MessageDigest.getInstance("SHA-256");
+            return hex(md.digest(data == null ? new byte[0] : data));
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    static String hex(byte[] raw) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : raw) {
+            sb.append(String.format(Locale.ROOT, "%02x", b & 0xFF));
+        }
+        return sb.toString();
+    }
+
+    /** checksums.sha256 body: "<sha256>  <entry>" per line. */
+    public static String checksumsText(Map<String, String> sums) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("# 手机服务器整站备份校验和（SHA-256）\n");
+        sb.append("# 恢复时 APP 会逐个文件核对，对不上就拒绝恢复。\n");
+        java.util.List<String> names =
+                new java.util.ArrayList<>(sums.keySet());
+        java.util.Collections.sort(names);
+        for (String name : names) {
+            sb.append(sums.get(name)).append("  ")
+                    .append(name).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** Parse checksums.sha256; junk lines skipped. */
+    public static Map<String, String> parseChecksums(String text) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (text == null) return out;
+        for (String line : text.split("\n")) {
+            String t = line.trim();
+            if (t.isEmpty() || t.startsWith("#")) continue;
+            int sp = t.indexOf(' ');
+            if (sp <= 0) continue;
+            String hash = t.substring(0, sp).trim()
+                    .toLowerCase(Locale.ROOT);
+            String name = t.substring(sp).trim()
+                    .replace('\\', '/');
+            if (hash.matches("[0-9a-f]{64}") && !name.isEmpty()) {
+                out.put(name, hash);
+            }
+        }
+        return out;
     }
 
     // ---- naming -----------------------------------------------------------
@@ -147,6 +210,8 @@ public final class BackupCore {
                 + "里面没有：APP 里加密保存的密码和密钥（数据库连接密码、"
                 + "固定网址的密钥、后台自动登录密码、收款监听密钥），"
                 + "恢复后需要重新填一次。\n"
+                + "备份里带每个文件的 SHA-256 校验和（checksums.sha256），"
+                + "恢复时会自动逐个核对，损坏或被改过的备份会被拒绝。\n"
                 + "注意：备份里有网站的全部数据（用户、订单、商品），"
                 + "请像保管密码一样保管，不要随便发给别人。\n";
     }
@@ -178,6 +243,8 @@ public final class BackupCore {
         boolean hasMeta = false, hasFiles = false;
         Properties manifest = null;
         Properties meta = null;
+        Map<String, String> actualSums = new LinkedHashMap<>();
+        String checksumsBody = null;
         try (ZipFile zf = new ZipFile(zip, StandardCharsets.UTF_8)) {
             Enumeration<? extends ZipEntry> en = zf.entries();
             int entries = 0;
@@ -195,6 +262,13 @@ public final class BackupCore {
                 }
                 if (e.isDirectory()) continue;
                 pv.fileEntries++;
+                // v3.7.0: hash every entry so a present
+                // checksums.sha256 can be verified before
+                // anything is extracted. Streaming, bounded by
+                // the total-size cap checked just below.
+                if (!name.equals(CHECKSUMS)) {
+                    actualSums.put(name, hashEntry(zf, e));
+                }
                 if (e.getSize() > 0) pv.totalBytes += e.getSize();
                 if (pv.totalBytes > SiteStore.MAX_TOTAL_UNCOMPRESSED) {
                     throw new IOException("这个备份解开后太大了，"
@@ -216,11 +290,62 @@ public final class BackupCore {
                     }
                 } else if (name.equals(MARIA_SQL_ENTRY)) {
                     pv.hasMariaSql = true;
+                } else if (name.equals(CHECKSUMS)) {
+                    if (e.getSize() > 4 * 1024 * 1024) {
+                        throw new IOException("备份里的校验和文件异常大，"
+                                + "已取消恢复，原网站没有动。");
+                    }
+                    try (InputStream in = zf.getInputStream(e)) {
+                        checksumsBody = new String(readAll(in),
+                                StandardCharsets.UTF_8);
+                    }
                 }
             }
         } catch (java.util.zip.ZipException ze) {
             throw new IOException("这个文件不是完好的 zip 备份，"
                     + "可能下载时损坏了。换一个备份文件再试，原网站没有动。");
+        }
+        // v3.7.0 restore gate: when the backup carries a
+        // checksum list, every listed file must match and no
+        // unlisted file may ride along. A mismatch means the
+        // zip was damaged or tampered with in transit - refuse
+        // before extraction, original site untouched. Older
+        // backups without the list still restore (preview
+        // flags checksumVerified=false so the UI can say the
+        // integrity could not be checked).
+        if (checksumsBody != null) {
+            Map<String, String> expected =
+                    parseChecksums(checksumsBody);
+            if (expected.isEmpty()) {
+                throw new IOException("这个备份的校验和文件是空的，"
+                        + "不像完好的整站备份，已拒绝恢复，"
+                        + "原网站没有动。");
+            }
+            for (Map.Entry<String, String> en
+                    : expected.entrySet()) {
+                String actual = actualSums.get(en.getKey());
+                if (actual == null) {
+                    throw new IOException("备份里少了文件「"
+                            + en.getKey() + "」，校验没通过，"
+                            + "已拒绝恢复，原网站没有动。"
+                            + "换一个完好的备份再试。");
+                }
+                if (!actual.equals(en.getValue())) {
+                    throw new IOException("备份文件「" + en.getKey()
+                            + "」校验对不上（可能下载时损坏或被改过），"
+                            + "已拒绝恢复，原网站没有动。"
+                            + "换一个完好的备份再试。");
+                }
+            }
+            for (String name : actualSums.keySet()) {
+                if (!expected.containsKey(name)) {
+                    throw new IOException("备份里多出未登记的文件「"
+                            + name + "」，校验没通过，"
+                            + "已拒绝恢复，原网站没有动。");
+                }
+            }
+            pv.checksumVerified = true;
+            pv.checksumEntries = expected.size();
         }
         if (!hasMeta || !hasFiles) {
             throw new IOException("这个 zip 不是手机服务器的整站备份"
@@ -255,6 +380,31 @@ public final class BackupCore {
                     : !pv.sqliteEntries.isEmpty() ? "sqlite" : "none";
         }
         return pv;
+    }
+
+    private static String hashEntry(ZipFile zf, ZipEntry e)
+            throws IOException {
+        try {
+            java.security.MessageDigest md =
+                    java.security.MessageDigest.getInstance("SHA-256");
+            try (InputStream in = zf.getInputStream(e)) {
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+            }
+            return hex(md.digest());
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IOException("这台手机不支持 SHA-256 校验。");
+        }
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream out =
+                new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[32768];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        return out.toByteArray();
     }
 
     private static Properties readProperties(ZipFile zf, ZipEntry e)
