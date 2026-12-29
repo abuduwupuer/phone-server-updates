@@ -2,26 +2,37 @@ package com.phoneserver.app.core;
 
 /** Single source of truth for UI colors (pure Java, desktop-testable).
  *
- * v2.5 design system — restrained, professional tool software:
- * neutral gray scale base, ONE low-saturation primary (slate blue)
- * for primary buttons and selected states, semantic colors only for
- * small status dots/badges. No gradients (legacy gradient arrays are
- * solid primary now), no colored display text, no glow/glass.
- * Every text color reaches WCAG AA (>= 4.5:1) on its background in
- * BOTH light and dark mode; tests in TestMain verify the pairs. */
+ * v4.1 design system — premium glassmorphism, low cost: translucent
+ * gradient cards with a highlight stroke and soft shadow over a
+ * tinted gradient canvas (plain Drawables, no real-time full-screen
+ * blur). Deep / light / follow-system themes plus a small set of
+ * accent choices; every accent reaches WCAG AA (>= 4.5:1) as text
+ * on its card and with white text on its fill, in BOTH modes.
+ * Semantic colors stay small (status dots/badges); display text is
+ * neutral. Tests in TestMain verify every pair, including the
+ * effective color of translucent glass over the canvas. */
 public final class UiPalette {
 
     private UiPalette() { }
 
-    // Canvas / cards: flat neutral gray, no gradient stops.
-    public static final int LIGHT_BG_TOP = 0xFFF5F5F4;
-    public static final int LIGHT_BG_BOTTOM = 0xFFF5F5F4;
+    // Canvas: soft vertical gradient (aurora-tinted, still quiet).
+    public static final int LIGHT_BG_TOP = 0xFFEEF3F8;
+    public static final int LIGHT_BG_BOTTOM = 0xFFE1EAF3;
     public static final int LIGHT_CARD = 0xFFFFFFFF;
-    public static final int LIGHT_INPUT_BG = 0xFFF0F0EF;
-    public static final int DARK_BG_TOP = 0xFF0C0D0D;
-    public static final int DARK_BG_BOTTOM = 0xFF0C0D0D;
-    public static final int DARK_CARD = 0xFF151616;
-    public static final int DARK_INPUT_BG = 0xFF1F2021;
+    public static final int LIGHT_INPUT_BG = 0xFFEDF1F6;
+    public static final int DARK_BG_TOP = 0xFF0B1220;
+    public static final int DARK_BG_BOTTOM = 0xFF060A12;
+    public static final int DARK_CARD = 0xFF141D2C;
+    public static final int DARK_INPUT_BG = 0xFF1B2638;
+
+    // Glass card fills: translucent gradient, highlight stroke.
+    // Effective color over the canvas is contrast-tested.
+    public static final int LIGHT_GLASS_TOP = 0xD9FFFFFF;
+    public static final int LIGHT_GLASS_BOTTOM = 0xBFF2F6FB;
+    public static final int LIGHT_GLASS_STROKE = 0xB3FFFFFF;
+    public static final int DARK_GLASS_TOP = 0xB31E2A3D;
+    public static final int DARK_GLASS_BOTTOM = 0x99111827;
+    public static final int DARK_GLASS_STROKE = 0x59FFFFFF;
 
     // Text: neutral in both modes, never tinted.
     public static final int LIGHT_TEXT = 0xFF1A1A1A;
@@ -49,24 +60,87 @@ public final class UiPalette {
     public static final int DARK_WARNING = 0xFFFBBF24;
     public static final int DARK_DANGER = 0xFFF87171;
 
-    // Legacy gradient arrays: solid primary, so any remaining call
-    // site renders flat. Tests assert every stop is identical.
+    // Signature gradient (default accent): white text on every
+    // stop reaches AA; tests verify. Accent choices below carry
+    // their own gradient end.
     public static final int[] GRADIENT_SIGNATURE =
-            {PRIMARY_FILL, PRIMARY_FILL};
-    public static final int[] GRADIENT_ORANGE =
-            {PRIMARY_FILL, PRIMARY_FILL};
-    public static final int[] GRADIENT_PURPLE =
-            {PRIMARY_FILL, PRIMARY_FILL};
-    public static final int[] GRADIENT_RED =
-            {PRIMARY_FILL, PRIMARY_FILL};
-    public static final int[] GRADIENT_BLUE =
-            {PRIMARY_FILL, PRIMARY_FILL};
+            {PRIMARY_FILL, 0xFF155E9C};
+    public static final int[] GRADIENT_ORANGE = GRADIENT_SIGNATURE;
+    public static final int[] GRADIENT_PURPLE = GRADIENT_SIGNATURE;
+    public static final int[] GRADIENT_RED = GRADIENT_SIGNATURE;
+    public static final int[] GRADIENT_BLUE = GRADIENT_SIGNATURE;
 
-    // Hero/status card is a plain card now (neutral text on top).
+    // Hero/status card: glass gradient stops (neutral text on top).
     public static final int[] HERO_LIGHT =
-            {LIGHT_CARD, LIGHT_CARD};
+            {LIGHT_GLASS_TOP, LIGHT_GLASS_BOTTOM};
     public static final int[] HERO_DARK =
-            {DARK_CARD, DARK_CARD};
+            {DARK_GLASS_TOP, DARK_GLASS_BOTTOM};
+
+    // ---- themes + accents (v4.1) -------------------------------------
+    // Persisted by UiKit in prefs; pure logic here so tests cover it.
+    public static final int THEME_SYSTEM = 0;
+    public static final int THEME_LIGHT = 1;
+    public static final int THEME_DARK = 2;
+    /** Upgrade default keeps the established dark look until the
+        user picks otherwise in 我的 → 外观. */
+    public static final int THEME_DEFAULT = THEME_DARK;
+    public static final String[] THEME_LABELS =
+            {"跟随系统", "浅色", "深色"};
+
+    public static int clampThemeMode(int mode) {
+        return mode == THEME_LIGHT || mode == THEME_DARK
+                ? mode : THEME_SYSTEM;
+    }
+
+    /** Resolve a stored mode against the system night flag. */
+    public static boolean resolveDark(int mode, boolean systemNight) {
+        if (mode == THEME_DARK) return true;
+        if (mode == THEME_LIGHT) return false;
+        return systemNight;
+    }
+
+    // Limited accent set: each row is {fill, lightText, darkText,
+    // gradientEnd}. Fill carries white text; lightText sits on the
+    // light card; darkText on the dark card — all >= 4.5:1.
+    public static final String[] ACCENT_LABELS =
+            {"青蓝", "靛蓝", "翡翠", "琥珀", "玫红", "紫罗兰"};
+    public static final int[][] ACCENTS = {
+            {PRIMARY_FILL, LIGHT_ACCENT, DARK_ACCENT, 0xFF155E9C},
+            {0xFF4338CA, 0xFF4338CA, 0xFFA5B4FC, 0xFF3730A3},
+            {0xFF047857, 0xFF047857, 0xFF34D399, 0xFF065F46},
+            {0xFFB45309, 0xFFB45309, 0xFFFBBF24, 0xFF92400E},
+            {0xFFBE123C, 0xFFBE123C, 0xFFFDA4AF, 0xFF9F1239},
+            {0xFF6D28D9, 0xFF6D28D9, 0xFFC4B5FD, 0xFF5B21B6},
+    };
+
+    public static int clampAccent(int index) {
+        return index < 0 || index >= ACCENTS.length ? 0 : index;
+    }
+
+    public static int accentFill(int index) {
+        return ACCENTS[clampAccent(index)][0];
+    }
+
+    public static int accentText(int index, boolean dark) {
+        return ACCENTS[clampAccent(index)][dark ? 2 : 1];
+    }
+
+    public static int[] accentGradient(int index) {
+        int[] a = ACCENTS[clampAccent(index)];
+        return new int[]{a[0], a[3]};
+    }
+
+    /** Effective opaque color of a translucent fg over opaque bg. */
+    public static int blendOver(int fg, int bg) {
+        int alpha = (fg >>> 24) & 0xFF;
+        int r = (((fg >> 16) & 0xFF) * alpha
+                + ((bg >> 16) & 0xFF) * (255 - alpha)) / 255;
+        int g = (((fg >> 8) & 0xFF) * alpha
+                + ((bg >> 8) & 0xFF) * (255 - alpha)) / 255;
+        int b = ((fg & 0xFF) * alpha
+                + (bg & 0xFF) * (255 - alpha)) / 255;
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
 
     // Log code card: neutral dark, neutral text.
     public static final int LOG_BG = 0xFF070A0E;
@@ -80,6 +154,8 @@ public final class UiPalette {
     public static final float TEXT_BODY = 14f;
     public static final float TEXT_AUX = 12.5f;
     public static final float TEXT_MAX = 20f;
+    public static final float TEXT_METRIC = 17f;
+    public static final float TEXT_CAPTION = 11.5f;
 
     /** Normalize any legacy requested size onto the v2.5 scale so no
         call site can render poster-sized letters again. */
