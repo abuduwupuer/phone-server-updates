@@ -390,7 +390,7 @@ public final class PayWatch {
             status = syncToBoundSiteInner(ctx);
         } catch (Exception e) {
             AppState.appendLog(ctx, "收款码同步失败：" + e);
-            status = "同步到网站失败，请稍后重新打开收款系统再试。"
+            status = "同步到网站失败，请稍后重新打开收款中心再试。"
                     + "收款码已保存在 APP 里，不会丢。";
         }
         AppState.prefs(ctx).edit()
@@ -783,7 +783,7 @@ public final class PayWatch {
         }
         if (secret(app).isEmpty()) {
             updateEvent(app, event.id, e -> PayOutboxCore.defer(e,
-                    "还没生成密钥，先在收款系统里生成并填到商城后台",
+                    "还没生成密钥，先在收款中心里生成并填到商城后台",
                     System.currentTimeMillis(), 5L * 60_000L));
             warnOnce(app, event,
                     "还没生成密钥，填好后会自动补发确认");
@@ -903,7 +903,7 @@ public final class PayWatch {
             Notify.pay(app,
                     event.channelLabel() + "到账 ¥"
                             + event.amountYuan() + "，还没自动确认",
-                    event.message + "。点开收款系统看待处理记录，"
+                    event.message + "。点开收款中心看待处理记录，"
                             + "或去商城后台手动确认。");
         }
         String line = event.channelLabel() + "到账 ¥"
@@ -1069,7 +1069,7 @@ public final class PayWatch {
         }
         String secret = secret(ctx);
         if (secret.isEmpty()) {
-            return "还没生成密钥，先在收款系统里生成并填到商城后台。";
+            return "还没生成密钥，先在收款中心里生成并填到商城后台。";
         }
         String action = confirm ? "manual_confirm" : "manual_reject";
         String picked = orderNo == null ? "" : orderNo.trim();
@@ -1268,7 +1268,7 @@ public final class PayWatch {
         String secret = secret(ctx);
         if (secret.isEmpty()) {
             return new CallbackResult(
-                    "还没生成密钥，先在收款系统里生成并填到商城后台",
+                    "还没生成密钥，先在收款中心里生成并填到商城后台",
                     false, "", "", false,
                     PayOutboxCore.Outcome.RETRYABLE);
         }
@@ -1335,7 +1335,7 @@ public final class PayWatch {
         String reason = PayOutboxCore.reasonOf(resp);
         if ("ambiguous".equals(reason)) {
             return "有多个同金额订单，分不清是哪一笔，已记录待人工"
-                    + "处理：到收款系统待处理里选订单确认";
+                    + "处理：到收款中心待处理里选订单确认";
         }
         if ("late".equals(reason)) {
             return "订单尾数已过期才到账（迟付），没有自动发卡，"
