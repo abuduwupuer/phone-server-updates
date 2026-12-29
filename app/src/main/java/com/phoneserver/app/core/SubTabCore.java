@@ -39,7 +39,7 @@ public final class SubTabCore {
             case EasyCore.TAB_MY_SITES:
                 return new String[]{"我的网站", "数据库", "域名", "备份"};
             case EasyCore.TAB_TOOLS:
-                return new String[]{"收款", "运行环境", "文件", "记录"};
+                return new String[]{"收款中心", "运行环境", "文件", "监控记录"};
             case EasyCore.TAB_MINE:
                 return new String[]{"常用", "检查", "帮助", "关于"};
             default:
