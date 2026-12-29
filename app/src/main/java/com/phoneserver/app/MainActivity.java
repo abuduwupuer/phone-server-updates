@@ -185,6 +185,8 @@ public class MainActivity extends Activity {
     private TextView dashSummaryText;
     private final TextView[] dashValues = new TextView[8];
     private TextView dashSpeedNote;
+    private TextView dashVisitNote;
+    private TextView historyText;
     private TextView dashStartStopLabel;
     private long dashSlowAt;
     private String dashDbText = "";
@@ -483,8 +485,10 @@ public class MainActivity extends Activity {
 
         LinearLayout metrics = new LinearLayout(this);
         metrics.setPadding(0, dp(6), 0, 0);
-        headSpeed = headerMetric(metrics, "打开速度", true);
-        headVisits = headerMetric(metrics, "今日访问", false);
+        headSpeed = headerMetric(metrics,
+                DashboardCore.LABEL_HEAD_SPEED, true);
+        headVisits = headerMetric(metrics,
+                DashboardCore.LABEL_HEAD_VISITS, false);
         headUptime = headerMetric(metrics, "已运行", false);
         box.addView(metrics);
 
@@ -534,11 +538,15 @@ public class MainActivity extends Activity {
         UiKit.setTextIfChanged(headSpeed, latency > 0
                 ? DashboardCore.formatLatency(latency) : DashboardCore.MISSING);
         if (headSpeedNote != null) {
+            // v3.7.0: rating + when it was measured, so a stale
+            // reading never poses as the current speed.
             UiKit.setTextIfChanged(headSpeedNote, latency > 0
-                    ? DashboardCore.latencyRating(latency) : "");
+                    ? DashboardCore.speedNoteText(latency, "",
+                            ServerService.tunnelLatencyAtMs(),
+                            System.currentTimeMillis()) : "");
         }
         UiKit.setTextIfChanged(headVisits,
-                String.valueOf(VisitStats.today(this)));
+                String.valueOf(VisitStats.todayExternal(this)));
         UiKit.setTextIfChanged(headUptime, running
                 ? DashboardCore.formatUptimeSec(ServerService.uptimeMs() / 1000)
                 : DashboardCore.MISSING);
@@ -1230,8 +1238,10 @@ public class MainActivity extends Activity {
     // Real numbers only: anything we cannot read shows a dash.
     private void buildDashboard(LinearLayout root) {
         LinearLayout card = UiKit.card(this, root, "服务器工作台");
-        String[] names = {"今日 / 总访问", "今日收款", "别人打开的速度",
-                "网站数据", "手机剩余空间", "内存占用", "电量",
+        String[] names = {DashboardCore.LABEL_VISITS,
+                DashboardCore.LABEL_PAY, DashboardCore.LABEL_SPEED,
+                "网站数据", "手机剩余空间",
+                DashboardCore.LABEL_MEMORY, "电量",
                 "最近备份"};
         android.content.res.Configuration cfg = getResources().getConfiguration();
         int cols = cfg.screenWidthDp < 340 || cfg.fontScale >= 1.3f ? 1 : 2;
@@ -1275,15 +1285,15 @@ public class MainActivity extends Activity {
                     cell.addView(dashSpeedNote);
                 }
                 if (i == 0) {
-                    // v2.10.7 counting rule in small print, right
-                    // where the number is.
-                    TextView note = UiKit.label(this,
+                    // Counting rule + local preview count in
+                    // small print, right where the number is.
+                    dashVisitNote = UiKit.label(this,
                             com.phoneserver.app.core.VisitStatsCore
                                     .NOTE,
                             11, false, UiKit.textMuted(this));
-                    note.setPadding(0, dp(2), 0, 0);
-                    note.setSingleLine(false);
-                    cell.addView(note);
+                    dashVisitNote.setPadding(0, dp(2), 0, 0);
+                    dashVisitNote.setSingleLine(false);
+                    cell.addView(dashVisitNote);
                 }
                 line.addView(cell);
             }
@@ -1396,10 +1406,21 @@ public class MainActivity extends Activity {
         if (dashValues[0] == null) return;
         boolean running = ServerService.isRunning();
         // v2.10.7: persistent counts, shown even while stopped.
-        long visitsToday = VisitStats.today(this);
-        long visitsTotal = VisitStats.total(this);
+        // v3.7.0 headline = external visitors; local preview
+        // is shown in the note line, not mixed in.
+        long visitsToday = VisitStats.todayExternal(this);
+        long visitsTotal = VisitStats.totalExternal(this);
+        long visitsLocal = VisitStats.todayLocal(this);
         UiKit.setTextIfChanged(dashValues[0],
                 DashboardCore.visitText(visitsToday, visitsTotal));
+        if (dashVisitNote != null) {
+            UiKit.setTextIfChanged(dashVisitNote,
+                    com.phoneserver.app.core.VisitStatsCore.NOTE
+                            + (visitsLocal > 0
+                                    ? " · 本机打开 " + visitsLocal
+                                            + " 次（不算在内）"
+                                    : ""));
+        }
         com.phoneserver.app.core.PayQrCore.Today today =
                 PayWatch.todaySummary(this);
         UiKit.setTextIfChanged(dashValues[1], today.count + " 笔 · "
@@ -1413,9 +1434,9 @@ public class MainActivity extends Activity {
                 : DashboardCore.MISSING);
         if (dashSpeedNote != null) {
             UiKit.setTextIfChanged(dashSpeedNote, latency > 0
-                    ? DashboardCore.latencyRating(latency)
-                            + (provider == null || provider.isEmpty()
-                                    ? "" : " · " + provider)
+                    ? DashboardCore.speedNoteText(latency, provider,
+                            ServerService.tunnelLatencyAtMs(),
+                            System.currentTimeMillis())
                     : "");
         }
         UiKit.setTextIfChanged(dashSiteText, site == null
@@ -4588,7 +4609,7 @@ public class MainActivity extends Activity {
         srLp.topMargin = dp(16);
         statsRow.setLayoutParams(srLp);
         LinearLayout upBox = statBox("运行时长");
-        LinearLayout reqBox = statBox("今日/总访问");
+        LinearLayout reqBox = statBox("今日/总外部访问");
         LinearLayout bytesBox = statBox("已发送");
         ((LinearLayout.LayoutParams) bytesBox.getLayoutParams()).rightMargin = 0;
         uptimeVal = (TextView) upBox.getTag();
@@ -4880,6 +4901,17 @@ public class MainActivity extends Activity {
                 "单页应用模式（SPA：找不到的路径都打开首页，适合 Vue/React 打包站）", false);
         corsSwitch = addSwitch(cfgCard,
                 "允许跨域访问（CORS：别的网站也能请求这个站点的接口/文件）", false);
+        // v3.7.0 CORS warning: with this on, ANY website a
+        // visitor opens can call this site's APIs from their
+        // browser. Needed only for split front/back ends.
+        TextView corsWarn = UiKit.label(this,
+                "警告：打开跨域后，任何网站都能在访客浏览器里请求"
+                + "这个站点的接口。商城、后台类站点不要开；"
+                + "只有前后端分开部署、接口要给别的域名调用时才开。",
+                12.5f, false, UiKit.warning(this));
+        corsWarn.setPadding(0, dp(4), 0, dp(4));
+        corsWarn.setSingleLine(false);
+        cfgCard.addView(corsWarn);
         sitePasswordSwitch = addSwitch(cfgCard,
                 "这个站点单独设访问密码（覆盖全局密码）", false);
         cfgCard.addView(UiKit.label(this, "站点访问密码（加密保存）",
@@ -4979,6 +5011,24 @@ public class MainActivity extends Activity {
         logRow.addView(logToggleBtn);
         logRow.addView(clearLogBtn);
         logsCard.addView(logRow);
+        // v3.7.0 persisted history (访问/收款/通道/探活/备份/
+        // 异常): survives restarts, newest first, grows with
+        // content like the log box above.
+        TextView historyTitle = UiKit.label(this,
+                "历史事件（访问 / 收款 / 通道 / 探活 / 备份 / 异常）",
+                14, true, UiKit.textPrimary(this));
+        historyTitle.setPadding(0, dp(16), 0, 0);
+        historyTitle.setSingleLine(false);
+        logsCard.addView(historyTitle);
+        historyText = UiKit.label(this, "暂无历史事件", 12, false,
+                UiKit.textMuted(this));
+        historyText.setPadding(0, dp(6), 0, 0);
+        historyText.setSingleLine(false);
+        historyText.setLineSpacing(0, 1.45f);
+        logsCard.addView(historyText);
+        Button historyBtn = UiKit.smallButton(this, "刷新历史事件");
+        historyBtn.setOnClickListener(v -> refreshHistory());
+        logsCard.addView(historyBtn);
         // v2.9.2: the old 使用说明 card under the log made this
         // page long even with no records; that copy lives in
         // 我的→帮助 now, so the record page is just the record.
@@ -6058,6 +6108,14 @@ showTab(EasyCore.TAB_HOME);
                 .append('\n');
         sb.append("备份大小：")
                 .append(HttpServerCore.humanSize(backupZip.length()))
+                .append('\n');
+        // v3.7.0: checksum verification already ran in inspect();
+        // say plainly whether this backup could be verified.
+        sb.append("完整性校验：").append(pv.checksumVerified
+                        ? "已通过（" + pv.checksumEntries
+                                + " 个文件 SHA-256 逐个对上）"
+                        : "旧备份没有校验和，无法核对是否损坏，"
+                                + "恢复后请打开网站确认数据")
                 .append('\n');
         sb.append("数据：").append("mariadb".equals(pv.dbType)
                         ? "数据库（MariaDB）"
@@ -7177,8 +7235,9 @@ showTab(EasyCore.TAB_HOME);
                         "%d:%02d:%02d", upSec / 3600,
                         (upSec % 3600) / 60, upSec % 60));
                 UiKit.setTextIfChanged(requestsVal,
-                        DashboardCore.visitText(VisitStats.today(this),
-                                VisitStats.total(this)));
+                        DashboardCore.visitText(
+                                VisitStats.todayExternal(this),
+                                VisitStats.totalExternal(this)));
                 UiKit.setTextIfChanged(bytesVal, HttpServerCore.humanSize(
                         ServerService.bytesServed()));
             }
@@ -7193,8 +7252,9 @@ showTab(EasyCore.TAB_HOME);
             UiKit.setTextIfChanged(uptimeVal, String.format(Locale.ROOT,
                     "%d:%02d:%02d", upSec / 3600, (upSec % 3600) / 60, upSec % 60));
             UiKit.setTextIfChanged(requestsVal,
-                    DashboardCore.visitText(VisitStats.today(this),
-                            VisitStats.total(this)));
+                    DashboardCore.visitText(
+                            VisitStats.todayExternal(this),
+                            VisitStats.totalExternal(this)));
             UiKit.setTextIfChanged(bytesVal,
                     HttpServerCore.humanSize(ServerService.bytesServed()));
             UiKit.setTextIfChanged(statsText, "");
@@ -7204,8 +7264,9 @@ showTab(EasyCore.TAB_HOME);
             UiKit.setTextIfChanged(startStopBtn, "启动网站");
             UiKit.setTextIfChanged(uptimeVal, "—");
             UiKit.setTextIfChanged(requestsVal,
-                    DashboardCore.visitText(VisitStats.today(this),
-                            VisitStats.total(this)));
+                    DashboardCore.visitText(
+                            VisitStats.todayExternal(this),
+                            VisitStats.totalExternal(this)));
             UiKit.setTextIfChanged(bytesVal, "—");
             String err = ServerService.lastError();
             UiKit.setTextIfChanged(statsText, err != null && !err.isEmpty()
@@ -7508,7 +7569,18 @@ showTab(EasyCore.TAB_HOME);
         }, "site-delete").start();
     }
 
+    private void refreshHistory() {
+        if (historyText == null) return;
+        java.util.List<String> lines = HistoryLog.displayLines(
+                this, 30);
+        UiKit.setTextIfChanged(historyText, lines.isEmpty()
+                ? "暂无历史事件（有人访问、收款到账、通道变化后"
+                        + "会记在这里，重启不丢）"
+                : String.join("\n", lines));
+    }
+
     private void refreshLogs() {
+        refreshHistory();
         if (logText == null) return;
         // v2.9.2: was readLogLines(80) all rendered at once, so
         // the card started out a screenful long even when the
