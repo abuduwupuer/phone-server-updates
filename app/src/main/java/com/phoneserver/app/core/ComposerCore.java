@@ -235,7 +235,7 @@ public final class ComposerCore {
         }
         if (composerPhar == null || !composerPhar.isFile()) {
             return new RunResult(-1, false,
-                    "Composer 还没下载好。在「工具」里点下载 Composer 再试。", tail);
+                    "Composer 还没下载好。在「监控→文件」里点下载 Composer 再试。", tail);
         }
         ProcessBuilder pb = new ProcessBuilder(buildArgv(phpBinary, composerPhar, args));
         pb.directory(workDir);
