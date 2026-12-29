@@ -197,6 +197,9 @@ public class ServerService extends Service {
 
     public static void start(Context ctx) {
         send(ctx, ACTION_START, true);
+        // v4.1.4:开站顺带拉起收款监听，像服务器一样省心。
+        try { PayHeal.ensureConnected(ctx, "启动网站"); }
+        catch (Throwable ignored) { }
     }
 
     public static void stop(Context ctx) {
