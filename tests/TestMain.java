@@ -3133,7 +3133,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"4.1.1\"")
+                                    "android:versionName=\"4.1.2\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3984,9 +3984,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"4.1.1\"")
+                                    "android:versionName=\"4.1.2\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"80\"")
+                                    "android:versionCode=\"81\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4256,6 +4256,32 @@ public class TestMain {
                                     .equals("-¥3.00"),
                     com.phoneserver.app.core.DashboardCore
                             .formatMoneyCents(3650));
+            check("v4.1.2 header pay cell state + note text",
+                    com.phoneserver.app.core.DashboardCore
+                            .LABEL_HEAD_PAY.equals("收款系统")
+                            && com.phoneserver.app.core.DashboardCore
+                                    .headPayStateText(false, true, true)
+                                    .equals("未开启")
+                            && com.phoneserver.app.core.DashboardCore
+                                    .headPayStateText(true, false, true)
+                                    .equals("未授权")
+                            && com.phoneserver.app.core.DashboardCore
+                                    .headPayStateText(true, true, false)
+                                    .equals("监听未连")
+                            && com.phoneserver.app.core.DashboardCore
+                                    .headPayStateText(true, true, true)
+                                    .equals("监听正常")
+                            && com.phoneserver.app.core.DashboardCore
+                                    .headPayNoteText(3650, 3, 0)
+                                    .equals("今日 ¥36.50 · 3 笔")
+                            && com.phoneserver.app.core.DashboardCore
+                                    .headPayNoteText(0, 0, 0)
+                                    .equals("今日 ¥0.00 · 0 笔")
+                            && com.phoneserver.app.core.DashboardCore
+                                    .headPayNoteText(3650, 3, 2)
+                                    .equals("待处理 2 笔"),
+                    com.phoneserver.app.core.DashboardCore
+                            .headPayNoteText(3650, 3, 0));
             check("dashboard latency rating boundaries",
                     com.phoneserver.app.core.DashboardCore
                             .latencyRating(-1).equals("—")
@@ -5326,9 +5352,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"4.1.1\"")
+                            "android:versionName=\"4.1.2\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"80\"")
+                                    "android:versionCode=\"81\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
