@@ -37,6 +37,10 @@ public final class TestReliability {
         syncQueue();
         reconcileHelpers();
         wiring();
+        manualWorkbench();
+        quotaLedger();
+        adaptiveHealth();
+        stage23Wiring();
         System.out.println("TestReliability: " + passed + " checks passed");
     }
 
@@ -351,9 +355,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"3.5.0\"")
-                && manifest.contains("android:versionCode=\"75\""),
-                "version 3.5.0/75");
+        check(manifest.contains("android:versionName=\"3.6.0\"")
+                && manifest.contains("android:versionCode=\"76\""),
+                "version 3.6.0/76");
         String payWatch = read(
                 "app/src/main/java/com/phoneserver/app/PayWatch.java");
         check(payWatch.contains("pay_outbox.txt")
@@ -399,5 +403,243 @@ public final class TestReliability {
 
     private static String read(String path) throws Exception {
         return Files.readString(Path.of(path), StandardCharsets.UTF_8);
+    }
+
+    // ---- v3.6.0 stage 2: manual workbench ----
+    private static void manualWorkbench() {
+        long now = 1700000000000L;
+        // Reason / candidates parsing from shop responses.
+        check("ambiguous".equals(PayOutboxCore.reasonOf(
+                        "{\"matched\":false,\"reason\":\"ambiguous\","
+                        + "\"candidates\":[\"A1\",\"B2\"]}")),
+                "ambiguous reason parsed");
+        check("A1,B2".equals(PayOutboxCore.candidatesOf(
+                        "{\"candidates\":[\"A1\", \"B2\"]}")),
+                "candidates parsed");
+        check("late".equals(PayOutboxCore.reasonOf(
+                        "{\"matched\":false,\"reason\":\"late\"}")),
+                "late reason parsed");
+        check("unmatched".equals(PayOutboxCore.reasonOf(
+                        "{\"matched\":false,\"reason\":\"unmatched\"}")),
+                "unmatched reason parsed");
+        check(PayOutboxCore.classify(
+                        "{\"matched\":false,\"reason\":\"ambiguous\"}")
+                        == PayOutboxCore.Outcome.MANUAL
+                && PayOutboxCore.classify(
+                        "{\"matched\":false,\"reason\":\"late\"}")
+                        == PayOutboxCore.Outcome.MANUAL,
+                "ambiguous/late go manual, never auto-deliver");
+        // MANUAL resend: fresh nonce; FAILED resend: same nonce.
+        PayOutboxCore.Event m = PayOutboxCore.newEvent("wechat",
+                1005, now, "k1", now);
+        PayOutboxCore.applyOutcome(m, PayOutboxCore.Outcome.MANUAL,
+                "歧义", now);
+        m.reason = "ambiguous"; m.candidates = "A1,B2";
+        String oldNonce = m.nonce();
+        PayOutboxCore.resend(m, now + 1000);
+        check(m.state == PayOutboxCore.State.PENDING
+                && !m.nonce().equals(oldNonce)
+                && m.nonce().equals(m.id + "r1")
+                && m.audit.contains("人工重发"),
+                "manual resend fresh nonce + audit");
+        PayOutboxCore.Event f = PayOutboxCore.newEvent("wechat",
+                1005, now, "k2", now);
+        f.state = PayOutboxCore.State.FAILED; f.reason = "failed";
+        String fNonce = f.nonce();
+        PayOutboxCore.resend(f, now);
+        check(f.nonce().equals(fNonce) && f.resendCount == 0,
+                "failed resend keeps nonce (unknown delivery)");
+        // Resolve confirm / reject are terminal + audited.
+        PayOutboxCore.Event c = PayOutboxCore.newEvent("alipay",
+                2005, now, "k3", now);
+        c.state = PayOutboxCore.State.MANUAL; c.reason = "late";
+        PayOutboxCore.resolveConfirmed(c, "ORD9", now);
+        check(c.state == PayOutboxCore.State.RESOLVED && c.terminal()
+                && c.confirmed && "ORD9".equals(c.orderNo)
+                && c.audit.contains("ORD9"),
+                "manual confirm resolves + audit");
+        PayOutboxCore.Event r = PayOutboxCore.newEvent("alipay",
+                2005, now, "k4", now);
+        r.state = PayOutboxCore.State.MANUAL;
+        PayOutboxCore.resolveRejected(r, now);
+        check(r.state == PayOutboxCore.State.RESOLVED
+                && !r.confirmed && "rejected".equals(r.reason),
+                "manual reject resolves, no confirm");
+        // v2 codec roundtrip + v1 backward compat.
+        m.reason = "ambiguous"; m.candidates = "A1,B2";
+        java.util.List<PayOutboxCore.Event> in =
+                new java.util.ArrayList<>();
+        in.add(m); in.add(c);
+        java.util.List<PayOutboxCore.Event> out =
+                PayOutboxCore.decode(PayOutboxCore.encode(in));
+        check(out.size() == 2
+                && "ambiguous".equals(out.get(0).reason)
+                && "A1,B2".equals(out.get(0).candidates)
+                && out.get(0).resendCount == 1
+                && out.get(0).audit.equals(m.audit)
+                && out.get(1).state == PayOutboxCore.State.RESOLVED,
+                "v2 codec roundtrip workbench fields");
+        String v1 = "v1|abc123|wechat|1005|" + now + "|" + now
+                + "|0|" + now + "|MANUAL|0|1|0|order||"
+                + java.util.Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString("没匹配".getBytes(
+                                java.nio.charset.StandardCharsets.UTF_8))
+                + "|\n";
+        java.util.List<PayOutboxCore.Event> old =
+                PayOutboxCore.decode(v1);
+        check(old.size() == 1
+                && old.get(0).state == PayOutboxCore.State.MANUAL
+                && old.get(0).resendCount == 0
+                && old.get(0).nonce().equals("abc123"),
+                "v1 outbox lines from 3.5.0 still decode");
+        // v3 manual signature covers action + order.
+        String body = PayWatchCore.manualBody("vmq_secret",
+                "wechat", 1005, 1700000000L, "nonce1", "ev1",
+                "manual_confirm", "ORD9");
+        check(body.contains("action=manual_confirm")
+                && body.contains("order_no=ORD9")
+                && body.contains("sign=" + PayWatchCore.signV3(
+                        "vmq_secret", "wechat", 1005, 1700000000L,
+                        "nonce1", false, "ev1", "manual_confirm",
+                        "ORD9")),
+                "v3 manual body signed");
+        check(!PayWatchCore.signV3("vmq_secret", "wechat", 1005,
+                        1700000000L, "nonce1", false, "ev1",
+                        "manual_confirm", "ORD9")
+                .equals(PayWatchCore.signV3("vmq_secret", "wechat",
+                        1005, 1700000000L, "nonce1", false, "ev1",
+                        "manual_confirm", "OTHER")),
+                "picked order inside signature");
+    }
+
+    // ---- v3.6.0 stage 3: quota ledger ----
+    private static void quotaLedger() {
+        long now = 1700000000000L;
+        java.util.List<Long> times = new java.util.ArrayList<>();
+        check(TunnelCore.tunnelmoleLedgerWaitMs(times, 0, now) == 0,
+                "empty ledger may attempt");
+        times = TunnelCore.ledgerRecord(times, now);
+        check(TunnelCore.tunnelmoleLedgerWaitMs(times, 0, now)
+                        == TunnelCore.TUNNELMOLE_MIN_INTERVAL_MS,
+                "spacing after attempt");
+        check(TunnelCore.tunnelmoleLedgerWaitMs(times, 0,
+                        now + TunnelCore.TUNNELMOLE_MIN_INTERVAL_MS)
+                        == 0,
+                "spacing expires");
+        // Fill to cap inside the hour: wait until oldest leaves.
+        java.util.List<Long> full = new java.util.ArrayList<>();
+        for (int i = 0; i < TunnelCore.TUNNELMOLE_HOURLY_CAP; i++) {
+            full.add(now - 50L * 60 * 1000 + i * 60_000L);
+        }
+        long wait = TunnelCore.tunnelmoleLedgerWaitMs(full, 0, now);
+        check(wait == 10L * 60 * 1000,
+                "cap wait = oldest leaves window: " + wait);
+        check(TunnelCore.tunnelmoleUsedInHour(full, now)
+                        == TunnelCore.TUNNELMOLE_HOURLY_CAP,
+                "used-in-hour counts cap");
+        check(TunnelCore.tunnelmoleUsedInHour(full,
+                        now + 11L * 60 * 1000)
+                        == TunnelCore.TUNNELMOLE_HOURLY_CAP - 2,
+                "rolling window drops oldest");
+        // Server quota block dominates.
+        check(TunnelCore.tunnelmoleLedgerWaitMs(times,
+                        now + 3600_000L, now) == 3600_000L,
+                "blockedUntil honoured");
+        // Warning thresholds.
+        java.util.List<Long> warn = new java.util.ArrayList<>();
+        for (int i = 0; i < TunnelCore.TUNNELMOLE_WARN_AT; i++) {
+            warn.add(now - i * 60_000L);
+        }
+        check(TunnelCore.tunnelmoleQuotaNote(warn, 0, now)
+                        .contains("额度提醒"),
+                "quota warning at threshold");
+        check(TunnelCore.tunnelmoleQuotaNote(times, 0, now).isEmpty(),
+                "no warning when comfortable");
+        check(TunnelCore.tunnelmoleQuotaNote(times,
+                        now + 1800_000L, now).contains("额度已用完"),
+                "quota exhausted note");
+        // Ledger codec.
+        check(TunnelCore.parseLedger(
+                        TunnelCore.encodeLedger(full)).equals(full)
+                && TunnelCore.parseLedger("junk,,x").isEmpty(),
+                "ledger codec tolerant");
+        // Retry alignment.
+        check(TunnelCore.retryDelayAlignedMs(1, 3600_000L, true)
+                        == TunnelCore.retryDelayMs(1),
+                "early retry not delayed by quota");
+        check(TunnelCore.retryDelayAlignedMs(4, 1800_000L, true)
+                        == 1800_000L,
+                "steady retry aligns to cooldown");
+        check(TunnelCore.retryDelayAlignedMs(4, 1800_000L, false)
+                        == TunnelCore.retryDelayMs(4),
+                "no alignment when warning channels allowed");
+    }
+
+    private static void adaptiveHealth() {
+        check(TunnelCore.healthIntervalMs(1, 100, 3600_000L)
+                        == 15_000L
+                && TunnelCore.healthIntervalMs(2, 100, 3600_000L)
+                        == 10_000L,
+                "failures probe sooner");
+        check(TunnelCore.healthIntervalMs(0, 100, 60_000L)
+                        == 30_000L,
+                "just connected probes at 30s");
+        check(TunnelCore.healthIntervalMs(0, 3000, 3600_000L)
+                        == 45_000L,
+                "slow latency closer eye");
+        check(TunnelCore.healthIntervalMs(0, 100, 3600_000L)
+                        == 120_000L,
+                "stable fast backs off to 120s");
+        check(TunnelCore.healthIntervalMs(0, 100, 300_000L)
+                        == 60_000L,
+                "mid-age 60s");
+        check(TunnelCore.namedRetryable("连接 Cloudflare 超时")
+                && !TunnelCore.namedRetryable(
+                        "域名隧道的 Token 不对或已失效")
+                && TunnelCore.namedRetryDelayMs(1) == 60_000L
+                && TunnelCore.namedRetryDelayMs(9) == 600_000L,
+                "named retry ladder, config errors terminal");
+    }
+
+    private static void stage23Wiring() throws Exception {
+        String payWatch = read(
+                "app/src/main/java/com/phoneserver/app/PayWatch.java");
+        check(payWatch.contains("boundSiteMissing")
+                && payWatch.contains("manualAction")
+                && payWatch.contains("resendEvent")
+                && !payWatch.contains(
+                        "if (site == null) site = store.loadSite"),
+                "bound site deleted: no silent fallback, workbench wired");
+        String ui = read(
+                "app/src/main/java/com/phoneserver/app/PayWatchUi.java");
+        check(ui.contains("待人工处理")
+                && ui.contains("选订单确认")
+                && ui.contains("驳回")
+                && ui.contains("重发"),
+                "workbench UI present");
+        String server = read(
+                "app/src/main/java/com/phoneserver/app/ServerService.java");
+        check(server.contains("tunnelmoleLedgerWaitMs")
+                && server.contains("retryDelayAlignedMs")
+                && server.contains("healthIntervalMs")
+                && server.contains("namedRetryable")
+                && server.contains("tunnel-custom-first-probe"),
+                "ledger + aligned retry + adaptive health + named loop");
+        // Template qrpay.php inside the zip.
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(
+                "app/src/main/assets/templates/faka-app-ready.zip")) {
+            String php = new String(zip.getInputStream(
+                    zip.getEntry("includes/qrpay.php")).readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check(php.contains("VMQ_QUARANTINE_MINUTES")
+                    && php.contains("'reason' => 'ambiguous'")
+                    && php.contains("'reason' => 'late'")
+                    && php.contains("handleManualAction")
+                    && php.contains("manual_confirm")
+                    && php.contains("amount_mismatch"),
+                    "template quarantine/ambiguous/late/manual");
+        }
+        check(read("docs/PAYMENT-MANUAL.md").contains("隔离期"),
+                "manual-handling doc present");
     }
 }
