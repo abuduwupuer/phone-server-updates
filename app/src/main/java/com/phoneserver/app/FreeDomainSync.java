@@ -60,6 +60,31 @@ public final class FreeDomainSync {
                 DomainCore.normalizeDomain(d)).apply();
         QUEUE.reset();
     }
+    /**
+     * v3.7.0 per-install Worker visitor secret: generated once,
+     * Keystore-encrypted, deployed as a Worker binding on sync
+     * and handed to the HTTP engine to verify the signed
+     * real-visitor marker. "" only if generation/storage fails
+     * (then no marker is trusted - safe default).
+     */
+    public static String visitorSecret(Context ctx) {
+        String existing = SecureStore.get(ctx,
+                SecureStore.WORKER_VISITOR_SECRET);
+        if (existing != null && existing.length() >= 32) {
+            return existing;
+        }
+        byte[] raw = new byte[32];
+        new java.security.SecureRandom().nextBytes(raw);
+        StringBuilder sb = new StringBuilder();
+        for (byte b : raw) {
+            sb.append(String.format(Locale.ROOT, "%02x", b & 0xFF));
+        }
+        String secret = sb.toString();
+        return SecureStore.put(ctx,
+                SecureStore.WORKER_VISITOR_SECRET, secret)
+                ? secret : "";
+    }
+
     public static boolean configured(Context c) {
         return !domain(c).isEmpty() && SecureStore.has(c, SECRET);
     }
@@ -262,7 +287,8 @@ public final class FreeDomainSync {
             ensureWorkersSubdomain(acct, token, domain);
             Resp up = reqMultipart("/accounts/" + acct
                     + "/workers/scripts/" + FreeDomainCore.WORKER_NAME,
-                    token, FreeDomainCore.workerMetadata(origin),
+                    token, FreeDomainCore.workerMetadata(origin,
+                            visitorSecret(ctx)),
                     FreeDomainCore.workerScript());
             if (up.code >= 400) {
                 workerErr = FreeDomainCore.plainWorkerError("上传 Worker 脚本", up.code, up.body);
