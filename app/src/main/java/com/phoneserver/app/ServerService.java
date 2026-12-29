@@ -685,7 +685,7 @@ public class ServerService extends Service {
             Notify.system(this, "数据库停了，自动重启没成功",
                     "MariaDB 进程停了且自动重启失败，用到数据库"
                             + "的页面会打不开。打开 APP 重启服务器"
-                            + "再试，记录在工具→记录。");
+                            + "再试，记录在监控→监控记录。");
         }
     }
 
@@ -741,12 +741,10 @@ public class ServerService extends Service {
 
     private synchronized void startCronIfConfigured() {
         stopCron();
-        SiteConfig cfg = cronCfg;
-        if (cfg == null || cronSite == null || cronPhpBin == null) return;
-        if (CronCore.normalizeScript(cfg.cronScript).isEmpty()
-                || CronCore.sanitizeIntervalMin(cfg.cronIntervalMin) <= 0) {
-            return;
-        }
+        // v4.1 stage 2: the scheduler always runs while the
+        // server runs — site cron, capability-centre tasks,
+        // health checks, resource warnings and metric samples
+        // all ride this one 30s tick. Each is opt-in/throttled.
         cronLastRunMs = 0;
         cronExec = java.util.concurrent.Executors
                 .newSingleThreadScheduledExecutor(r -> {
@@ -756,8 +754,16 @@ public class ServerService extends Service {
                 });
         cronExec.scheduleWithFixedDelay(this::runCronTick,
                 20, 30, java.util.concurrent.TimeUnit.SECONDS);
-        AppState.appendLog(this, "定时任务已开启："
-                + CronCore.describe(cfg.cronScript, cfg.cronIntervalMin));
+        SiteConfig cfg = cronCfg;
+        if (cfg != null
+                && !CronCore.normalizeScript(cfg.cronScript).isEmpty()
+                && CronCore.sanitizeIntervalMin(
+                        cfg.cronIntervalMin) > 0) {
+            AppState.appendLog(this, "定时任务已开启："
+                    + CronCore.describe(cfg.cronScript,
+                            cfg.cronIntervalMin));
+        }
+        MetricsStore.writeWidgetSnapshot(this);
     }
 
     private synchronized void stopCron() {
@@ -765,65 +771,115 @@ public class ServerService extends Service {
             cronExec.shutdownNow();
             cronExec = null;
         }
+        MetricsStore.writeWidgetSnapshot(this);
     }
+
+    private long lastResourceWarnMs = 0;
 
     private void runCronTick() {
         try {
+            long now = System.currentTimeMillis();
+            // Metric sample (1/min inside MetricsStore) + widget.
+            MetricsStore.collect(this, false);
+            // Auto health check + resource warnings (opt-in /
+            // transition-only inside CapabilityRunner).
+            CapabilityRunner.maybeHealthCheck(this);
+            if (now - lastResourceWarnMs >= 5 * 60_000L) {
+                lastResourceWarnMs = now;
+                CapabilityRunner.maybeResourceWarn(this);
+            }
             SiteConfig cfg = cronCfg;
             SiteStore.Site site = cronSite;
-            if (cfg == null || site == null || cronPhpBin == null) return;
-            long now = System.currentTimeMillis();
-            if (!CronCore.isDue(cronLastRunMs, cfg.cronIntervalMin, now)) {
+            if (cfg == null || site == null || cronPhpBin == null) {
                 return;
             }
-            File script = CronCore.resolveScript(site.filesDir,
-                    cfg.cronScript);
-            if (script == null) {
-                AppState.appendLog(this, "定时任务脚本不存在："
-                        + cfg.cronScript + "，已跳过本次");
+            if (CronCore.isDue(cronLastRunMs, cfg.cronIntervalMin,
+                    now)
+                    && !CronCore.normalizeScript(cfg.cronScript)
+                            .isEmpty()) {
                 cronLastRunMs = now;
-                return;
+                String line = runPhpScript(cfg.cronScript,
+                        "定时任务");
+                AppState.appendLog(this, line);
             }
-            cronLastRunMs = now;
-            java.util.Map<String, String> env =
-                    new java.util.LinkedHashMap<>();
-            env.putAll(PhpCgiCore.sanitizeEnv(cronEnv));
-            env.put("GATEWAY_INTERFACE", "CGI/1.1");
-            env.put("SERVER_SOFTWARE", "PhoneServer/2.4.0");
-            env.put("REQUEST_METHOD", "GET");
-            env.put("REQUEST_URI", "/" + CronCore.normalizeScript(
-                    cfg.cronScript));
-            env.put("QUERY_STRING", "cron=1");
-            env.put("SCRIPT_NAME", "/" + CronCore.normalizeScript(
-                    cfg.cronScript));
-            env.put("SCRIPT_FILENAME", script.getAbsolutePath());
-            env.put("DOCUMENT_ROOT", site.filesDir.getAbsolutePath());
-            env.put("SERVER_NAME", "localhost");
-            env.put("SERVER_PORT", String.valueOf(AppState.port(this)));
-            env.put("REMOTE_ADDR", "127.0.0.1");
-            env.put("CONTENT_TYPE", "");
-            env.put("CONTENT_LENGTH", "0");
-            env.put("HOME", site.filesDir.getAbsolutePath());
-            env.put("PHONE_SERVER_DATA_DIR", site.dataDir.getAbsolutePath());
-            if (cronCfg != null && cronToken != null) {
-                env.put("PHONE_SERVER_TOKEN", cronToken);
+            // Capability-centre tasks (multiple, named).
+            java.util.List<com.phoneserver.app.core.CapabilityCore
+                    .CronTask> tasks = CapabilityRunner.tasks(this);
+            boolean changed = false;
+            for (com.phoneserver.app.core.CapabilityCore.CronTask t
+                    : tasks) {
+                if (!com.phoneserver.app.core.CapabilityCore
+                        .taskDue(t, now)) {
+                    continue;
+                }
+                t.lastRunMs = now;
+                t.lastResult = runPhpScript(t.script,
+                        "定时任务「" + t.name + "」");
+                AppState.appendLog(this, t.lastResult);
+                changed = true;
             }
-            long t0 = System.currentTimeMillis();
-            PhpCgiCore.Result r = PhpCgiCore.run(cronPhpBin, cronPhpIni,
-                    env, new byte[0],
-                    Math.max(10000, cfg.phpTimeoutSec * 1000L));
-            long ms = System.currentTimeMillis() - t0;
-            String out = new String(r.body,
-                    java.nio.charset.StandardCharsets.UTF_8).trim();
-            if (out.length() > 200) out = out.substring(0, 200) + "…";
-            AppState.appendLog(this, "定时任务 " + cfg.cronScript
-                    + (r.timedOut ? " 超时被停掉"
-                            : " 已运行（状态 " + r.status + "，"
-                                    + ms + "ms）")
-                    + (out.isEmpty() ? "" : " 输出：" + out.replace('\n', ' ')));
+            if (changed) CapabilityRunner.saveTasks(this, tasks);
         } catch (Exception e) {
             AppState.appendLog(this, ErrorCore.plain("定时任务出错", e));
         }
+    }
+
+    /** Run one site PHP script via CGI; returns a log line. */
+    private String runPhpScript(String scriptPath, String label) {
+        SiteConfig cfg = cronCfg;
+        SiteStore.Site site = cronSite;
+        if (cfg == null || site == null || cronPhpBin == null) {
+            return label + " " + scriptPath + " 跳过：PHP 没就绪";
+        }
+        File script = CronCore.resolveScript(site.filesDir,
+                scriptPath);
+        if (script == null) {
+            return label + "脚本不存在：" + scriptPath
+                    + "，已跳过本次";
+        }
+        java.util.Map<String, String> env =
+                new java.util.LinkedHashMap<>();
+        env.putAll(PhpCgiCore.sanitizeEnv(cronEnv));
+        env.put("GATEWAY_INTERFACE", "CGI/1.1");
+        env.put("SERVER_SOFTWARE", "PhoneServer/2.4.0");
+        env.put("REQUEST_METHOD", "GET");
+        env.put("REQUEST_URI", "/"
+                + CronCore.normalizeScript(scriptPath));
+        env.put("QUERY_STRING", "cron=1");
+        env.put("SCRIPT_NAME", "/"
+                + CronCore.normalizeScript(scriptPath));
+        env.put("SCRIPT_FILENAME", script.getAbsolutePath());
+        env.put("DOCUMENT_ROOT", site.filesDir.getAbsolutePath());
+        env.put("SERVER_NAME", "localhost");
+        env.put("SERVER_PORT", String.valueOf(AppState.port(this)));
+        env.put("REMOTE_ADDR", "127.0.0.1");
+        env.put("CONTENT_TYPE", "");
+        env.put("CONTENT_LENGTH", "0");
+        env.put("HOME", site.filesDir.getAbsolutePath());
+        env.put("PHONE_SERVER_DATA_DIR",
+                site.dataDir.getAbsolutePath());
+        if (cronToken != null) {
+            env.put("PHONE_SERVER_TOKEN", cronToken);
+        }
+        long t0 = System.currentTimeMillis();
+        PhpCgiCore.Result r;
+        try {
+            r = PhpCgiCore.run(cronPhpBin, cronPhpIni,
+                    env, new byte[0],
+                    Math.max(10000, cfg.phpTimeoutSec * 1000L));
+        } catch (Exception e) {
+            return label + " " + scriptPath + " 运行出错（已拦下）";
+        }
+        long ms = System.currentTimeMillis() - t0;
+        String out = new String(r.body,
+                java.nio.charset.StandardCharsets.UTF_8).trim();
+        if (out.length() > 200) out = out.substring(0, 200) + "…";
+        return label + " " + scriptPath
+                + (r.timedOut ? " 超时被停掉"
+                        : " 已运行（状态 " + r.status + "，"
+                                + ms + "ms）")
+                + (out.isEmpty() ? ""
+                        : " 输出：" + out.replace('\n', ' '));
     }
 
     private File phpBinary() {
