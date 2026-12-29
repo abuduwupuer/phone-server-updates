@@ -321,8 +321,8 @@ public class TestV41Stage2 {
                 "app/src/main/AndroidManifest.xml");
         check(manifest.contains("StatusWidgetProvider")
                 && manifest.contains("@xml/shortcuts")
-                && manifest.contains("android:versionName=\"4.1.3\"")
-                && manifest.contains("android:versionCode=\"82\""),
+                && manifest.contains("android:versionName=\"4.1.4\"")
+                && manifest.contains("android:versionCode=\"83\""),
                 "manifest widget+shortcuts, version kept");
         String main = read("app/src/main/java/com/phoneserver/"
                 + "app/MainActivity.java");
@@ -365,13 +365,13 @@ public class TestV41Stage2 {
                 && payUi.contains("要你处理的事")
                 && payUi.contains("今天收到")
                 && payUi.contains("foldGroup(root, \"交易记录\"")
-                && payUi.contains("foldGroup(root, \"开通检查\"")
-                && payUi.contains("foldGroup(root, \"设置\"")
+                && payUi.contains("foldGroup(root, \"一键开通\"")
+                && payUi.contains("foldGroup(root, \"高级设置\"")
                 && payUi.indexOf("收款状态")
                         < payUi.indexOf("要你处理的事")
                 && payUi.indexOf("要你处理的事")
                         < payUi.indexOf("今天收到"),
-                "v4.1.3 pay page plain order + folded groups");
+                "v4.1.4 pay page plain order + folded groups");
         check(com.phoneserver.app.core.PayAnalyticsCore
                         .plainStatusLine(false, false, false)
                         .contains("还没打开")
@@ -412,6 +412,125 @@ public class TestV41Stage2 {
                 && capUi.contains("WebDAV")
                 && capUi.contains("插件"),
                 "capability page honest planning");
+
+        // ---- v4.1.4 payment self-heal + one-tap setup ----
+        com.phoneserver.app.core.PayHealCore.Action healA =
+                com.phoneserver.app.core.PayHealCore.nextAction(
+                        true, true, false, 0);
+        check(healA == com.phoneserver.app.core.PayHealCore
+                        .Action.REBIND
+                && com.phoneserver.app.core.PayHealCore.nextAction(
+                        true, true, false, 3)
+                        == com.phoneserver.app.core.PayHealCore
+                                .Action.TOGGLE_COMPONENT
+                && com.phoneserver.app.core.PayHealCore.nextAction(
+                        true, true, false, 4)
+                        == com.phoneserver.app.core.PayHealCore
+                                .Action.NEED_USER
+                && com.phoneserver.app.core.PayHealCore.nextAction(
+                        true, true, true, 0)
+                        == com.phoneserver.app.core.PayHealCore
+                                .Action.NONE
+                && com.phoneserver.app.core.PayHealCore.nextAction(
+                        false, true, false, 0)
+                        == com.phoneserver.app.core.PayHealCore
+                                .Action.NONE
+                && com.phoneserver.app.core.PayHealCore.nextAction(
+                        true, false, false, 0)
+                        == com.phoneserver.app.core.PayHealCore
+                                .Action.NEED_USER,
+                "v4.1.4 heal escalation rebind->toggle->user");
+        check(com.phoneserver.app.core.PayHealCore
+                        .delayBeforeAttempt(0) == 0
+                && com.phoneserver.app.core.PayHealCore
+                        .delayBeforeAttempt(1) == 10_000L
+                && com.phoneserver.app.core.PayHealCore
+                        .delayBeforeAttempt(9)
+                        == com.phoneserver.app.core.PayHealCore
+                                .SLOW_RETRY_MS
+                && com.phoneserver.app.core.PayHealCore.healDue(
+                        100_000L, 0L, 0)
+                && !com.phoneserver.app.core.PayHealCore.healDue(
+                        105_000L, 100_000L, 1),
+                "v4.1.4 heal backoff + slow retry");
+        boolean[] noneDone = new boolean[
+                com.phoneserver.app.core.PaySetupCore.itemCount()];
+        boolean[] noneSkip = new boolean[
+                com.phoneserver.app.core.PaySetupCore.itemCount()];
+        java.util.List<com.phoneserver.app.core.PayHealCore.Step>
+                steps = com.phoneserver.app.core.PayHealCore
+                        .remainingEssentialSteps(noneDone, noneSkip);
+        check(steps.size() == 3
+                && steps.get(0) == com.phoneserver.app.core
+                        .PayHealCore.Step.UPLOAD_QR
+                && steps.get(1) == com.phoneserver.app.core
+                        .PayHealCore.Step.ALLOW_ACCESS
+                && steps.get(2) == com.phoneserver.app.core
+                        .PayHealCore.Step.PASTE_SECRET,
+                "v4.1.4 essential steps only, auto items hidden");
+        boolean[] qrDone = noneDone.clone();
+        qrDone[com.phoneserver.app.core.PaySetupCore.Item
+                .QR_WECHAT.ordinal()] = true;
+        qrDone[com.phoneserver.app.core.PaySetupCore.Item
+                .LISTENER_ACCESS.ordinal()] = true;
+        qrDone[com.phoneserver.app.core.PaySetupCore.Item
+                .SECRET_TESTED.ordinal()] = true;
+        steps = com.phoneserver.app.core.PayHealCore
+                .remainingEssentialSteps(qrDone, noneSkip);
+        check(steps.size() == 1 && steps.get(0)
+                        == com.phoneserver.app.core.PayHealCore
+                                .Step.WECHAT_NOTICE,
+                "v4.1.4 notice step only for uploaded channel");
+        check(com.phoneserver.app.core.PayHealCore.tierOf(
+                        com.phoneserver.app.core.PaySetupCore.Item
+                                .LISTENER_ON)
+                        == com.phoneserver.app.core.PayHealCore
+                                .Tier.AUTO
+                && com.phoneserver.app.core.PayHealCore.tierOf(
+                        com.phoneserver.app.core.PaySetupCore.Item
+                                .BATTERY)
+                        == com.phoneserver.app.core.PayHealCore
+                                .Tier.ADVANCED
+                && com.phoneserver.app.core.PayHealCore.statusLine(
+                        true, true, false, true, false)
+                        .contains("正在自动修复")
+                && com.phoneserver.app.core.PayHealCore.statusLine(
+                        true, true, false, false, true)
+                        .contains("自动修复没成功")
+                && "一键开通收款".equals(
+                        com.phoneserver.app.core.PayHealCore
+                                .fixLabel(false, false, false,
+                                        false, false))
+                && com.phoneserver.app.core.PayHealCore.fixLabel(
+                        true, true, true, false, false).isEmpty(),
+                "v4.1.4 tiers + heal status copy");
+        boolean healCopyClean = true;
+        for (String copy : com.phoneserver.app.core.PayHealCore
+                .allCopy()) {
+            if (com.phoneserver.app.core.EasyCore
+                    .bannedTermIn(copy) != null) {
+                healCopyClean = false;
+            }
+        }
+        check(healCopyClean, "v4.1.4 heal copy no banned terms");
+        String heal = read("app/src/main/java/com/phoneserver/"
+                + "app/PayHeal.java");
+        String listener = read("app/src/main/java/com/phoneserver/"
+                + "app/PayWatchService.java");
+        String boot = read("app/src/main/java/com/phoneserver/"
+                + "app/BootReceiver.java");
+        String centre = read("app/src/main/java/com/phoneserver/"
+                + "app/PayWatchUi.java");
+        check(heal.contains("requestRebind")
+                && heal.contains("COMPONENT_ENABLED_STATE_DISABLED")
+                && heal.contains("startWatchdog")
+                && heal.contains("autoFix")
+                && listener.contains("PayHeal.ensureConnected")
+                && boot.contains("PayHeal.ensureConnected")
+                && centre.contains("高级设置")
+                && centre.contains("View.GONE")
+                && payUi.contains("PayHeal.autoFix"),
+                "v4.1.4 heal wiring + advanced fold");
 
         System.out.println("TestV41Stage2: " + passed
                 + " passed, " + failed + " failed");
