@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.phoneserver.app"
-    android:versionCode="78"
-    android:versionName="4.0.0">
+    android:versionCode="79"
+    android:versionName="4.1.0">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- v2.10.8: network-recovery callback retries a failed
@@ -58,6 +58,10 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="phoneserver" android:host="update" />
             </intent-filter>
+            <!-- v4.1 stage 2: launcher long-press shortcuts -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
             <!-- https fallback (no autoVerify: we do not own the
                  domain yet, so Android shows the app chooser). -->
             <intent-filter>
@@ -116,6 +120,19 @@
         <receiver
             android:name=".NotifyActionReceiver"
             android:exported="false" />
+
+        <!-- v4.1 stage 2: home-screen status widget -->
+        <receiver
+            android:name=".StatusWidgetProvider"
+            android:exported="true"
+            android:label="手机服务器状态">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_status_info" />
+        </receiver>
 
         <receiver
             android:name=".BootReceiver"
