@@ -41,6 +41,11 @@ public final class MigrationManager {
             "smtpFrom", "smtpSecurity", "webAdminPort", "mariaPoolMb",
             "notify_pay", "notify_order", "notify_channel",
             "notify_system", "update_auto_check", "update_wifi_only",
+            // v4.1.6: migratable non-secret config. The fixed
+            // domain NAME and preferred tunnel ride along; the
+            // domain token itself stays in the keystore and must
+            // be re-filled on the new phone (said in the UI).
+            "publicAccess", "preferredTunnel", "freeDomain",
     };
 
     public static List<SiteStore.Site> movableSites(SiteStore store) {
@@ -51,8 +56,26 @@ public final class MigrationManager {
         return out;
     }
 
+    /** Estimated uncompressed size of all movable sites. */
+    public static long estimatedMoveBytes(SiteStore store) {
+        long total = 0;
+        for (SiteStore.Site s : movableSites(store)) {
+            total += Math.max(0, s.totalBytes);
+        }
+        return total;
+    }
+
     public static void exportMovePack(Context ctx, SiteStore store,
                                       OutputStream out, String password)
+            throws Exception {
+        exportMovePack(ctx, store, out, password, null);
+    }
+
+    /** v4.1.6: real progress + cancel through every stage. */
+    public static void exportMovePack(Context ctx, SiteStore store,
+                                      OutputStream out, String password,
+                                      com.phoneserver.app.core
+                                              .BackupCore.Progress progress)
             throws Exception {
         List<SiteStore.Site> sites = movableSites(store);
         if (sites.isEmpty()) {
@@ -67,7 +90,8 @@ public final class MigrationManager {
                         "move-site-" + site.id + "-"
                                 + System.nanoTime() + ".zip");
                 try (OutputStream os = new FileOutputStream(tmp)) {
-                    BackupManager.exportSite(ctx, store, site, os, "move");
+                    BackupManager.exportSite(ctx, store, site, os,
+                            "move", progress);
                 }
                 temps.add(tmp);
                 MigrationCore.SitePack pack = new MigrationCore.SitePack();
@@ -84,7 +108,7 @@ public final class MigrationManager {
             }
             MigrationCore.pack(out, packs, exportSettings(ctx), qrFiles,
                     BackupManager.appVersion(ctx),
-                    System.currentTimeMillis(), password);
+                    System.currentTimeMillis(), password, progress);
             AppState.appendLog(ctx, "已打包换手机搬家包（"
                     + sites.size() + " 个网站"
                     + (password != null && !password.isEmpty()
@@ -137,6 +161,7 @@ public final class MigrationManager {
             case "notify_pay": case "notify_order":
             case "notify_channel": case "notify_system":
             case "update_auto_check": case "update_wifi_only":
+            case "publicAccess":
                 return "Boolean";
             default:
                 return "String";
@@ -190,6 +215,10 @@ public final class MigrationManager {
         public List<String> restoredNames = new ArrayList<>();
         public String verifyText = "";
         public String mariaNote = "";
+        /** v4.1.6 result-list facts for the plain-language summary. */
+        public long restoredBytes;
+        public int payQrFiles;
+        public boolean checksumVerified;
     }
 
     /**
@@ -201,30 +230,74 @@ public final class MigrationManager {
                                                File packFile,
                                                String password)
             throws Exception {
+        return importMovePack(ctx, store, packFile, password, null);
+    }
+
+    public static ImportOutcome importMovePack(Context ctx,
+                                               SiteStore store,
+                                               File packFile,
+                                               String password,
+                                               com.phoneserver.app.core
+                                                       .BackupCore.Progress
+                                                       progress)
+            throws Exception {
         boolean encrypted = MigrationCore.isEncrypted(packFile);
+        // v4.1.6 space precheck: staging needs roughly the pack
+        // itself (decrypted zip) + inner site zips + restored
+        // files. Judge by real free space, say the shortfall.
+        long usable = ctx.getFilesDir().getUsableSpace();
+        String preShort = com.phoneserver.app.core.BackupCore
+                .spaceShortfall(packFile.length() * 2, usable);
+        if (preShort != null) throw new java.io.IOException(preShort);
         File moveZip = new File(ctx.getCacheDir(),
                 "move-import-" + System.nanoTime() + ".zip");
         List<File> temps = new ArrayList<>();
         try {
-            MigrationCore.unpackToZip(packFile, password, moveZip);
-            MigrationCore.Preview pv =
-                    MigrationCore.inspect(moveZip, encrypted);
-            // Validate every inner site backup before restoring any.
+            MigrationCore.unpackToZip(packFile, password, moveZip,
+                    progress);
+            long cap = usable > 0
+                    ? Math.min(MigrationCore.MAX_PACK_UNCOMPRESSED,
+                            usable)
+                    : MigrationCore.MAX_PACK_UNCOMPRESSED;
+            MigrationCore.Preview pv = MigrationCore.inspect(
+                    moveZip, encrypted, cap, progress);
+            // Validate every inner site backup (incl. its own
+            // SHA-256 list) before restoring any of them, so a
+            // damaged pack never half-restores.
+            long[] extracted = {0};
+            long innerTotal = 0;
+            List<com.phoneserver.app.core.BackupCore.Preview>
+                    innerPreviews = new ArrayList<>();
             for (String siteId : pv.siteIds) {
                 File tmp = new File(ctx.getCacheDir(),
                         "move-site-in-" + siteId + "-"
                                 + System.nanoTime() + ".zip");
-                MigrationCore.extractSiteZip(moveZip, siteId, tmp);
-                com.phoneserver.app.core.BackupCore.inspect(tmp);
+                MigrationCore.extractSiteZip(moveZip, siteId, tmp,
+                        progress, extracted, pv.totalBytes);
+                com.phoneserver.app.core.BackupCore.Preview ip =
+                        com.phoneserver.app.core.BackupCore.inspect(
+                                tmp, cap, progress);
+                innerPreviews.add(ip);
+                innerTotal += ip.totalBytes;
                 temps.add(tmp);
+            }
+            String shortfall = com.phoneserver.app.core.BackupCore
+                    .spaceShortfall(innerTotal,
+                            ctx.getFilesDir().getUsableSpace());
+            if (shortfall != null) {
+                throw new java.io.IOException(shortfall);
             }
             ImportOutcome outcome = new ImportOutcome();
             outcome.preview = pv;
+            outcome.restoredBytes = innerTotal;
+            outcome.payQrFiles = pv.payQrFiles;
+            outcome.checksumVerified = pv.checksumVerified;
             StringBuilder maria = new StringBuilder();
             SiteStore.Site first = null;
             for (int i = 0; i < pv.siteIds.size(); i++) {
                 BackupManager.RestoreOutcome r = BackupManager.restore(
-                        ctx, store, temps.get(i), null);
+                        ctx, store, temps.get(i), null, progress,
+                        innerPreviews.get(i));
                 outcome.restoredNames.add(r.site.name);
                 if (first == null) first = r.site;
                 if (r.mariaNote != null && !r.mariaNote.isEmpty()) {
