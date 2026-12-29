@@ -321,8 +321,8 @@ public class TestV41Stage2 {
                 "app/src/main/AndroidManifest.xml");
         check(manifest.contains("StatusWidgetProvider")
                 && manifest.contains("@xml/shortcuts")
-                && manifest.contains("android:versionName=\"4.1.0\"")
-                && manifest.contains("android:versionCode=\"79\""),
+                && manifest.contains("android:versionName=\"4.1.1\"")
+                && manifest.contains("android:versionCode=\"80\""),
                 "manifest widget+shortcuts, version kept");
         String main = read("app/src/main/java/com/phoneserver/"
                 + "app/MainActivity.java");
@@ -333,6 +333,9 @@ public class TestV41Stage2 {
                         + ".showNotifications")
                 && main.contains("轻量动画"),
                 "main entries ai/capability/search/notify/anim");
+        check(main.contains("Phone Server 手机服务器")
+                && main.contains("brandName.setSingleLine(true)"),
+                "brand one compact line, never vertical squeeze");
         check(!main.contains("AiButlerUi.show(this)"),
                 "ai dialog replaced by workspace page");
         String uiKit = read("app/src/main/java/com/phoneserver/"
