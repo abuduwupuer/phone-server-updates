@@ -91,6 +91,74 @@ public final class PayAnalyticsCore {
         }
     }
 
+
+    // ---- v4.1.3 plain-language payment page ----------------------
+    // One sentence a beginner understands, worst problem first.
+    // Same precedence as the header cell: switch off, then
+    // notification access missing, then listener disconnected.
+    public static String plainStatusLine(boolean enabled,
+            boolean accessGranted, boolean listenerConnected) {
+        if (!enabled) return "收款还没打开，顾客付了钱不会自动确认。";
+        if (!accessGranted) return "还没允许 APP 看到账通知，收了钱它也不知道。";
+        if (!listenerConnected) return "收款没连上，暂时听不到到账通知。";
+        return "收款正常，顾客付款后会自动确认，不用你管。";
+    }
+
+    /** Button under the status line; empty when healthy. */
+    public static String plainFixLabel(boolean enabled,
+            boolean accessGranted, boolean listenerConnected) {
+        if (!enabled) return "点这里打开收款";
+        if (!accessGranted) return "点这里去允许";
+        if (!listenerConnected) return "点这里修";
+        return "";
+    }
+
+    public static boolean plainHealthy(boolean enabled,
+            boolean accessGranted, boolean listenerConnected) {
+        return enabled && accessGranted && listenerConnected;
+    }
+
+    /** Plain filter labels for the page (same order as FILTER_*). */
+    public static final String[] PLAIN_FILTER_LABELS = {
+            "全部", "等确认", "自动确认", "已完成", "要你处理", "有问题"};
+
+    /** Plain per-transaction state, no jargon. */
+    public static String plainStateLabel(PayOutboxCore.Event e) {
+        if (e == null) return "";
+        switch (e.state) {
+            case PENDING:
+            case SENDING:
+                return "等商城确认";
+            case DONE:
+                return e.confirmed ? "已自动确认" : "已完成";
+            case RESOLVED:
+                return "已完成（你手动确认的）";
+            case MANUAL:
+                return "要你确认";
+            case FAILED:
+                return "通知商城失败，会自动重试";
+            default:
+                return "";
+        }
+    }
+
+    /** Pending summary in plain words; empty when nothing waits. */
+    public static String plainPendingLine(int waiting, int manual,
+            int failed) {
+        StringBuilder sb = new StringBuilder();
+        if (manual > 0) sb.append("要你确认 ").append(manual).append(" 笔");
+        if (failed > 0) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append("通知商城失败 ").append(failed)
+                    .append(" 笔（会自动重试）");
+        }
+        if (waiting > 0) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append("等商城确认 ").append(waiting).append(" 笔");
+        }
+        return sb.toString();
+    }
+
     // ---- trend (real DONE events only) ---------------------------
 
     public static final class DayBucket {
