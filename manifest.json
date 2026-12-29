@@ -1,17 +1,17 @@
 {
-  "versionCode": 87,
-  "versionName": "4.1.8",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
+  "versionCode": 88,
+  "versionName": "4.1.9",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.8/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk"
   ],
-  "sha256": "b00452c897b1e8d240568cebea23522cf15d0b578da5ac985b2b2cafc2259dce",
-  "size": 127325012,
-  "notes": "收款码大图读不出来修好：正常图片原样保存，多路兜底解码，失败提示写明具体原因。覆盖安装不要卸载。",
+  "sha256": "970de6954a51b165f2201bb56806c9169926fee327727dd7684dc058dc84d6dc",
+  "size": 127333204,
+  "notes": "换手机搬家包全部搬到位：域名和令牌、收款码和密钥、后台自动登录、数据库、全部设置都带走，导入不用重新填，域名自动同步、收款监听自动恢复。密钥用搬家密码加密，不设密码会警告明文风险。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
