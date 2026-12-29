@@ -221,6 +221,54 @@ public final class AppState {
         prefs(ctx).edit().putLong("tunnelmoleLastAttemptAt", atMs).apply();
     }
 
+    /** v3.6.0: rolling 1-hour tunnelmole attempt ledger +
+        server-side quota block. Persisted so a restart cannot
+        reset the quota accounting. The legacy last-attempt
+        value seeds the ledger once for upgrades. */
+    public static java.util.List<Long> tunnelmoleLedger(Context ctx) {
+        String raw = safeString(ctx, "tunnelmoleLedger", "");
+        java.util.List<Long> times =
+                com.phoneserver.app.core.TunnelCore.parseLedger(raw);
+        if (times.isEmpty()) {
+            long last = tunnelmoleLastAttemptAt(ctx);
+            // Old quota push stored a future time; treat it as a
+            // block, not an attempt.
+            if (last > System.currentTimeMillis()) {
+                setTunnelmoleBlockedUntil(ctx, last);
+            } else if (last > 0) {
+                times.add(last);
+            }
+        }
+        return times;
+    }
+    public static void setTunnelmoleLedger(Context ctx,
+                                           java.util.List<Long> times) {
+        prefs(ctx).edit().putString("tunnelmoleLedger",
+                com.phoneserver.app.core.TunnelCore
+                        .encodeLedger(times)).apply();
+    }
+    public static long tunnelmoleBlockedUntil(Context ctx) {
+        try {
+            return prefs(ctx).getLong("tunnelmoleBlockedUntil", 0);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+    public static void setTunnelmoleBlockedUntil(Context ctx, long atMs) {
+        prefs(ctx).edit().putLong("tunnelmoleBlockedUntil", atMs).apply();
+    }
+    /** Quota warning line for UI/notification, "" when fine. */
+    public static String tunnelmoleQuotaNote(Context ctx) {
+        try {
+            return com.phoneserver.app.core.TunnelCore
+                    .tunnelmoleQuotaNote(tunnelmoleLedger(ctx),
+                            tunnelmoleBlockedUntil(ctx),
+                            System.currentTimeMillis());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     /** "free" = auto-generated trycloudflare URL; "custom" = own domain. */
     public static String domainMode(Context ctx) {
         return com.phoneserver.app.core.SettingsCore.sanitizeDomainMode(
