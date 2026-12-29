@@ -43,7 +43,7 @@ import java.util.Locale;
  */
 public final class PayOutboxCore {
 
-    public enum State { PENDING, SENDING, DONE, FAILED, MANUAL }
+    public enum State { PENDING, SENDING, DONE, FAILED, MANUAL, RESOLVED }
 
     /** What one callback attempt's shop response means. */
     public enum Outcome {
@@ -83,10 +83,48 @@ public final class PayOutboxCore {
         public String kind = "";      // order / recharge / ""
         public String orderNo = "";
         public String message = "";   // human result line
+        // v3.6.0 manual workbench (stage 2). reason: unmatched /
+        // ambiguous / late / deliver_failed / failed / rejected /
+        // manual_confirmed / "". candidates: comma-joined order
+        // numbers the shop says could be this money (ambiguous /
+        // late). audit: append-only human trail, one entry per
+        // line, so confirm/reject/resend leave a record.
+        // resendCount: MANUAL resends use a fresh shop nonce
+        // (id + "r" + count) because the original nonce is burned
+        // shop-side as unmatched; FAILED resends keep the nonce.
+        public String reason = "";
+        public String candidates = "";
+        public String audit = "";
+        public int resendCount = 0;
+
+        /** Shop nonce for the next callback attempt. */
+        public String nonce() {
+            return resendCount <= 0 ? id : id + "r" + resendCount;
+        }
+
+        public boolean needsManual() {
+            return state == State.MANUAL || state == State.FAILED;
+        }
+
+        public void addAudit(String entry, long nowMs) {
+            String line = nowMs + " " + (entry == null ? "" : entry.trim());
+            audit = audit == null || audit.isEmpty()
+                    ? line : audit + "\n" + line;
+            // Keep the trail bounded but never drop the newest.
+            String[] lines = audit.split("\n");
+            if (lines.length > 20) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = lines.length - 20; i < lines.length; i++) {
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append(lines[i]);
+                }
+                audit = sb.toString();
+            }
+        }
 
         public boolean terminal() {
             return state == State.DONE || state == State.FAILED
-                    || state == State.MANUAL;
+                    || state == State.MANUAL || state == State.RESOLVED;
         }
 
         public String channelLabel() {
@@ -214,6 +252,9 @@ public final class PayOutboxCore {
                 e.lastError = e.message;
                 if (e.attempts >= MAX_ATTEMPTS) {
                     e.state = State.FAILED;
+                    if (e.reason == null || e.reason.isEmpty()) {
+                        e.reason = "failed";
+                    }
                 } else {
                     e.state = State.PENDING;
                     e.nextRetryAtMs = nowMs + backoffMs(e.attempts);
@@ -241,6 +282,105 @@ public final class PayOutboxCore {
         e.nextRetryAtMs = nowMs;
         e.notified = false;
         e.warned = false;
+    }
+
+    /**
+     * Workbench resend (v3.6.0). MANUAL means the shop already
+     * recorded this nonce as unmatched/ambiguous/late/failed, so
+     * resending the same nonce would only bounce off its
+     * duplicate table: use a fresh nonce so the shop re-matches
+     * (e.g. the order was created after the money arrived).
+     * FAILED means delivery is unknown (network), so the nonce
+     * MUST stay the same or a lost-but-matched callback could
+     * match a second same-amount order.
+     */
+    public static void resend(Event e, long nowMs) {
+        boolean freshNonce = e.state == State.MANUAL;
+        if (freshNonce) e.resendCount++;
+        e.addAudit(freshNonce
+                ? "人工重发（新编号重新匹配，第 " + e.resendCount + " 次）"
+                : "人工重发（原编号，防重复确认）", nowMs);
+        requeue(e, nowMs);
+    }
+
+    /** Workbench: human picked an order and shop confirmed it. */
+    public static void resolveConfirmed(Event e, String orderNo,
+                                        long nowMs) {
+        e.state = State.RESOLVED;
+        e.confirmed = true;
+        e.orderNo = orderNo == null ? "" : orderNo;
+        e.reason = "manual_confirmed";
+        e.message = "已人工确认到订单 " + e.orderNo;
+        e.lastError = "";
+        e.addAudit("人工选订单确认：" + e.orderNo, nowMs);
+    }
+
+    /** Workbench: human rejected (not our money / refunded...). */
+    public static void resolveRejected(Event e, long nowMs) {
+        e.state = State.RESOLVED;
+        e.confirmed = false;
+        e.reason = "rejected";
+        e.message = "已人工驳回（不确认任何订单）";
+        e.lastError = "";
+        e.addAudit("人工驳回", nowMs);
+    }
+
+    /** Plain-Chinese label for a manual reason. */
+    public static String reasonLabel(String reason) {
+        if (reason == null) return "";
+        switch (reason) {
+            case "ambiguous": return "有多个同金额订单，分不清是哪一笔";
+            case "late": return "订单尾数已过期才到账（迟付）";
+            case "deliver_failed": return "匹配到订单但发卡/入账失败";
+            case "unmatched": return "商城没匹配到订单";
+            case "failed": return "多次重试没连上商城";
+            case "rejected": return "已人工驳回";
+            case "manual_confirmed": return "已人工确认";
+            default: return "";
+        }
+    }
+
+    /**
+     * Reason code from a shop response body, "" when none.
+     * Ambiguous/late carry candidate order numbers so the
+     * workbench can offer a pick instead of blind typing.
+     */
+    public static String reasonOf(String resp) {
+        if (resp == null) return "";
+        if (resp.contains("\"reason\":\"ambiguous\"")
+                || resp.contains("\"reason\": \"ambiguous\"")) {
+            return "ambiguous";
+        }
+        if (resp.contains("\"reason\":\"late\"")
+                || resp.contains("\"reason\": \"late\"")) {
+            return "late";
+        }
+        if (resp.contains("deliver_failed")) return "deliver_failed";
+        if (resp.contains("\"matched\":false")
+                || resp.contains("\"matched\": false")) {
+            return "unmatched";
+        }
+        return "";
+    }
+
+    /** Candidate order numbers from "candidates":["A","B"]. */
+    public static String candidatesOf(String resp) {
+        if (resp == null) return "";
+        int i = resp.indexOf("\"candidates\"");
+        if (i < 0) return "";
+        int open = resp.indexOf('[', i);
+        int close = open < 0 ? -1 : resp.indexOf(']', open);
+        if (open < 0 || close < 0) return "";
+        String inside = resp.substring(open + 1, close);
+        StringBuilder sb = new StringBuilder();
+        for (String part : inside.split(",")) {
+            String v = part.trim().replace("\"", "");
+            if (!v.isEmpty() && v.matches("[A-Za-z0-9_-]+")) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(v);
+            }
+        }
+        return sb.toString();
     }
 
     /**
@@ -277,11 +417,13 @@ public final class PayOutboxCore {
     // v1|id|channel|cents|notifyMs|createdMs|attempts|nextRetryMs|
     // state|confirmed|notified|warned|kind|orderNo|b64(message)|
     // b64(lastError)
+    // v2 = v1 fields + |reason|candidates|resendCount|b64(audit)
+    // (v3.6.0 workbench). v1 lines from 3.5.0 still decode.
 
     public static String encode(List<Event> events) {
         StringBuilder sb = new StringBuilder();
         for (Event e : events) {
-            sb.append("v1|").append(e.id)
+            sb.append("v2|").append(e.id)
                     .append('|').append(e.channel)
                     .append('|').append(e.amountCents)
                     .append('|').append(e.notifyTimeMs)
@@ -296,6 +438,10 @@ public final class PayOutboxCore {
                     .append('|').append(safe(e.orderNo))
                     .append('|').append(b64(e.message))
                     .append('|').append(b64(e.lastError))
+                    .append('|').append(safe(e.reason))
+                    .append('|').append(safe(e.candidates))
+                    .append('|').append(e.resendCount)
+                    .append('|').append(b64(e.audit))
                     .append('\n');
         }
         return sb.toString();
@@ -315,7 +461,7 @@ public final class PayOutboxCore {
     private static Event decodeLine(String line) {
         if (line.isEmpty()) return null;
         String[] p = line.split("\\|", -1);
-        if (p.length < 16 || !"v1".equals(p[0])) return null;
+        if (p.length < 16 || !("v1".equals(p[0]) || "v2".equals(p[0]))) return null;
         try {
             Event e = new Event();
             e.id = p[1];
@@ -333,6 +479,13 @@ public final class PayOutboxCore {
             e.orderNo = p[13];
             e.message = unb64(p[14]);
             e.lastError = unb64(p[15]);
+            if (p.length >= 20) {
+                e.reason = p[16];
+                e.candidates = p[17];
+                try { e.resendCount = Integer.parseInt(p[18]); }
+                catch (Exception ignored) { e.resendCount = 0; }
+                e.audit = unb64(p[19]);
+            }
             if (e.id.isEmpty() || e.amountCents <= 0) return null;
             return e;
         } catch (Exception bad) {
