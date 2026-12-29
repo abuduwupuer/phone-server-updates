@@ -241,10 +241,11 @@ public final class PayWatchUi {
         steps.setPadding(0, UiKit.dp(activity, 12), 0, 0);
         root.addView(steps);
 
-        // ---- 3. today + recent receipts ----
-        root.addView(sectionTitle(activity, "收款记录"));
-        TextView todayLine = UiKit.label(activity, "", 14, true,
-                UiKit.textPrimary(activity));
+        // ---- 3. statistics + recent receipts ----
+        root.addView(sectionTitle(activity, "收款统计"));
+        TextView todayLine = UiKit.label(activity, "", 13.5f,
+                false, UiKit.textPrimary(activity));
+        todayLine.setSingleLine(false);
         root.addView(todayLine);
         TextView recordsTitle = UiKit.label(activity, "最近到账记录",
                 14, true, UiKit.textPrimary(activity));
@@ -308,9 +309,19 @@ public final class PayWatchUi {
             secretLine.setText(secret.isEmpty()
                     ? "密钥：还没生成，点「复制密钥」会自动生成"
                     : "密钥（填到商城后台，要一模一样）：\n" + secret);
+            // v3.7.0 statistics block: every number from real
+            // recorded receipts (today auto-confirmed + channel
+            // split, pending-match, callback-failed, anomaly
+            // total, waiting) plus live listening status.
             PayQrCore.Today today = PayWatch.todaySummary(activity);
-            todayLine.setText("今日收款：" + today.count + " 笔，共 ¥"
-                    + today.amountYuan() + "（自动确认成功的）");
+            String listenLine = "监听状态：" + (on
+                    ? (access ? "监听中" : "开关已开但没开通知使用权")
+                    : "未开启")
+                    + "；" + PayWatch.listenerHeartbeatLine();
+            todayLine.setText(com.phoneserver.app.core
+                    .PayOutboxCore.statsText(today,
+                            PayWatch.payStats(activity))
+                    + "\n" + listenLine);
             List<String> rec = com.phoneserver.app.core
                     .ListDisplayCore.nonBlank(
                             PayWatch.records(activity));
@@ -853,7 +864,7 @@ public final class PayWatchUi {
         if (PaySetupCore.allDone(done, skipped)
                 && PaySetupCore.anyChannelReady(done, skipped)) {
             PayQrCore.Today today = PayWatch.todaySummary(ctx);
-            line += "今日已确认 " + today.count + " 笔 ¥"
+            line += "今日自动确认 " + today.count + " 笔 ¥"
                     + today.amountYuan() + "。";
         }
         return line;
