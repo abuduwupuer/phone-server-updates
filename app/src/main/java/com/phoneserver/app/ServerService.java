@@ -147,7 +147,20 @@ public class ServerService extends Service {
         return tunnelState == TunnelState.FAILED
                 && !tunnelRetryNote.isEmpty();
     }
-    public static String tunnelLimitNote() { return tunnelLimitNote; }
+    public static String tunnelLimitNote() {
+        // v3.6.0: quota warning rides along wherever the limit
+        // note is shown (home card, domain page).
+        String quota = quotaNoteCached;
+        if (quota == null || quota.isEmpty()) return tunnelLimitNote;
+        return tunnelLimitNote.isEmpty() ? quota
+                : tunnelLimitNote + "\n" + quota;
+    }
+    private static volatile String quotaNoteCached = "";
+    private void refreshQuotaNote() {
+        try {
+            quotaNoteCached = AppState.tunnelmoleQuotaNote(this);
+        } catch (Throwable ignored) { quotaNoteCached = ""; }
+    }
     public static String tunnelProviderId() { return tunnelProviderId; }
     public static long tunnelLatencyMs() { return tunnelLatencyMs; }
     /** One line: channel + latency rating + prompt-page or not. */
@@ -853,7 +866,23 @@ public class ServerService extends Service {
             // service restart also resumes trying.
             tunnelRetryAttempt++;
             attempt = tunnelRetryAttempt;
-            delay = TunnelCore.retryDelayMs(attempt);
+            // v3.6.0: steady-state retries align to the
+            // tunnelmole cooldown when only no-screen channels
+            // are allowed, instead of waking, skipping it and
+            // failing the same way. Custom-domain retries use
+            // the plain ladder.
+            long moleWait = 0;
+            try {
+                moleWait = TunnelCore.tunnelmoleLedgerWaitMs(
+                        AppState.tunnelmoleLedger(this),
+                        AppState.tunnelmoleBlockedUntil(this),
+                        System.currentTimeMillis());
+            } catch (Throwable ignored) { }
+            delay = isCustomDomainMode(this)
+                    ? TunnelCore.namedRetryDelayMs(attempt)
+                    : TunnelCore.retryDelayAlignedMs(attempt, moleWait,
+                            FreeDomainSync.configured(this));
+            refreshQuotaNote();
             tunnelRetryNote = TunnelCore.retryNote(attempt, delay);
             announce = !tunnelFailureNotified;
             tunnelFailureNotified = true;
@@ -1024,7 +1053,14 @@ public class ServerService extends Service {
             int failures = 0;
             while (tunnelGenCurrent(gen)
                     && tunnelState == TunnelState.ON) {
-                try { Thread.sleep(45000); }
+                // v3.6.0 adaptive interval: soon after connect /
+                // after a failure, relaxed when stable+fast.
+                long age = tunnelConnectedAt > 0
+                        ? System.currentTimeMillis() - tunnelConnectedAt
+                        : -1;
+                long interval = TunnelCore.healthIntervalMs(
+                        failures, tunnelLatencyMs, age);
+                try { Thread.sleep(interval); }
                 catch (InterruptedException e) { return; }
                 if (!tunnelGenCurrent(gen)
                         || tunnelState != TunnelState.ON) return;
@@ -1061,17 +1097,23 @@ public class ServerService extends Service {
                         AppState.appendLog(this,
                                 "当前外网通道连续探活失败，自动换一条通道"
                                 + "（网址会变，记得重新发给别人）…");
-                        Notify.channel(this, "外网通道异常，正在自动切换",
-                                "当前通道（" + tunnelProviderLabel
-                                        + "）连续探活失败，正在自动换一条，"
-                                        + "网址会变，换好后会再通知你。",
+                        boolean custom = "custom".equals(id);
+                        Notify.channel(this, "外网通道异常，正在自动恢复",
+                                custom
+                                        ? "自有域名连续探活失败，正在自动"
+                                                + "重连域名隧道，网址不变。"
+                                        : "当前通道（" + tunnelProviderLabel
+                                                + "）连续探活失败，正在自动"
+                                                + "换一条，网址会变，换好后"
+                                                + "会再通知你。",
                                 tunnelUrl);
                         restartTunnelFromHealth(gen, id);
                         return;
                     }
                 }
-                // 45s cadence: refresh uptime/latency/counts in the
-                // ongoing notification (deduped inside).
+                refreshQuotaNote();
+                // Refresh uptime/latency/counts in the ongoing
+                // notification (deduped inside).
                 updateNotification();
                 } catch (Throwable e) {
                     try {
@@ -1206,10 +1248,27 @@ public class ServerService extends Service {
                 // reruns far more often than that, so space attempts
                 // out (TunnelCore gate) instead of burning the quota.
                 long now = System.currentTimeMillis();
-                long wait = TunnelCore.tunnelmoleWaitMs(
-                        AppState.tunnelmoleLastAttemptAt(this), now);
-                if (wait > 0) return TunnelCore.tunnelmoleCooldownNote(wait);
+                // v3.6.0 rolling 1-hour ledger (cap + spacing +
+                // server quota block), persisted across restarts.
+                java.util.List<Long> ledger =
+                        AppState.tunnelmoleLedger(this);
+                long wait = TunnelCore.tunnelmoleLedgerWaitMs(ledger,
+                        AppState.tunnelmoleBlockedUntil(this), now);
+                refreshQuotaNote();
+                if (wait > 0) {
+                    String note = AppState.tunnelmoleQuotaNote(this);
+                    return note.isEmpty()
+                            ? TunnelCore.tunnelmoleCooldownNote(wait)
+                            : note;
+                }
+                AppState.setTunnelmoleLedger(this,
+                        TunnelCore.ledgerRecord(ledger, now));
                 AppState.setTunnelmoleLastAttemptAt(this, now);
+                refreshQuotaNote();
+                String quotaWarn = AppState.tunnelmoleQuotaNote(this);
+                if (!quotaWarn.isEmpty()) {
+                    AppState.appendLog(this, quotaWarn);
+                }
                 TunnelmoleTunnel mole = new TunnelmoleTunnel(port,
                         new TunnelmoleTunnel.Listener() {
                             public void onClosed(String reason) {
@@ -1227,10 +1286,14 @@ public class ServerService extends Service {
                         if (tunnelmoleTunnel == mole) tunnelmoleTunnel = null;
                     }
                     if (mole.quotaExceeded()) {
-                        // Quota already spent: next try in ~1 hour.
-                        AppState.setTunnelmoleLastAttemptAt(this,
+                        // Server says quota spent: block ~1 hour
+                        // in the ledger, warn visibly.
+                        AppState.setTunnelmoleBlockedUntil(this,
                                 System.currentTimeMillis()
-                                        + 50L * 60 * 1000);
+                                        + 60L * 60 * 1000);
+                        refreshQuotaNote();
+                        AppState.appendLog(this,
+                                AppState.tunnelmoleQuotaNote(this));
                     }
                     mole.close();
                     String msg = e.getMessage();
@@ -1386,8 +1449,9 @@ public class ServerService extends Service {
             boreTunnel = null;
             if (tunnelmoleTunnel != null
                     && tunnelmoleTunnel.quotaExceeded()) {
-                AppState.setTunnelmoleLastAttemptAt(this,
-                        System.currentTimeMillis() + 50L * 60 * 1000);
+                AppState.setTunnelmoleBlockedUntil(this,
+                        System.currentTimeMillis() + 60L * 60 * 1000);
+                refreshQuotaNote();
             }
             tunnelmoleTunnel = null;
             tunnelProcess = null;
@@ -1518,7 +1582,12 @@ public class ServerService extends Service {
                     if (customMode && TunnelCore.isConnectedLine(line)
                             && tunnelGenCurrent(gen)) {
                         gotUrl[0] = true;
+                        boolean recovered;
                         synchronized (ServerService.this) {
+                            recovered = tunnelRetryAttempt > 0;
+                            tunnelRetryAttempt = 0;
+                            tunnelRetryNote = "";
+                            tunnelFailureNotified = false;
                             tunnelState = TunnelState.ON;
                             tunnelUrl = DomainCore.httpsUrl(customDomain);
                             tunnelProviderLabel = "自有域名";
@@ -1531,8 +1600,33 @@ public class ServerService extends Service {
                         AppState.appendLog(ServerService.this,
                                 "外网访问已开启（自有域名，固定网址）："
                                 + tunnelUrl);
-                        announceTunnelUrl(tunnelUrl, "自有域名");
+                        if (recovered) {
+                            lastAnnouncedUrl = tunnelUrl;
+                            Notify.channel(ServerService.this,
+                                    "外网已自动恢复",
+                                    "自有域名隧道已重连：" + tunnelUrl,
+                                    tunnelUrl);
+                        } else {
+                            announceTunnelUrl(tunnelUrl, "自有域名");
+                        }
                         updateNotification();
+                        // v3.6.0: named tunnel gets the same
+                        // identity health loop as free channels
+                        // (it had none: a dead named tunnel looked
+                        // ON forever). Failures restart the named
+                        // tunnel, address unchanged.
+                        Thread probe = new Thread(() -> {
+                            long ms = probePublicUrl(tunnelUrl);
+                            if (tunnelGenCurrent(gen)) {
+                                tunnelHealth = ms >= 0 ? 1 : 0;
+                                tunnelProbeFailures = ms >= 0 ? 0 : 1;
+                                if (ms >= 0) tunnelLatencyMs = ms;
+                                updateNotification();
+                            }
+                        }, "tunnel-custom-first-probe");
+                        probe.setDaemon(true);
+                        probe.start();
+                        startHealthLoop(gen);
                     }
                     String fe = TunnelCore.friendlyError(line);
                     if (fe != null) friendly[0] = fe;
@@ -1583,6 +1677,22 @@ public class ServerService extends Service {
     }
 
     private void failCustomTunnel(int gen, String reason) {
+        // v3.6.0: transient named-tunnel failures retry with
+        // backoff (1/2/5/10 min, network change retries now)
+        // instead of parking FAILED until the user notices.
+        // Config errors (bad token/domain, no component) stay
+        // terminal: retrying cannot fix them.
+        if (TunnelCore.namedRetryable(reason) && isRunning()) {
+            synchronized (this) {
+                if (!tunnelGenCurrent(gen)) return;
+                tunnelState = TunnelState.FAILED;
+            }
+            scheduleTunnelRetry(gen,
+                    "自有域名隧道暂时连不上：" + reason,
+                    "自有域名隧道暂时连不上，正在自动重试，"
+                            + "网址不变。本地服务器还在运行。");
+            return;
+        }
         synchronized (this) {
             if (!tunnelGenCurrent(gen)) return;
             tunnelDesired = false;
