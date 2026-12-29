@@ -1,17 +1,17 @@
 {
-  "versionCode": 58,
-  "versionName": "2.10.9",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
+  "versionCode": 81,
+  "versionName": "4.1.2",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v2.10.9/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.2/phone-server-debug.apk"
   ],
-  "sha256": "71acffc92abe46c44781c2165323ea48add333cdd5a55de0cd4353cd17b859fb",
-  "size": 135664372,
-  "notes": "通知左侧图标彻底去掉绿色来源：删除主题单色图标层、通知图标改用桌面极光图标、通知渠道换新避免系统缓存旧图标",
+  "sha256": "8e0f44d1209a44a74212ce1b1b18b917ed795ddd05a43eb60dad01bd4d7674d6",
+  "size": 127304532,
+  "notes": "4.1.2 工作台顶部卡右侧加收款系统状态小格：未开启/未授权/监听未连/监听正常，下方显示待处理笔数或今日自动确认收款金额与笔数，点小格直进收款页。打开速度/今日外部访问/已运行三列保留。覆盖安装不要卸载，数据保留。",
   "minVersionCode": 40
 }
