@@ -1,7 +1,7 @@
 package com.phoneserver.app.core;
 
 /**
- * v2.9.1: each of the four bottom pages carries a row of small
+ * v2.9.1 (v4.1: five bottom pages): each page carries a row of small
  * tabs at the top. Tapping one shows only that group, so no page
  * is one long scroll. Every existing feature belongs to exactly
  * one small tab; nothing is removed. The last small tab of each
@@ -21,15 +21,22 @@ public final class SubTabCore {
     public static final int SITES_DOMAIN = 2;
     public static final int SITES_BACKUP = 3;
 
-    public static final int TOOLS_PAY = 0;
-    public static final int TOOLS_RUNTIME = 1;
-    public static final int TOOLS_FILES = 2;
-    public static final int TOOLS_LOGS = 3;
+    // v4.1 monitor page absorbs the old tools page: overview on
+    // top, then runtime / files / records. Payment moved to its
+    // own bottom tab (no small tabs there).
+    public static final int MONITOR_OVERVIEW = 0;
+    public static final int MONITOR_RUNTIME = 1;
+    public static final int MONITOR_FILES = 2;
+    public static final int MONITOR_LOGS = 3;
+    public static final int TOOLS_RUNTIME = MONITOR_RUNTIME;
+    public static final int TOOLS_FILES = MONITOR_FILES;
+    public static final int TOOLS_LOGS = MONITOR_LOGS;
 
     public static final int MINE_COMMON = 0;
     public static final int MINE_CHECK = 1;
-    public static final int MINE_HELP = 2;
-    public static final int MINE_ABOUT = 3;
+    public static final int MINE_APPEARANCE = 2;
+    public static final int MINE_HELP = 3;
+    public static final int MINE_ABOUT = 4;
 
     /** Labels for a bottom page (EasyCore TAB_*), in display order. */
     public static String[] labels(int tab) {
@@ -38,10 +45,10 @@ public final class SubTabCore {
                 return new String[]{"工作台", "网址", "向导"};
             case EasyCore.TAB_MY_SITES:
                 return new String[]{"我的网站", "数据库", "域名", "备份"};
-            case EasyCore.TAB_TOOLS:
-                return new String[]{"收款中心", "运行环境", "文件", "监控记录"};
+            case EasyCore.TAB_MONITOR:
+                return new String[]{"概览", "运行环境", "文件", "监控记录"};
             case EasyCore.TAB_MINE:
-                return new String[]{"常用", "检查", "帮助", "关于"};
+                return new String[]{"常用", "检查", "外观", "帮助", "关于"};
             default:
                 return new String[0];
         }
@@ -58,8 +65,11 @@ public final class SubTabCore {
         return index;
     }
 
-    /** Preference key remembering the last small tab of a page. */
+    /** Preference key remembering the last small tab of a page.
+        我的 gained the 外观 tab in v4.1, shifting old indices, so
+        its key is versioned to avoid landing on the wrong group. */
     public static String prefKey(int tab) {
-        return "subtab_" + tab;
+        return tab == EasyCore.TAB_MINE
+                ? "subtab_" + tab + "_v41" : "subtab_" + tab;
     }
 }
