@@ -2248,7 +2248,7 @@ public class TestMain {
                     java.util.Arrays.asList(HelpCore.IDS));
             check("help ids unique + registered",
                     ids.size() == HelpCore.IDS.length
-                            && HelpCore.IDS.length == 31
+                            && HelpCore.IDS.length == 32
                             && ids.stream().allMatch(HelpCore::isRegistered),
                     ids.size() + " ids");
             boolean allCollapsed = true;
@@ -3133,7 +3133,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"4.1.5\"")
+                                    "android:versionName=\"4.1.6\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3984,9 +3984,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"4.1.5\"")
+                                    "android:versionName=\"4.1.6\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"84\"")
+                                    "android:versionCode=\"85\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4715,6 +4715,242 @@ public class TestMain {
                     "wrongRejected=" + wrongRejected);
         }
 
+        // ---- v4.1.6: move pack big/fast/stable ----
+        {
+            // Limits: no small fixed cap; judged by free space.
+            check("v4.1.6 import ceilings are GB-scale, not 5MB",
+                    SiteStore.MAX_TOTAL_UNCOMPRESSED
+                            >= 2L * 1024 * 1024 * 1024
+                            && SiteStore.MAX_SINGLE_FILE
+                            >= 1024L * 1024 * 1024
+                            && com.phoneserver.app.core.MigrationCore
+                                    .MAX_PACK_UNCOMPRESSED
+                            >= 2L * 1024 * 1024 * 1024
+                            && SiteStore.MAX_ENTRIES >= 50000,
+                    "ceilings");
+            check("v4.1.6 progress percent + space shortfall plain",
+                    com.phoneserver.app.core.BackupCore
+                                    .progressPercent(50, 200) == 25
+                            && com.phoneserver.app.core.BackupCore
+                                    .progressPercent(999, 200) == 100
+                            && com.phoneserver.app.core.BackupCore
+                                    .progressPercent(5, 0) == -1
+                            && com.phoneserver.app.core.BackupCore
+                                    .spaceShortfall(100, 10L << 30)
+                                    == null
+                            && com.phoneserver.app.core.BackupCore
+                                    .spaceShortfall(10L << 30, 1L << 30)
+                                    .contains("还差")
+                            && com.phoneserver.app.core.BackupCore
+                                    .isAlreadyCompressed("a/b.zip")
+                            && com.phoneserver.app.core.BackupCore
+                                    .isAlreadyCompressed("x.JPG")
+                            && !com.phoneserver.app.core.BackupCore
+                                    .isAlreadyCompressed("index.php"),
+                    "helpers");
+            java.io.File dir416 = Files.createTempDirectory("move416")
+                    .toFile();
+            SiteStore store416 = new SiteStore(
+                    new java.io.File(dir416, "a"));
+            ByteArrayOutputStream bigZip = new ByteArrayOutputStream();
+            try (ZipOutputStream z = new ZipOutputStream(bigZip)) {
+                add(z, "index.html", "<h1>big shop</h1>");
+                // 12 MB incompressible file: far past any 5 MB cap.
+                z.putNextEntry(new ZipEntry("big.bin"));
+                java.util.Random rnd = new java.util.Random(42);
+                byte[] chunk = new byte[65536];
+                for (int i = 0; i < 192; i++) {
+                    rnd.nextBytes(chunk);
+                    z.write(chunk);
+                }
+                z.closeEntry();
+            }
+            SiteStore.ImportResult imp416 = store416.importZip(
+                    new ByteArrayInputStream(bigZip.toByteArray()),
+                    "big.zip", null);
+            java.io.File siteZip416 = new java.io.File(dir416,
+                    "site.zip");
+            long[] seenDone = {0};
+            com.phoneserver.app.core.BackupCore.Progress prog416 =
+                    (stage, done, total) -> {
+                        if (done > seenDone[0]) seenDone[0] = done;
+                    };
+            com.phoneserver.app.core.BackupCore.ExportOptions opt416 =
+                    new com.phoneserver.app.core.BackupCore
+                            .ExportOptions();
+            opt416.progress = prog416;
+            opt416.progressTotalBytes = 12L * 1024 * 1024;
+            try (java.io.OutputStream os =
+                         new java.io.FileOutputStream(siteZip416)) {
+                store416.exportSiteZip(imp416.site, os, opt416);
+            }
+            com.phoneserver.app.core.MigrationCore.SitePack pack416 =
+                    new com.phoneserver.app.core.MigrationCore
+                            .SitePack();
+            pack416.siteId = imp416.site.id;
+            pack416.siteName = imp416.site.name;
+            pack416.backupZip = siteZip416;
+            java.io.File pack416File = new java.io.File(dir416,
+                    "move416.zip");
+            try (java.io.OutputStream os =
+                         new java.io.FileOutputStream(pack416File)) {
+                com.phoneserver.app.core.MigrationCore.pack(os,
+                        java.util.List.of(pack416),
+                        new java.util.Properties(), java.util.List.of(),
+                        "4.1.6", 1766620800000L, "", prog416);
+            }
+            com.phoneserver.app.core.MigrationCore.Preview pv416 =
+                    com.phoneserver.app.core.MigrationCore.inspect(
+                            pack416File, false,
+                            com.phoneserver.app.core.MigrationCore
+                                    .MAX_PACK_UNCOMPRESSED, prog416);
+            java.io.File inner416 = new java.io.File(dir416,
+                    "inner.zip");
+            com.phoneserver.app.core.MigrationCore.extractSiteZip(
+                    pack416File, imp416.site.id, inner416);
+            SiteStore store416b = new SiteStore(
+                    new java.io.File(dir416, "b"));
+            SiteStore.RestoreResult restored416 =
+                    store416b.restoreBackupZip(inner416, null,
+                            prog416, null);
+            check("v4.1.6 big (>5MB) pack streams, checksums, restores",
+                    pv416.formatVersion == 2 && pv416.checksumVerified
+                            && pv416.totalBytes > 12L * 1024 * 1024
+                            && seenDone[0] > 12L * 1024 * 1024
+                            && new java.io.File(
+                                    restored416.site.filesDir,
+                                    "big.bin").length()
+                            == 12L * 1024 * 1024,
+                    "total=" + pv416.totalBytes);
+            // Tampered pack: rewrite one entry, keep checksums.
+            java.io.File tampered = new java.io.File(dir416,
+                    "tampered.zip");
+            try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(
+                    pack416File);
+                 ZipOutputStream zos = new ZipOutputStream(
+                         new java.io.FileOutputStream(tampered))) {
+                java.util.Enumeration<? extends ZipEntry> en =
+                        zf.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry e = en.nextElement();
+                    zos.putNextEntry(new ZipEntry(e.getName()));
+                    if (e.getName().equals(
+                            com.phoneserver.app.core.MigrationCore
+                                    .SETTINGS)) {
+                        zos.write("pref.port=Integer\\:1\n"
+                                .getBytes(StandardCharsets.UTF_8));
+                    } else {
+                        try (java.io.InputStream in =
+                                     zf.getInputStream(e)) {
+                            in.transferTo(zos);
+                        }
+                    }
+                    zos.closeEntry();
+                }
+            }
+            boolean tamperRejected = false;
+            try {
+                com.phoneserver.app.core.MigrationCore.inspect(
+                        tampered, false);
+            } catch (java.io.IOException e) {
+                tamperRejected = e.getMessage().contains("校验");
+            }
+            check("v4.1.6 checksum mismatch refuses whole import",
+                    tamperRejected, "tamper");
+            // Legacy format-1 pack (no checksums) still imports.
+            java.io.File legacy = new java.io.File(dir416,
+                    "legacy.zip");
+            try (ZipOutputStream zos = new ZipOutputStream(
+                    new java.io.FileOutputStream(legacy))) {
+                java.util.Properties mf = new java.util.Properties();
+                mf.setProperty("format", "1");
+                mf.setProperty("createdAt", "1766620800000");
+                mf.setProperty("appVersion", "4.1.4");
+                mf.setProperty("siteCount", "1");
+                mf.setProperty("site.0.id", imp416.site.id);
+                mf.setProperty("site.0.name", imp416.site.name);
+                zos.putNextEntry(new ZipEntry(
+                        com.phoneserver.app.core.MigrationCore
+                                .MANIFEST));
+                java.io.ByteArrayOutputStream mb =
+                        new java.io.ByteArrayOutputStream();
+                try (java.io.Writer w =
+                             new java.io.OutputStreamWriter(mb,
+                                     StandardCharsets.UTF_8)) {
+                    mf.store(w, "legacy");
+                }
+                zos.write(mb.toByteArray());
+                zos.closeEntry();
+                zos.putNextEntry(new ZipEntry(
+                        com.phoneserver.app.core.MigrationCore
+                                .SETTINGS));
+                zos.write(new byte[0]);
+                zos.closeEntry();
+                zos.putNextEntry(new ZipEntry(
+                        "sites/" + imp416.site.id + ".zip"));
+                Files.copy(siteZip416.toPath(), zos);
+                zos.closeEntry();
+            }
+            com.phoneserver.app.core.MigrationCore.Preview pvLegacy =
+                    com.phoneserver.app.core.MigrationCore.inspect(
+                            legacy, false);
+            check("v4.1.6 legacy format-1 pack still imports",
+                    pvLegacy.formatVersion == 1
+                            && !pvLegacy.checksumVerified
+                            && pvLegacy.siteIds.size() == 1,
+                    "legacy");
+            // Path traversal inside a pack is refused.
+            java.io.File evil = new java.io.File(dir416, "evil.zip");
+            try (ZipOutputStream zos = new ZipOutputStream(
+                    new java.io.FileOutputStream(evil))) {
+                add(zos, "../evil.txt", "x");
+                add(zos, com.phoneserver.app.core.MigrationCore
+                        .MANIFEST, "format=2\n");
+            }
+            boolean evilRejected = false;
+            try {
+                com.phoneserver.app.core.MigrationCore.inspect(
+                        evil, false);
+            } catch (java.io.IOException e) {
+                evilRejected = e.getMessage().contains("不安全");
+            }
+            // Cancel stops packing with a plain message.
+            boolean cancelWorks = false;
+            com.phoneserver.app.core.BackupCore.Progress cancelled =
+                    new com.phoneserver.app.core.BackupCore.Progress() {
+                        public void onProgress(String s, long d,
+                                               long t) { }
+                        public boolean isCancelled() { return true; }
+                    };
+            try (java.io.OutputStream os =
+                         new java.io.FileOutputStream(
+                                 new java.io.File(dir416,
+                                         "cancel.zip"))) {
+                com.phoneserver.app.core.MigrationCore.pack(os,
+                        java.util.List.of(pack416),
+                        new java.util.Properties(), java.util.List.of(),
+                        "4.1.6", 1766620800000L, "", cancelled);
+            } catch (java.io.IOException e) {
+                cancelWorks = e.getMessage().contains("已取消");
+            }
+            check("v4.1.6 traversal refused + cancel stops packing",
+                    evilRejected && cancelWorks,
+                    "evil=" + evilRejected + " cancel=" + cancelWorks);
+            String main416 = Files.readString(Path.of(
+                    "app/src/main/java/com/phoneserver/app/"
+                            + "MainActivity.java"));
+            check("v4.1.6 move UI progress/cancel/result wiring",
+                    main416.contains("class MoveProgress")
+                            && main416.contains("正在打包搬家包")
+                            && main416.contains("正在导入搬家包")
+                            && main416.contains(".writing")
+                            && main416.contains("校验和核对通过")
+                            && main416.contains("move-pack")
+                            && !main416.contains(
+                                    "1024L * 1024 * 1024)"),
+                    "ui416");
+        }
+
         // ---- v2.9.2: lists grow with content, never start long ----
         {
             java.util.List<String> none = java.util.List.of();
@@ -5352,9 +5588,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"4.1.5\"")
+                            "android:versionName=\"4.1.6\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"84\"")
+                                    "android:versionCode=\"85\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
