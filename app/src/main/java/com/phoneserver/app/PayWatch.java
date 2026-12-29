@@ -122,13 +122,35 @@ public final class PayWatch {
                 AppState.phpRuntimeAvailable(ctx));
     }
 
-    /** Bound site, falling back to the current site when unset/gone. */
+    /**
+     * Bound site. v3.6.0: when a site was explicitly bound and
+     * has since been deleted, return null - NEVER silently fall
+     * back to whatever site is current. The old fallback could
+     * sync collection QR codes into, and confirm orders on, a
+     * completely different shop. Only when nothing was ever
+     * bound does the current site act as the default.
+     */
     public static SiteStore.Site boundSite(Context ctx) {
         SiteStore store = store(ctx);
         String id = boundSiteId(ctx);
-        SiteStore.Site site = id.isEmpty() ? null : store.loadSite(id);
-        if (site == null) site = store.loadSite(AppState.currentSiteId(ctx));
-        return site;
+        if (!id.isEmpty()) return store.loadSite(id);
+        return store.loadSite(AppState.currentSiteId(ctx));
+    }
+
+    /** True when an explicitly bound site no longer exists. */
+    public static boolean boundSiteMissing(Context ctx) {
+        String id = boundSiteId(ctx);
+        return !id.isEmpty() && store(ctx).loadSite(id) == null;
+    }
+
+    /** Human line for the missing-binding state, "" when fine. */
+    public static String boundSiteMissingLine(Context ctx) {
+        return boundSiteMissing(ctx)
+                ? "原来绑定的网站已被删除，收款已暂停：不会自动改绑"
+                        + "到当前网站（怕确认错商城的订单）。请点"
+                        + "「选择绑定网站」重新绑定；已收到的到账都"
+                        + "保存在待处理里，不会丢。"
+                : "";
     }
 
     /**
@@ -383,6 +405,9 @@ public final class PayWatch {
         String payee = payee(ctx);
         SiteStore.Site site = boundSite(ctx);
         if (site == null) {
+            if (boundSiteMissing(ctx)) {
+                return boundSiteMissingLine(ctx);
+            }
             return (wechat == null && alipay == null && payee.isEmpty())
                     ? "还没上传收款码。上传后会自动同步到绑定的网站，"
                             + "顾客下单/充值时就能看到。"
@@ -747,6 +772,13 @@ public final class PayWatch {
                     System.currentTimeMillis(), 60_000L));
             return;
         }
+        if (boundSiteMissing(app)) {
+            updateEvent(app, event.id, e -> PayOutboxCore.defer(e,
+                    boundSiteMissingLine(app),
+                    System.currentTimeMillis(), 5L * 60_000L));
+            warnOnce(app, event, boundSiteMissingLine(app));
+            return;
+        }
         if (secret(app).isEmpty()) {
             updateEvent(app, event.id, e -> PayOutboxCore.defer(e,
                     "还没生成密钥，先在收款系统里生成并填到商城后台",
@@ -761,7 +793,8 @@ public final class PayWatch {
         CallbackResult cb;
         try {
             cb = postCallbackOnce(app, event.channel,
-                    event.amountCents, false, event.id);
+                    event.amountCents, false, event.nonce(),
+                    event.id);
         } catch (Throwable t) {
             cb = new CallbackResult("连不上商城：" + t, false,
                     "", "", false, PayOutboxCore.Outcome.RETRYABLE);
@@ -769,7 +802,11 @@ public final class PayWatch {
         final CallbackResult result = cb;
         PayOutboxCore.Event after = updateEvent(app, event.id, e -> {
             e.kind = result.kind;
-            e.orderNo = result.orderNo;
+            if (!result.orderNo.isEmpty()) e.orderNo = result.orderNo;
+            if (!result.reason.isEmpty()) e.reason = result.reason;
+            if (!result.candidates.isEmpty()) {
+                e.candidates = result.candidates;
+            }
             PayOutboxCore.applyOutcome(e, result.outcome,
                     result.message, System.currentTimeMillis());
         });
@@ -921,14 +958,186 @@ public final class PayWatch {
     /** Human lines for MANUAL / FAILED events (manual entry). */
     public static List<String> outboxManualLines(Context ctx) {
         List<String> out = new ArrayList<>();
-        for (PayOutboxCore.Event e : outboxEvents(ctx)) {
-            if (e.state == PayOutboxCore.State.MANUAL
-                    || e.state == PayOutboxCore.State.FAILED) {
-                out.add(e.channelLabel() + " ¥" + e.amountYuan()
-                        + "：" + e.message);
-            }
+        for (PayOutboxCore.Event e : manualEvents(ctx)) {
+            out.add(manualLine(e));
         }
         return out;
+    }
+
+    /** Events waiting in the manual workbench, newest first. */
+    public static List<PayOutboxCore.Event> manualEvents(Context ctx) {
+        List<PayOutboxCore.Event> out = new ArrayList<>();
+        for (PayOutboxCore.Event e : outboxEvents(ctx)) {
+            if (e.needsManual()) out.add(e);
+        }
+        return out;
+    }
+
+    public static String manualLine(PayOutboxCore.Event e) {
+        String label = PayOutboxCore.reasonLabel(e.reason);
+        StringBuilder sb = new StringBuilder();
+        sb.append(e.channelLabel()).append(" ¥").append(e.amountYuan());
+        if (!label.isEmpty()) sb.append("（").append(label).append("）");
+        sb.append("：").append(e.message);
+        if (e.candidates != null && !e.candidates.isEmpty()) {
+            sb.append("。可能是订单：")
+                    .append(e.candidates.replace(",", "、"));
+        }
+        return sb.toString();
+    }
+
+    /** Audit trail lines for one event (workbench detail). */
+    public static List<String> auditLines(PayOutboxCore.Event e) {
+        List<String> out = new ArrayList<>();
+        if (e == null || e.audit == null || e.audit.isEmpty()) {
+            return out;
+        }
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat(
+                "MM-dd HH:mm", Locale.ROOT);
+        for (String line : e.audit.split("\n")) {
+            int sp = line.indexOf(' ');
+            if (sp > 0) {
+                try {
+                    long at = Long.parseLong(line.substring(0, sp));
+                    out.add("[" + fmt.format(new Date(at)) + "] "
+                            + line.substring(sp + 1));
+                    continue;
+                } catch (Exception ignored) { }
+            }
+            out.add(line);
+        }
+        return out;
+    }
+
+    /**
+     * Workbench resend one event. MANUAL gets a fresh shop
+     * nonce (original burned as unmatched), FAILED keeps its
+     * nonce (delivery unknown). Audit-trailed either way.
+     */
+    public static boolean resendEvent(Context ctx, String eventId) {
+        boolean[] done = {false};
+        updateEvent(ctx, eventId, e -> {
+            if (e.needsManual()) {
+                PayOutboxCore.resend(e, System.currentTimeMillis());
+                done[0] = true;
+            }
+        });
+        if (done[0]) {
+            addRecord(ctx, "待处理到账已人工重发");
+            kickOutbox(ctx);
+        }
+        return done[0];
+    }
+
+    /**
+     * Workbench confirm-to-order / reject. Sends the signed
+     * manual action to the shop; only a shop-confirmed answer
+     * resolves the event locally (and counts today for a
+     * confirm). An old-template shop that does not know the
+     * action leaves the event in the workbench with the audit
+     * trail showing the attempt - never a silent local-only
+     * "confirmed" while the shop never delivered.
+     * Blocking; call off-main. Returns a human result line.
+     */
+    public static String manualAction(Context ctx, String eventId,
+                                      boolean confirm,
+                                      String orderNo) {
+        PayOutboxCore.Event event = null;
+        for (PayOutboxCore.Event e : outboxEvents(ctx)) {
+            if (e.id.equals(eventId)) event = e;
+        }
+        if (event == null || !event.needsManual()) {
+            return "这笔已经处理过了，刷新看看。";
+        }
+        if (boundSiteMissing(ctx)) {
+            return boundSiteMissingLine(ctx);
+        }
+        if (!ServerService.isRunning()) {
+            return "网站还没启动，先启动服务器再确认。";
+        }
+        String secret = secret(ctx);
+        if (secret.isEmpty()) {
+            return "还没生成密钥，先在收款系统里生成并填到商城后台。";
+        }
+        String action = confirm ? "manual_confirm" : "manual_reject";
+        String picked = orderNo == null ? "" : orderNo.trim();
+        if (confirm && picked.isEmpty()) {
+            return "先选或填订单号。";
+        }
+        long now = System.currentTimeMillis();
+        updateEvent(ctx, eventId, e -> e.addAudit(confirm
+                ? "人工选订单确认（发送中）：" + picked
+                : "人工驳回（发送中）", now));
+        SiteStore.Site site = boundSite(ctx);
+        int port = callbackPort(ctx, site);
+        String url = "http://127.0.0.1:" + port
+                + PayWatchCore.CALLBACK_PATH;
+        String body = PayWatchCore.manualBody(secret, event.channel,
+                event.amountCents, now / 1000L, event.nonce(),
+                event.id, action, picked);
+        String resp;
+        try {
+            resp = httpPost(url, body);
+        } catch (Exception ex) {
+            String msg = "连不上商城，这笔还留在待处理里，"
+                    + "网站启动后再试。";
+            updateEvent(ctx, eventId,
+                    e -> e.addAudit("人工处理没送达：" + msg,
+                            System.currentTimeMillis()));
+            return msg;
+        }
+        boolean ok = confirm
+                ? (resp.contains("\"matched\":true")
+                        && resp.contains("\"manual\":true"))
+                : resp.contains("\"rejected\":true");
+        if (!ok) {
+            String why = resp.contains("bad_sign")
+                    ? "商城没认这个确认（密钥不一致，或商城还是旧模板"
+                            + "不支持 APP 里选订单确认）。请去商城后台"
+                            + "手动确认这一笔，确认完回来点驳回清掉，"
+                            + "或更新商城模板后再试。"
+                    : resp.contains("amount_mismatch")
+                    ? "这个订单的金额和到账金额对不上，已拦下，"
+                            + "请核对订单号再选。"
+                    : resp.contains("order_not_found")
+                    ? "商城里找不到这个订单号，请核对后再选。"
+                    : resp.contains("order_not_pending")
+                    ? "这个订单已经不是待支付状态了（可能已确认/"
+                            + "已取消），请去商城后台核对。"
+                    : "商城没有确认成功：" + describeResponse(resp, false)
+                            + "。这笔还留在待处理里。";
+            updateEvent(ctx, eventId,
+                    e -> e.addAudit("人工处理未成功：" + why,
+                            System.currentTimeMillis()));
+            addRecord(ctx, event.channelLabel() + "到账 ¥"
+                    + event.amountYuan() + " 人工处理未成功");
+            return why;
+        }
+        long doneAt = System.currentTimeMillis();
+        if (confirm) {
+            updateEvent(ctx, eventId, e -> {
+                e.kind = extract(resp, "qrpay_kind");
+                PayOutboxCore.resolveConfirmed(e, picked, doneAt);
+                e.notified = true;
+            });
+            recordConfirmed(ctx, event.amountCents);
+            String line = event.channelLabel() + "到账 ¥"
+                    + event.amountYuan() + " → 已人工确认到订单 "
+                    + picked;
+            addRecord(ctx, line);
+            AppState.appendLog(ctx, "收款系统：" + line);
+            return "已确认到订单 " + picked
+                    + "，商城已发卡/入账。";
+        }
+        updateEvent(ctx, eventId, e -> {
+            PayOutboxCore.resolveRejected(e, doneAt);
+            e.notified = true;
+        });
+        String line = event.channelLabel() + "到账 ¥"
+                + event.amountYuan() + " → 已人工驳回";
+        addRecord(ctx, line);
+        AppState.appendLog(ctx, "收款系统：" + line);
+        return "已驳回，这笔不再待处理（没有确认任何订单）。";
     }
 
     public static boolean hasRetryableFailed(Context ctx) {
@@ -990,6 +1199,8 @@ public final class PayWatch {
         /** Shop received and processed it (match/duplicate/unmatched). */
         final boolean processed;
         final PayOutboxCore.Outcome outcome;
+        final String reason;
+        final String candidates;
 
         CallbackResult(String message, boolean confirmed,
                        String kind, String orderNo, boolean processed,
@@ -1000,6 +1211,21 @@ public final class PayWatch {
             this.orderNo = orderNo == null ? "" : orderNo;
             this.processed = processed;
             this.outcome = outcome;
+            this.reason = "";
+            this.candidates = "";
+        }
+        CallbackResult(String message, boolean confirmed,
+                       String kind, String orderNo, boolean processed,
+                       PayOutboxCore.Outcome outcome, String reason,
+                       String candidates) {
+            this.message = message;
+            this.confirmed = confirmed;
+            this.kind = kind == null ? "" : kind;
+            this.orderNo = orderNo == null ? "" : orderNo;
+            this.processed = processed;
+            this.outcome = outcome;
+            this.reason = reason == null ? "" : reason;
+            this.candidates = candidates == null ? "" : candidates;
         }
     }
 
@@ -1015,6 +1241,13 @@ public final class PayWatch {
     private static CallbackResult postCallbackOnce(
             Context ctx, String channel, long amountCents,
             boolean test, String eventId) {
+        return postCallbackOnce(ctx, channel, amountCents, test,
+                eventId, eventId);
+    }
+
+    private static CallbackResult postCallbackOnce(
+            Context ctx, String channel, long amountCents,
+            boolean test, String nonce, String eventId) {
         String secret = secret(ctx);
         if (secret.isEmpty()) {
             return new CallbackResult(
@@ -1028,7 +1261,7 @@ public final class PayWatch {
                 + PayWatchCore.CALLBACK_PATH;
         long ts = System.currentTimeMillis() / 1000L;
         String bodyV2 = PayWatchCore.callbackBodyV2(secret, channel,
-                amountCents, ts, eventId, test, eventId);
+                amountCents, ts, nonce, test, eventId);
         try {
             String resp = httpPost(url, bodyV2);
             if (resp != null && resp.contains("bad_sign")) {
@@ -1036,7 +1269,7 @@ public final class PayWatch {
                 // attempt distinguishes the two.
                 long ts2 = System.currentTimeMillis() / 1000L;
                 String legacy = PayWatchCore.callbackBody(secret,
-                        channel, amountCents, ts2, eventId, test);
+                        channel, amountCents, ts2, nonce, test);
                 resp = httpPost(url, legacy);
             }
             PayOutboxCore.Outcome outcome =
@@ -1047,7 +1280,9 @@ public final class PayWatch {
                     !test && outcome
                             == PayOutboxCore.Outcome.CONFIRMED,
                     extract(resp, "qrpay_kind"),
-                    extract(resp, "order_no"), processed, outcome);
+                    extract(resp, "order_no"), processed, outcome,
+                    PayOutboxCore.reasonOf(resp),
+                    PayOutboxCore.candidatesOf(resp));
         } catch (Exception e) {
             AppState.appendLog(ctx, "收款回调失败：" + e);
             return new CallbackResult(
@@ -1079,6 +1314,18 @@ public final class PayWatch {
         }
         if (test && resp.contains("\"test\":true")) {
             return "商城已收到，密钥和网址都对";
+        }
+        String reason = PayOutboxCore.reasonOf(resp);
+        if ("ambiguous".equals(reason)) {
+            return "有多个同金额订单，分不清是哪一笔，已记录待人工"
+                    + "处理：到收款系统待处理里选订单确认";
+        }
+        if ("late".equals(reason)) {
+            return "订单尾数已过期才到账（迟付），没有自动发卡，"
+                    + "已记录待人工处理：核对后在待处理里确认";
+        }
+        if (resp.contains("deliver_failed")) {
+            return "匹配到订单但发卡/入账失败，已记录待人工处理";
         }
         if (resp.contains("\"matched\":false")) {
             return "商城收到但没匹配到订单（金额不对或订单已过期），"
