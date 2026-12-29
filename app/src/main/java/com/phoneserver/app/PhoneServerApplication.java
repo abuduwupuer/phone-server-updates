@@ -8,7 +8,7 @@ import android.content.Context;
  * just MainActivity: boot autostart, foreground-service restart
  * and notification actions can all start the process with no
  * Activity, and a crash there used to leave no evidence in
- * 工具→记录. The previous handler still runs; crashes are
+ * 监控→监控记录. The previous handler still runs; crashes are
  * recorded, never swallowed.
  */
 public class PhoneServerApplication extends Application {
