@@ -3133,7 +3133,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"4.1.6\"")
+                                    "android:versionName=\"4.1.7\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3173,8 +3173,12 @@ public class TestMain {
                             && PayQrCore.validateImage("wechat", "png",
                                     PayQrCore.MAX_IMAGE_BYTES) == null
                             && PayQrCore.validateImage("wechat", "png",
+                                    6L * 1024 * 1024) == null
+                            && PayQrCore.validateImage("wechat", "png",
+                                    50L * 1024 * 1024) == null
+                            && PayQrCore.validateImage("wechat", "png",
                                     PayQrCore.MAX_IMAGE_BYTES + 1)
-                                    .contains("5MB")
+                                    .contains("200MB")
                             && PayQrCore.validateImage("alipay", "", 1024)
                                     .contains("PNG")
                             && PayQrCore.validateImage("wechat", "png", 0)
@@ -3182,6 +3186,36 @@ public class TestMain {
                             && PayQrCore.validateImage("other", "png", 1024)
                                     != null,
                     "");
+            check("v4.1.7 big QR image compresses, never refused",
+                    PayQrCore.MAX_IMAGE_BYTES >= 100L * 1024 * 1024
+                            && PayQrCore.needsCompression(
+                                    6L * 1024 * 1024, 1080, 2400)
+                            && PayQrCore.needsCompression(
+                                    500 * 1024, 4000, 3000)
+                            && !PayQrCore.needsCompression(
+                                    500 * 1024, 1080, 1080)
+                            && PayQrCore.scaledDimensions(4000, 3000)[0]
+                                    == PayQrCore.MAX_STORED_DIMENSION
+                            && PayQrCore.scaledDimensions(4000, 3000)[1]
+                                    == 1200
+                            && PayQrCore.scaledDimensions(800, 600)[0]
+                                    == 800
+                            && PayQrCore.sampleSizeFor(8000, 6000) >= 4
+                            && PayQrCore.sampleSizeFor(1080, 1080) == 1,
+                    "");
+            {
+                String payWatch = Files.readString(Path.of(
+                        "app/src/main/java/com/phoneserver/app/"
+                                + "PayWatch.java"),
+                        StandardCharsets.UTF_8);
+                check("v4.1.7 save path streams + scales + jpeg",
+                        payWatch.contains("streamCapped")
+                                && payWatch.contains("compressToJpeg")
+                                && payWatch.contains("inSampleSize")
+                                && payWatch.contains("applyExifRotation")
+                                && !payWatch.contains("超过 5MB"),
+                        "");
+            }
             check("payqr fixed file names",
                     PayQrCore.privateFileName("wechat", "png")
                                     .equals("wechat.png")
@@ -3984,9 +4018,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"4.1.6\"")
+                                    "android:versionName=\"4.1.7\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"85\"")
+                                    "android:versionCode=\"86\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -5588,9 +5622,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"4.1.6\"")
+                            "android:versionName=\"4.1.7\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"85\"")
+                                    "android:versionCode=\"86\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
