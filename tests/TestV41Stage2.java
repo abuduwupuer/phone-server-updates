@@ -321,8 +321,8 @@ public class TestV41Stage2 {
                 "app/src/main/AndroidManifest.xml");
         check(manifest.contains("StatusWidgetProvider")
                 && manifest.contains("@xml/shortcuts")
-                && manifest.contains("android:versionName=\"4.1.1\"")
-                && manifest.contains("android:versionCode=\"80\""),
+                && manifest.contains("android:versionName=\"4.1.2\"")
+                && manifest.contains("android:versionCode=\"81\""),
                 "manifest widget+shortcuts, version kept");
         String main = read("app/src/main/java/com/phoneserver/"
                 + "app/MainActivity.java");
@@ -336,6 +336,17 @@ public class TestV41Stage2 {
         check(main.contains("Phone Server 手机服务器")
                 && main.contains("brandName.setSingleLine(true)"),
                 "brand one compact line, never vertical squeeze");
+        check(main.contains("buildHeadPayCell()")
+                && main.contains("DashboardCore.LABEL_HEAD_PAY")
+                && main.contains("PayWatch.enabled(this)")
+                && main.contains("PayWatch.listenerConnected()")
+                && main.contains("PayWatch.todaySummary(this)")
+                && main.contains("PayWatch.payStats(this)")
+                && main.contains("stats.waiting + stats.manual"
+                        + " + stats.failed")
+                && main.contains("showTab(EasyCore.TAB_PAY)")
+                && main.contains("收款系统状态，点进收款中心"),
+                "v4.1.2 header pay cell real data + tap to pay centre");
         check(!main.contains("AiButlerUi.show(this)"),
                 "ai dialog replaced by workspace page");
         String uiKit = read("app/src/main/java/com/phoneserver/"
