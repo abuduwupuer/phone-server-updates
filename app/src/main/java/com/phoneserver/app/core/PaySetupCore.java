@@ -181,10 +181,10 @@ public final class PaySetupCore {
         Item first = firstMissing(done, skipped);
         if (first == null) {
             return "收款还差一步：至少上传微信或支付宝一个收款码，"
-                    + "点「收款系统」去传。";
+                    + "点「收款中心」去传。";
         }
         return "收款还没开通完，还差 " + missing + " 项，先做："
-                + first.title + "。点「收款系统」逐项开好。";
+                + first.title + "。点「收款中心」逐项开好。";
     }
 
     /** Steps inside WeChat. Menu names vary slightly by version. */
