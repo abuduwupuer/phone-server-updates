@@ -208,6 +208,68 @@ public final class PayWatchCore {
         return sb.toString();
     }
 
+    // ---- v2 signed callback (v3.5.0) ----
+    // The legacy canonical string did not cover the test flag, so
+    // a captured test callback could be flipped into a real one
+    // (and a real one neutralised) without breaking the signature.
+    // v2 signs channel|cents|ts|nonce|test|eventId. The nonce is
+    // the stable outbox event id, so every retry of one receipt
+    // is the same idempotent callback shop-side, while the
+    // timestamp (and signature) is refreshed per attempt to stay
+    // inside the shop's freshness window.
+    //
+    // Compatibility: shops installed from older templates verify
+    // only the legacy form and answer bad_sign to v2; the sender
+    // then retries once with the legacy body (same nonce), so an
+    // already-running shop keeps auto-confirming after an APP
+    // update. New templates verify v2 whenever event_id is sent.
+
+    /** Canonical v2 string: covers the test flag and event id. */
+    public static String canonicalV2(String channel, long amountCents,
+                                     long timestampSec, String nonce,
+                                     boolean test, String eventId) {
+        return "v2|" + channel + "|" + amountCents + "|" + timestampSec
+                + "|" + nonce + "|" + (test ? "1" : "0")
+                + "|" + (eventId == null ? "" : eventId);
+    }
+
+    public static String signV2(String secret, String channel,
+                                long amountCents, long timestampSec,
+                                String nonce, boolean test,
+                                String eventId) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(
+                    secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] raw = mac.doFinal(canonicalV2(channel, amountCents,
+                    timestampSec, nonce, test, eventId)
+                    .getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte v : raw) sb.append(String.format(Locale.US, "%02x", v));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** v2 form body: test is always sent (0/1) and signed. */
+    public static String callbackBodyV2(String secret, String channel,
+                                        long amountCents,
+                                        long timestampSec, String nonce,
+                                        boolean test, String eventId) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("channel=").append(channel);
+        sb.append("&amount=").append(formatCents(amountCents));
+        sb.append("&amount_cents=").append(amountCents);
+        sb.append("&timestamp=").append(timestampSec);
+        sb.append("&nonce=").append(nonce);
+        sb.append("&event_id=").append(eventId == null ? "" : eventId);
+        sb.append("&test=").append(test ? "1" : "0");
+        sb.append("&sign=").append(signV2(secret, channel, amountCents,
+                timestampSec, nonce, test, eventId));
+        return sb.toString();
+    }
+
     /**
      * Dedupe key for the same receipt delivered twice by Android
      * (notification re-posted / grouped summary). Same channel+amount
