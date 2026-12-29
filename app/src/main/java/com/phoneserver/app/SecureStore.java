@@ -122,6 +122,11 @@ public final class SecureStore {
     public static final String WEBADMIN_TOKEN = "webadmin_token";
     // v2.5.8: V免签 callback shared secret (same value pasted into
     // the shop admin). Encrypted at rest, redacted from logs.
+    // v3.7.0: per-install secret shared with the user's own
+    // Cloudflare Worker to sign the real visitor IP
+    // (VisitorCore). Encrypted at rest, redacted from logs.
+    public static final String WORKER_VISITOR_SECRET =
+            "worker_visitor_secret";
     public static final String PAYWATCH_SECRET = "paywatch_secret";
     // v2.5.5: per-site admin account for auto-login. Both halves are
     // encrypted; the password is never shown back, only masked.
