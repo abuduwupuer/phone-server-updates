@@ -43,6 +43,7 @@ public final class TestReliability {
         stage23Wiring();
         stage45Security();
         stage45Monitoring();
+        aiButler();
         System.out.println("TestReliability: " + passed + " checks passed");
     }
 
@@ -357,9 +358,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"3.7.0\"")
-                && manifest.contains("android:versionCode=\"77\""),
-                "version 3.7.0/77");
+        check(manifest.contains("android:versionName=\"4.0.0\"")
+                && manifest.contains("android:versionCode=\"78\""),
+                "version 4.0.0/78");
         String payWatch = read(
                 "app/src/main/java/com/phoneserver/app/PayWatch.java");
         check(payWatch.contains("pay_outbox.txt")
@@ -1038,5 +1039,157 @@ public final class TestReliability {
                 && payUi.contains("statsText")
                 && payUi.contains("监听状态"),
                 "pay centre statistics wired");
+    }
+
+    // ---- v4.0.0 AI butler: read-only diagnosis ----
+    private static void aiButler() throws Exception {
+        com.phoneserver.app.core.AiDiagCore.Snapshot s =
+                new com.phoneserver.app.core.AiDiagCore.Snapshot();
+        s.appVersion = "4.0.0";
+        s.hasSite = true;
+        s.siteType = "PHP";
+        s.phpVersion = "8.3";
+        s.serverRunning = true;
+        s.tunnelState = "FAILED";
+        s.fixedDomainConfigured = true;
+        s.tunnelVisitorScreen = true;
+        s.dbKind = "mysql";
+        s.mariaRunning = false;
+        s.payEnabled = true;
+        s.payNotificationAccess = false;
+        s.payManual = 2;
+        s.payFailed = 1;
+        s.historyAnomaly24h = 3;
+        s.recentLogs.add("打开 https://secret-shop.example.com/admin"
+                + " 失败 IP 203.0.113.9 token=abc123secretvalue"
+                + " 订单 2026122900012345 金额 ¥88.50"
+                + " 路径 /data/user/0/com.example/files/db.sqlite"
+                + " 邮箱 owner@example.com 电话 13800138000");
+        s.recentEvents.add("[12-29 10:00] 收款 微信到账 ¥10.00"
+                + " https://pay.example.com/notify?key=deadbeefcafe");
+
+        String clean = com.phoneserver.app.core.AiDiagCore
+                .sanitize(s.recentLogs.get(0));
+        check(!clean.contains("secret-shop")
+                && !clean.contains("203.0.113.9")
+                && !clean.contains("abc123secretvalue")
+                && !clean.contains("2026122900012345")
+                && !clean.contains("88.50")
+                && !clean.contains("/data/user")
+                && !clean.contains("owner@example.com")
+                && !clean.contains("13800138000"),
+                "sanitize strips url/ip/secret/order/amount/path/mail/phone");
+
+        String prompt = com.phoneserver.app.core.AiDiagCore
+                .buildPrompt(s, com.phoneserver.app.core.AiDiagCore
+                        .CAT_ALL);
+        check(prompt.contains("只读") && prompt.contains("绝不声称")
+                && prompt.contains("待人工")
+                && !prompt.contains("secret-shop")
+                && !prompt.contains("example.com")
+                && !prompt.contains("¥10.00")
+                && !prompt.contains("deadbeefcafe"),
+                "prompt whitelist + sanitized, no identifiers/secrets");
+
+        String local = com.phoneserver.app.core.AiDiagCore
+                .localReport(s, com.phoneserver.app.core.AiDiagCore
+                        .CAT_ALL);
+        check(local.contains("外网通道连不上")
+                && local.contains("固定域名落到了警告页通道")
+                && local.contains("MariaDB 没运行")
+                && local.contains("没给通知使用权")
+                && local.contains("待人工处理")
+                && local.contains("你来操作")
+                && local.contains("只读诊断"),
+                "local rules hit tunnel/domain/db/pay from real state");
+        String payOnly = com.phoneserver.app.core.AiDiagCore
+                .localReport(s, com.phoneserver.app.core.AiDiagCore
+                        .CAT_PAYMENT);
+        check(payOnly.contains("收款") && !payOnly.contains("MariaDB 没运行"),
+                "category filter keeps payment diagnosis focused");
+        com.phoneserver.app.core.AiDiagCore.Snapshot ok =
+                new com.phoneserver.app.core.AiDiagCore.Snapshot();
+        ok.hasSite = true; ok.serverRunning = true;
+        ok.tunnelState = "ON"; ok.dbKind = "sqlite";
+        ok.payEnabled = true; ok.payNotificationAccess = true;
+        ok.payListenerConnected = true;
+        check(com.phoneserver.app.core.AiDiagCore.localReport(ok,
+                        com.phoneserver.app.core.AiDiagCore.CAT_ALL)
+                        .contains("正常"),
+                "healthy state reports normal, never empty");
+        check(com.phoneserver.app.core.AiDiagCore.localReport(null,
+                        null).contains("本地规则诊断"),
+                "null snapshot still answers locally");
+
+        check(com.phoneserver.app.core.AiDiagCore.normalizeApiUrl(
+                        "https://api.example.com/v1")
+                        .equals("https://api.example.com/v1/chat/completions")
+                && com.phoneserver.app.core.AiDiagCore.normalizeApiUrl(
+                        "https://api.example.com/v1/chat/completions/")
+                        .endsWith("/chat/completions")
+                && com.phoneserver.app.core.AiDiagCore.normalizeApiUrl(
+                        "http://127.0.0.1:11434/v1")
+                        .startsWith("http://127.0.0.1")
+                && com.phoneserver.app.core.AiDiagCore.normalizeApiUrl(
+                        "http://api.example.com/v1").isEmpty()
+                && com.phoneserver.app.core.AiDiagCore.normalizeApiUrl(
+                        "https://user:pass@api.example.com/v1").isEmpty(),
+                "api url https-only, loopback http, no credentials");
+        String req = com.phoneserver.app.core.AiDiagCore
+                .buildRequestJson("model-x", "诊断 \"引号\" 与\\斜杠");
+        check(req.contains("\"model\":\"model-x\"")
+                && req.contains("\\\"引号\\\"")
+                && req.contains("只读诊断助手"),
+                "request json escaped + read-only system prompt");
+        String resp = "{\"choices\":[{\"message\":{\"content\":"
+                + "\"第一行\\n第二行 \\u4e2d\\u6587\"}}]}";
+        check(com.phoneserver.app.core.AiDiagCore.parseResponse(resp)
+                        .equals("第一行\n第二行 中文")
+                && com.phoneserver.app.core.AiDiagCore
+                        .parseResponse("{}").isEmpty()
+                && com.phoneserver.app.core.AiDiagCore
+                        .parseResponse(null).isEmpty(),
+                "response content parsed, junk tolerated");
+
+        String ui = read("app/src/main/java/com/phoneserver/app"
+                + "/AiButlerUi.java");
+        check(ui.contains("PREF_ENABLED")
+                && ui.contains("safeBoolean(a, PREF_ENABLED, false)")
+                && ui.contains("SecureStore.AI_BUTLER_KEY")
+                && ui.contains("本地规则诊断")
+                && ui.contains("setInstanceFollowRedirects(false)")
+                && ui.contains("READ_ONLY_WHITELIST"),
+                "butler default off, keystore key, local-first, no redirect leak");
+        check(!ui.contains("ServerService.start")
+                && !ui.contains("ServerService.stop")
+                && !ui.contains("ServerService.restart")
+                && !ui.contains("tunnelOn") && !ui.contains("tunnelOff")
+                && !ui.contains("PayWatch.secret")
+                && !ui.contains("manualAction")
+                && !ui.contains("regenerateSecret")
+                && !ui.contains("FreeDomainSync.domain")
+                && !ui.contains("AppState.password"),
+                "butler executes nothing and reads no other secret");
+        String secure = read("app/src/main/java/com/phoneserver/app"
+                + "/SecureStore.java");
+        check(secure.contains("AI_BUTLER_KEY"),
+                "ai key name in keystore store");
+        String main = read("app/src/main/java/com/phoneserver/app"
+                + "/MainActivity.java");
+        check(main.contains("AI 智能管家")
+                && main.contains("AiButlerUi.show(this)")
+                && main.contains("\"收款中心\"")
+                && main.contains("\"监控记录\"")
+                && main.contains("服务器工作台"),
+                "workbench/pay/monitor/butler entries wired");
+        check(com.phoneserver.app.core.UiPalette.DARK_BG_TOP
+                        == 0xFF0C0D0D
+                && com.phoneserver.app.core.UiPalette.DARK_ACCENT
+                        == 0xFF22D3EE
+                && com.phoneserver.app.core.UiPalette
+                        .GRADIENT_SIGNATURE[0]
+                        == com.phoneserver.app.core.UiPalette
+                                .GRADIENT_SIGNATURE[1],
+                "dark cyan restrained, flat no gradient");
     }
 }
