@@ -342,6 +342,29 @@ public final class HttpServerCore {
                         "请求同时带了两种长度声明，已拒绝。", false);
                 out.flush(); return keepAliveTl.get();
             }
+            // v3.5.0 tunnel identity probe: a fixed path only this
+            // server answers, with a fixed marker. Answered before
+            // the access password, the Java proxy and visit
+            // counting, so the health check proves "the tunnel
+            // reached this phone's server" even for password /
+            // Java sites, and never inflates visit counts. It
+            // reveals nothing but the marker itself.
+            if (("GET".equals(method) || "HEAD".equals(method))
+                    && TunnelCore.isProbePath(rawTarget)) {
+                status = 200;
+                pathForLog = TunnelCore.PROBE_PATH;
+                byte[] marker = (TunnelCore.PROBE_MARKER + "\n")
+                        .getBytes(StandardCharsets.UTF_8);
+                writeHead(out, 200, "text/plain; charset=utf-8",
+                        marker.length, "HEAD".equals(method),
+                        TunnelCore.PROBE_HEADER + ": "
+                                + TunnelCore.PROBE_MARKER
+                                + "\r\nCache-Control: no-store");
+                if (!"HEAD".equals(method)) out.write(marker);
+                responseBytes[0] = marker.length;
+                out.flush();
+                return false;
+            }
             requestCount.incrementAndGet();
             if (config.visitObserver != null) {
                 try {
