@@ -117,12 +117,17 @@ public class MainActivity extends Activity {
     private DomainUi domainUi;
     private PhpUi phpUi;
 
-    private final LinearLayout[] panels = new LinearLayout[9];
-    private final boolean[] panelBuilt = new boolean[9];
+    private final LinearLayout[] panels = new LinearLayout[13];
+    private final boolean[] panelBuilt = new boolean[13];
     private String lastStatusSig;
-    private final LinearLayout[] tabItems = new LinearLayout[9];
-    private final UiKit.IconView[] tabIcons = new UiKit.IconView[9];
-    private final TextView[] tabLabels = new TextView[9];
+    private final LinearLayout[] tabItems = new LinearLayout[13];
+    private final UiKit.IconView[] tabIcons = new UiKit.IconView[13];
+    private final TextView[] tabLabels = new TextView[13];
+    // v4.1 stage 2 sub-pages + professional pay/monitor pages.
+    private PayCenterUi payCenterUi;
+    private MonitorCenterUi monitorCenterUi;
+    private CapabilityUi capabilityUi;
+    private int subPageReturnTab = EasyCore.TAB_HOME;
     private LinearLayout navItemsRow;
     private UiKit.PulseDot headDot;
     private TextView headState, headSite, headSpeed, headSpeedNote, headVisits, headUptime;
@@ -183,7 +188,26 @@ public class MainActivity extends Activity {
     // v2.8 server workbench dashboard + house ad slots.
     private TextView dashSiteText;
     private TextView dashSummaryText;
-    private final TextView[] dashValues = new TextView[8];
+    private final TextView[] dashValues = new TextView[12];
+    private final TextView[] dashNotes = new TextView[12];
+    // v4.1 workbench hero + overview cards.
+    private UiKit.ServerVisualView heroVisual;
+    private TextView heroStateText;
+    private TextView heroErrorText;
+    private Button heroStartBtn;
+    private Button heroManageBtn;
+    private Button heroStopBtn;
+    private TextView sitesOverviewText;
+    private TextView payOverviewText;
+    private TextView aiOverviewText;
+    private long cpuSampleAt;
+    private long cpuSampleMs;
+    private String cpuText = "";
+    private String networkText = "";
+    // v4.1 payment / monitor page framework values.
+    private TextView payPageText;
+    private TextView payPageAnomalyText;
+    private TextView monitorPageText;
     private TextView dashSpeedNote;
     private TextView dashVisitNote;
     private TextView historyText;
@@ -263,6 +287,10 @@ public class MainActivity extends Activity {
             // the refresh does file checks.
             tickCount++;
             try {
+            if (tickCount % 60 == 0) {
+                // Real metric sample (1/min) + widget snapshot.
+                MetricsStore.collect(MainActivity.this, false);
+            }
             refreshHeader(); // top bar stays live on every tab
             if (currentTab == 0 || currentTab == EasyCore.TAB_HOME) {
                 refreshStatus();
@@ -276,9 +304,13 @@ public class MainActivity extends Activity {
             } else if (currentTab == EasyCore.TAB_MY_SITES
                     && domainUi != null) {
                 domainUi.refresh();
-            } else if (currentTab == EasyCore.TAB_TOOLS
-                    && toolsUi != null && tickCount % 5 == 0) {
-                toolsUi.refresh();
+            } else if (currentTab == EasyCore.TAB_PAY
+                    && tickCount % 5 == 0) {
+                refreshPayPage();
+            } else if (currentTab == EasyCore.TAB_MONITOR
+                    && tickCount % 5 == 0) {
+                if (toolsUi != null) toolsUi.refresh();
+                refreshMonitorPage();
             } else if (currentTab == EasyCore.TAB_MINE
                     && tickCount % 5 == 0) {
                 refreshUpdateCards();
@@ -299,7 +331,7 @@ public class MainActivity extends Activity {
     };
 
     /**
-     * v2.10.1: record uncaught crashes into 工具→记录 before the
+     * v2.10.1: record uncaught crashes into 监控→监控记录 before the
      * system kills the process, so a crash leaves evidence the
      * user can screenshot instead of vanishing silently. The
      * previous handler still runs (we do not swallow crashes).
@@ -313,6 +345,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        UiKit.applyAppTheme(this);
         installCrashLogger();
         store = new SiteStore(getFilesDir(), AppState.phpRuntimeAvailable(this),
                     AppState.javaRuntimeAvailable(this));
@@ -354,6 +387,7 @@ public class MainActivity extends Activity {
         handler.postDelayed(() -> {
             if (alive() && accountOverlay == null) {
                 handleUpdateIntent(getIntent());
+                handleOpenPageIntent(getIntent());
             }
         }, 600);
     }
@@ -378,6 +412,13 @@ public class MainActivity extends Activity {
     /** Back from another tab returns to 首页 instead of leaving the app. */
     @Override
     public void onBackPressed() {
+        if (accountOverlay == null
+                && (currentTab == EasyCore.PANEL_AI_WORKSPACE
+                        || currentTab == EasyCore.PANEL_CAPABILITY
+                        || currentTab == 0)) {
+            showTab(subPageReturnTab);
+            return;
+        }
         if (accountOverlay == null && currentTab != EasyCore.TAB_HOME) {
             showTab(EasyCore.TAB_HOME);
             return;
@@ -389,7 +430,10 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (accountOverlay == null) handleUpdateIntent(intent);
+        if (accountOverlay == null) {
+            handleUpdateIntent(intent);
+            handleOpenPageIntent(intent);
+        }
     }
 
     @Override
@@ -454,12 +498,15 @@ public class MainActivity extends Activity {
 
     // ---- UI construction -------------------------------------------------
 
-    /** Top bar: live site state, visible on every tab. Tap = 首页. */
+    /** Brand bar (v4.1): logo, Phone Server, version, live state,
+        notification + settings entries; metrics row below keeps
+        speed value + rating, today's external visits, uptime. */
     private View buildStatusHeader() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(10), dp(14), dp(10));
-        box.setBackground(UiKit.glass(this, 12));
+        box.setBackground(UiKit.glassStrong(this, 22));
+        box.setElevation(dp(3));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -468,20 +515,64 @@ public class MainActivity extends Activity {
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView logo = UiKit.logoView(this, 42);
+        logo.setContentDescription("Phone Server 标志，点回工作台");
+        logo.setClickable(true);
+        logo.setFocusable(true);
+        logo.setOnClickListener(v -> showTab(EasyCore.TAB_HOME));
+        UiKit.pressable(logo);
+        top.addView(logo);
+
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        brandLp.leftMargin = dp(10);
+        brand.setLayoutParams(brandLp);
+        TextView brandName = UiKit.label(this, "Phone Server", 17,
+                true, UiKit.textPrimary(this));
+        brand.addView(brandName);
+        String ver = "";
+        try {
+            ver = getPackageManager().getPackageInfo(
+                    getPackageName(), 0).versionName;
+        } catch (Exception ignored) { }
+        TextView brandSub = UiKit.label(this,
+                "手机服务器" + (ver.isEmpty() ? "" : " · v" + ver),
+                11.5f, false, UiKit.textMuted(this));
+        brand.addView(brandSub);
+        top.addView(brand);
+
         headDot = new UiKit.PulseDot(this);
         top.addView(headDot);
-        headState = UiKit.label(this, "已停止", 17, true,
+        headState = UiKit.label(this, "已停止", 14, true,
                 UiKit.textPrimary(this));
-        headState.setPadding(dp(8), 0, dp(10), 0);
+        headState.setPadding(dp(2), 0, dp(6), 0);
         top.addView(headState);
-        headSite = UiKit.label(this, "", 12.5f, false, UiKit.textMuted(this));
-        // v3.4.11: long site names wrap instead of being cut off.
-        headSite.setSingleLine(false);
-        headSite.setGravity(Gravity.END);
-        headSite.setLayoutParams(new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        top.addView(headSite);
+
+        FrameLayout search = UiKit.iconButton(this,
+                UiKit.ICON_GLOBE, "全局搜索");
+        search.setOnClickListener(v -> SearchNotifyUi.showSearch(
+                this, this::goTarget));
+        top.addView(search);
+        FrameLayout bell = UiKit.iconButton(this, UiKit.ICON_BELL,
+                "通知中心");
+        bell.setOnClickListener(v ->
+                SearchNotifyUi.showNotifications(this,
+                        this::goTarget));
+        top.addView(bell);
+        FrameLayout settings = UiKit.iconButton(this,
+                UiKit.ICON_SETTINGS, "外观与设置");
+        settings.setOnClickListener(v -> showTabSub(EasyCore.TAB_MINE,
+                com.phoneserver.app.core.SubTabCore.MINE_APPEARANCE));
+        top.addView(settings);
         box.addView(top);
+
+        headSite = UiKit.label(this, "", 12.5f, false,
+                UiKit.textMuted(this));
+        headSite.setSingleLine(false);
+        headSite.setPadding(0, dp(6), 0, 0);
+        box.addView(headSite);
 
         LinearLayout metrics = new LinearLayout(this);
         metrics.setPadding(0, dp(6), 0, 0);
@@ -491,10 +582,6 @@ public class MainActivity extends Activity {
                 DashboardCore.LABEL_HEAD_VISITS, false);
         headUptime = headerMetric(metrics, "已运行", false);
         box.addView(metrics);
-
-        box.setClickable(true);
-        box.setFocusable(true);
-        box.setOnClickListener(v -> showTab(EasyCore.TAB_HOME));
         return box;
     }
 
@@ -631,14 +718,16 @@ public class MainActivity extends Activity {
         navWrap.setOrientation(LinearLayout.VERTICAL);
         navWrap.setPadding(0, 0, 0, 0);
         navBar = new FrameLayout(this);
-        navBar.setBackground(UiKit.solid(UiKit.surface(this), 0));
-        navBar.setElevation(0);
+        navBar.setBackground(UiKit.glassStrong(this, 0));
+        navBar.setElevation(dp(6));
         navBar.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
         navIndicator = new View(this);
-        navIndicator.setBackground(UiKit.solid(
-                UiKit.surfaceMuted(this), dp(10)));
-        FrameLayout.LayoutParams indLp = new FrameLayout.LayoutParams(dp(56), dp(48));
+        int acc = UiKit.accent(this);
+        navIndicator.setBackground(UiKit.solid(Color.argb(
+                UiKit.isDark(this) ? 46 : 36, Color.red(acc),
+                Color.green(acc), Color.blue(acc)), dp(16)));
+        FrameLayout.LayoutParams indLp = new FrameLayout.LayoutParams(dp(60), dp(50));
         indLp.gravity = Gravity.CENTER_VERTICAL;
         indLp.leftMargin = dp(4);
         navIndicator.setLayoutParams(indLp);
@@ -668,7 +757,7 @@ public class MainActivity extends Activity {
         float itemW = navBar.getWidth() / (float) visible.length;
         float targetX = itemW * pos + (itemW - navIndicator.getWidth()) / 2f
                 - dp(4);
-        if (animate) {
+        if (animate && UiKit.animationsOn(this)) {
             navIndicator.animate().cancel();
             navIndicator.animate().translationX(targetX).setDuration(200)
                     .setInterpolator(new android.view.animation
@@ -719,6 +808,42 @@ public class MainActivity extends Activity {
                 });
                 panels[5].addView(toolsUi.build());
                 break;
+            case EasyCore.TAB_PAY: buildPayPanel(panels[idx]); break;
+            case EasyCore.PANEL_MONITOR_OVERVIEW:
+                buildMonitorPanel(panels[idx]); break;
+            case EasyCore.PANEL_AI_WORKSPACE:
+                new AiWorkspaceUi(this,
+                        () -> showTab(subPageReturnTab))
+                        .build(panels[idx]);
+                break;
+            case EasyCore.PANEL_CAPABILITY:
+                capabilityUi = new CapabilityUi(this,
+                        new CapabilityUi.Nav() {
+                    @Override public void back() {
+                        showTab(subPageReturnTab);
+                    }
+                    @Override public void monitorRuntime() {
+                        showTabSub(EasyCore.TAB_MONITOR,
+                                com.phoneserver.app.core
+                                        .SubTabCore
+                                        .MONITOR_RUNTIME);
+                    }
+                    @Override public void monitorFiles() {
+                        showTabSub(EasyCore.TAB_MONITOR,
+                                com.phoneserver.app.core
+                                        .SubTabCore.MONITOR_FILES);
+                    }
+                    @Override public void sitesBackup() {
+                        showTabSub(EasyCore.TAB_MY_SITES,
+                                com.phoneserver.app.core
+                                        .SubTabCore.SITES_BACKUP);
+                    }
+                    @Override public void ai() {
+                        showSubPage(EasyCore.PANEL_AI_WORKSPACE);
+                    }
+                });
+                capabilityUi.build(panels[idx]);
+                break;
             case EasyCore.TAB_HOME: buildEasyHomePanel(panels[idx]); break;
             case EasyCore.TAB_MY_SITES: buildEasySitesPanel(panels[idx]); break;
             case EasyCore.TAB_HELP: buildEasyHelpPanel(panels[idx]); break;
@@ -737,7 +862,7 @@ public class MainActivity extends Activity {
                         + e);
             } catch (Throwable ignored) { }
             UiKit.toast(this, "这个页面打开时出了点问题，"
-                    + "已记在工具→监控记录。再点一次试试，"
+                    + "已记在监控→监控记录。再点一次试试，"
                     + "还不行把记录截图发我。");
         }
     }
@@ -775,6 +900,7 @@ public class MainActivity extends Activity {
                 bar.addView(chip);
             }
             bar.setVisibility(View.GONE);
+            if (labels.length == 0) bar.setTag("no-subtabs");
             subTabBars.put(tab, bar);
             subTabChips.put(tab, chips);
             outer.addView(bar);
@@ -801,9 +927,9 @@ public class MainActivity extends Activity {
         for (int i = 0; i < chips.size(); i++) {
             TextView chip = chips.get(i);
             boolean on = i == sel;
-            chip.setBackground(UiKit.solid(on
-                    ? com.phoneserver.app.core.UiPalette.LIGHT_ACCENT
-                    : UiKit.surfaceMuted(this), dp(999)));
+            chip.setBackground(on
+                    ? UiKit.gradient(UiKit.accentGradient(this), dp(999))
+                    : UiKit.glass(this, 999));
             chip.setTextColor(on ? Color.WHITE
                     : UiKit.textMuted(this));
         }
@@ -886,11 +1012,10 @@ public class MainActivity extends Activity {
     private void registerPanelSubTabs(int idx) {
         switch (idx) {
             case EasyCore.TAB_HOME:
-                // v3.4.11 home order: hero/upload/primary/hint/
-                // quick/dashboard | address/more(check) |
-                // guide/setup/pay
+                // v4.1 workbench: hero/upload/wizard/quick/cockpit/
+                // sites/pay/AI | address/check | guide/setup
                 groupChildren(idx, panels[idx], new int[]{
-                        0, 0, 0, 0, 0, 0, 1, 2, 2, 2, 1}, 0);
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 1}, 0);
                 break;
             case EasyCore.TAB_MY_SITES:
                 registerSubTabView(idx,
@@ -912,13 +1037,15 @@ public class MainActivity extends Activity {
                         com.phoneserver.app.core.SubTabCore.SITES_DOMAIN,
                         panels[idx]);
                 break;
-            case EasyCore.TAB_TOOLS:
+            case EasyCore.TAB_MONITOR:
                 if (panels[idx].getChildCount() > 0
                         && panels[idx].getChildAt(0)
                                 instanceof LinearLayout) {
-                    // maria/php/java/engine -> runtime, ftp/editor/
-                    // composer/mail/web -> files, pay -> pay,
-                    // multi-site -> runtime
+                    // Old tools cards: maria/php/java/engine and
+                    // multi-site -> runtime; ftp/editor/composer/
+                    // mail/web -> files; the old payment card now
+                    // lives under 概览 as a shortcut (full payment
+                    // page is its own bottom tab).
                     groupChildren(idx,
                             (LinearLayout) panels[idx].getChildAt(0),
                             new int[]{1, 1, 1, 1, 2, 2, 2, 2, 2, 0, 1},
@@ -926,15 +1053,22 @@ public class MainActivity extends Activity {
                 }
                 break;
             case 4:
-                registerSubTabView(EasyCore.TAB_TOOLS,
-                        com.phoneserver.app.core.SubTabCore.TOOLS_LOGS,
+                registerSubTabView(EasyCore.TAB_MONITOR,
+                        com.phoneserver.app.core.SubTabCore.MONITOR_LOGS,
+                        panels[idx]);
+                break;
+            case EasyCore.PANEL_MONITOR_OVERVIEW:
+                registerSubTabView(EasyCore.TAB_MONITOR,
+                        com.phoneserver.app.core.SubTabCore
+                                .MONITOR_OVERVIEW,
                         panels[idx]);
                 break;
             case EasyCore.TAB_MINE:
-                // lock/move/update | setup/backup overview |
-                // help/FAQ | advanced/about
+                // lock/move/update | setup/backup | appearance |
+                // help/FAQ | advanced/about (child order in
+                // buildEasyHelpPanel)
                 groupChildren(idx, panels[idx], new int[]{
-                        0, 0, 0, 1, 1, 2, 2, 3, 3}, 3);
+                        0, 0, 0, 1, 1, 2, 3, 3, 4, 4}, 4);
                 break;
             default:
                 break;
@@ -955,7 +1089,9 @@ public class MainActivity extends Activity {
         }
         for (java.util.Map.Entry<Integer, LinearLayout> e
                 : subTabBars.entrySet()) {
-            e.getValue().setVisibility(e.getKey() == idx
+            boolean show = e.getKey() == idx
+                    && !"no-subtabs".equals(e.getValue().getTag());
+            e.getValue().setVisibility(show
                     ? View.VISIBLE : View.GONE);
         }
         restyleSubTabBar(idx);
@@ -982,8 +1118,11 @@ public class MainActivity extends Activity {
             if (panelBuilt[1]) { refreshSiteList(); loadSiteSettingsIntoUi(); }
             if (databaseUi != null) databaseUi.refresh();
             if (domainUi != null) domainUi.refresh();
-        } else if (idx == EasyCore.TAB_TOOLS) {
+        } else if (idx == EasyCore.TAB_PAY) {
+            refreshPayPage();
+        } else if (idx == EasyCore.TAB_MONITOR) {
             if (toolsUi != null) toolsUi.refresh();
+            refreshMonitorPage();
             refreshLogs();
         } else if (idx == EasyCore.TAB_MINE) {
             refreshAccountCard();
@@ -1008,6 +1147,116 @@ public class MainActivity extends Activity {
         refreshStatus();
     }
 
+    /** v4.1 stage 2: independent sub-page (AI workspace /
+        capability centre) over the five-tab navigation. */
+    private void showSubPage(int panel) {
+        if (currentTab != panel
+                && currentTab != EasyCore.PANEL_AI_WORKSPACE
+                && currentTab != EasyCore.PANEL_CAPABILITY) {
+            subPageReturnTab = EasyCore.migrateTab(currentTab);
+        }
+        ensurePanel(panel);
+        currentTab = panel;
+        if (mainScroll != null) mainScroll.scrollTo(0, 0);
+        for (int i = 0; i < panels.length; i++) {
+            panels[i].setVisibility(i == panel
+                    ? View.VISIBLE : View.GONE);
+        }
+        for (LinearLayout bar : subTabBars.values()) {
+            bar.setVisibility(View.GONE);
+        }
+        if (panel == EasyCore.PANEL_CAPABILITY
+                && capabilityUi != null) {
+            capabilityUi.refresh();
+        }
+        UiKit.animateIn(panels[panel]);
+    }
+
+    /** Global-search / notification-centre navigation targets. */
+    private void goTarget(String target) {
+        if (target == null) return;
+        switch (target) {
+            case "pay": showTab(EasyCore.TAB_PAY); break;
+            case "ai":
+                showSubPage(EasyCore.PANEL_AI_WORKSPACE); break;
+            case "capability":
+                showSubPage(EasyCore.PANEL_CAPABILITY); break;
+            case "sites": showTab(EasyCore.TAB_MY_SITES); break;
+            case "sites-db":
+                showTabSub(EasyCore.TAB_MY_SITES,
+                        com.phoneserver.app.core.SubTabCore
+                                .SITES_DB);
+                break;
+            case "sites-domain":
+                showTabSub(EasyCore.TAB_MY_SITES,
+                        com.phoneserver.app.core.SubTabCore
+                                .SITES_DOMAIN);
+                break;
+            case "sites-backup":
+                showTabSub(EasyCore.TAB_MY_SITES,
+                        com.phoneserver.app.core.SubTabCore
+                                .SITES_BACKUP);
+                break;
+            case "home-address":
+                showTabSub(EasyCore.TAB_HOME,
+                        com.phoneserver.app.core.SubTabCore
+                                .HOME_ADDRESS);
+                break;
+            case "monitor-runtime":
+                showTabSub(EasyCore.TAB_MONITOR,
+                        com.phoneserver.app.core.SubTabCore
+                                .MONITOR_RUNTIME);
+                break;
+            case "monitor-files":
+                showTabSub(EasyCore.TAB_MONITOR,
+                        com.phoneserver.app.core.SubTabCore
+                                .MONITOR_FILES);
+                break;
+            case "monitor-logs":
+                showTabSub(EasyCore.TAB_MONITOR,
+                        com.phoneserver.app.core.SubTabCore
+                                .MONITOR_LOGS);
+                break;
+            case "mine-common":
+                showTabSub(EasyCore.TAB_MINE,
+                        com.phoneserver.app.core.SubTabCore
+                                .MINE_COMMON);
+                break;
+            case "mine-appearance":
+                showTabSub(EasyCore.TAB_MINE,
+                        com.phoneserver.app.core.SubTabCore
+                                .MINE_APPEARANCE);
+                break;
+            case "advanced": showAdvancedServer(); break;
+            case "notify-switches": showNotifySwitches(); break;
+            default: showTab(EasyCore.TAB_HOME); break;
+        }
+    }
+
+    /** Launcher shortcut / widget deep link: open_page extra. */
+    private void handleOpenPageIntent(Intent intent) {
+        if (intent == null) return;
+        String page = intent.getStringExtra("open_page");
+        if (page == null || page.isEmpty()) return;
+        intent.removeExtra("open_page");
+        switch (page) {
+            case "pay": showTab(EasyCore.TAB_PAY); break;
+            case "monitor": showTab(EasyCore.TAB_MONITOR); break;
+            case "ai":
+                showSubPage(EasyCore.PANEL_AI_WORKSPACE); break;
+            case "capability":
+                showSubPage(EasyCore.PANEL_CAPABILITY); break;
+            case "search":
+                SearchNotifyUi.showSearch(this, this::goTarget);
+                break;
+            case "notify":
+                SearchNotifyUi.showNotifications(this,
+                        this::goTarget);
+                break;
+            default: break;
+        }
+    }
+
     // v2.2 mode switching + easy panels. The marked block below is
     // beginner copy: tests scan it for unexplained jargon.
 
@@ -1020,8 +1269,9 @@ public class MainActivity extends Activity {
     private void rebuildNavItems() {
         if (navItemsRow == null) return;
         navItemsRow.removeAllViews();
-        int[] icons = {UiKit.ICON_SERVER, UiKit.ICON_GLOBE,
-                UiKit.ICON_BOLT, UiKit.ICON_CHECK};
+        int[] icons = {UiKit.ICON_GRID, UiKit.ICON_GLOBE,
+                UiKit.ICON_WALLET, UiKit.ICON_ACTIVITY,
+                UiKit.ICON_USER};
         for (int i = 0; i < EasyCore.NAV_TABS.length; i++) {
             int idx = EasyCore.NAV_TABS[i];
             LinearLayout item = new LinearLayout(this);
@@ -1036,7 +1286,7 @@ public class MainActivity extends Activity {
             TextView tv = UiKit.label(this, EasyCore.NAV_LABELS[i],
                     12.5f, false, UiKit.textMuted(this));
             tv.setGravity(Gravity.CENTER);
-            tv.setSingleLine(true);
+            tv.setSingleLine(false);
             tv.setPadding(0, dp(3), 0, 0);
             FrameLayout iconWrap = new FrameLayout(this);
             iconWrap.setLayoutParams(new LinearLayout.LayoutParams(
@@ -1083,58 +1333,100 @@ public class MainActivity extends Activity {
     }
 
     private void buildEasyHomePanel(LinearLayout root) {
+        // v4.1 hero: server main visual bound to real state, then
+        // start / manage / stop. Stop asks first; a failed start
+        // shows the real error line under the visual.
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setPadding(dp(16), dp(16), dp(16), dp(16));
-        hero.setBackground(UiKit.glass(this, 14));
-        hero.setElevation(0);
+        hero.setPadding(dp(18), dp(14), dp(18), dp(18));
+        hero.setBackground(UiKit.glassStrong(this, 24));
+        hero.setElevation(dp(3));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         heroLp.topMargin = dp(10);
         hero.setLayoutParams(heroLp);
+
+        heroVisual = new UiKit.ServerVisualView(this);
+        LinearLayout.LayoutParams visualLp =
+                new LinearLayout.LayoutParams(dp(196), dp(168));
+        visualLp.gravity = Gravity.CENTER_HORIZONTAL;
+        heroVisual.setLayoutParams(visualLp);
+        hero.addView(heroVisual);
+
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
-        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusRow.setGravity(Gravity.CENTER);
         easyDot = new UiKit.PulseDot(this);
         statusRow.addView(easyDot);
-        easyStatusText = UiKit.label(this, "", 17, true, UiKit.textPrimary(this));
-        LinearLayout.LayoutParams esLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        esLp.leftMargin = dp(10);
-        easyStatusText.setLayoutParams(esLp);
-        statusRow.addView(easyStatusText);
-        statusRow.setVisibility(View.GONE); // shown in the top bar
-        hero.addView(statusRow);
-        easyStepText = UiKit.label(this, "", 13, false,
-                UiKit.textMuted(this));
-        easyStepText.setPadding(0, dp(10), 0, 0);
-        easyStepText.setSingleLine(false);
-        hero.addView(easyStepText);
-        dashSiteText = UiKit.label(this, "", 13.5f, false,
-                UiKit.textMuted(this));
-        dashSiteText.setPadding(0, dp(8), 0, 0);
-        dashSiteText.setVisibility(View.GONE);
-        hero.addView(dashSiteText);
-        dashSummaryText = UiKit.label(this, "", 13.5f, false,
+        heroStateText = UiKit.label(this, "", 17, true,
                 UiKit.textPrimary(this));
-        dashSummaryText.setPadding(0, dp(4), 0, 0);
-        // The workbench below shows the same numbers.
-        dashSummaryText.setVisibility(View.GONE);
+        heroStateText.setGravity(Gravity.CENTER);
+        statusRow.addView(heroStateText);
+        hero.addView(statusRow);
+
+        easyStatusText = UiKit.label(this, "", 14, false,
+                UiKit.textMuted(this));
+        easyStatusText.setGravity(Gravity.CENTER);
+        easyStatusText.setPadding(dp(6), dp(6), dp(6), 0);
+        hero.addView(easyStatusText);
+
+        heroErrorText = UiKit.label(this, "", 13, false,
+                UiKit.textPrimary(this));
+        heroErrorText.setGravity(Gravity.CENTER);
+        heroErrorText.setPadding(dp(6), dp(8), dp(6), 0);
+        heroErrorText.setVisibility(View.GONE);
+        hero.addView(heroErrorText);
+
+        easyStepText = UiKit.label(this, "", 12.5f, false,
+                UiKit.textMuted(this));
+        easyStepText.setGravity(Gravity.CENTER);
+        easyStepText.setPadding(0, dp(8), 0, 0);
+        hero.addView(easyStepText);
+
+        dashSiteText = UiKit.label(this, "", 13, false,
+                UiKit.textMuted(this));
+        dashSiteText.setGravity(Gravity.CENTER);
+        dashSiteText.setPadding(0, dp(4), 0, 0);
+        hero.addView(dashSiteText);
+        dashSummaryText = UiKit.label(this, "", 13, false,
+                UiKit.textMuted(this));
+        dashSummaryText.setGravity(Gravity.CENTER);
+        dashSummaryText.setPadding(dp(6), dp(4), dp(6), 0);
         hero.addView(dashSummaryText);
-        easyPowerBtn = UiKit.bigButton(this, "启动网站",
-                Color.parseColor("#1565C0"));
-        easyPowerBtn.setOnClickListener(v -> toggleServerPower());
-        hero.addView(easyPowerBtn);
+
+        LinearLayout powerRow = UiKit.row(this);
+        heroStartBtn = UiKit.smallButton(this, "启动");
+        heroStartBtn.setOnClickListener(v -> {
+            if (!ServerService.isRunning()) startSitePlain();
+        });
+        heroManageBtn = UiKit.smallButton(this, "管理");
+        heroManageBtn.setOnClickListener(v -> {
+            SiteStore.Site site = currentSiteCached();
+            if (site == null) {
+                UiKit.toast(this, "还没有网站，先选你的源码 zip。");
+                pickZip(null);
+            } else {
+                openSiteAdmin(site);
+            }
+        });
+        heroStopBtn = UiKit.smallButton(this, "停止");
+        heroStopBtn.setOnClickListener(v -> toggleServerPower());
+        powerRow.addView(heroStartBtn);
+        powerRow.addView(heroManageBtn);
+        powerRow.addView(heroStopBtn);
+        hero.addView(powerRow);
+        // Legacy field kept for refresh paths that still touch it.
+        easyPowerBtn = heroStartBtn;
         root.addView(hero);
-        // v2.5.1: persistent upload entry. It must NOT depend on the
-        // wizard step: with a site present the big button above turns
-        // into start / public / copy, and users reported the easy
-        // mode had no way to upload source at all.
+
+        // Persistent upload entry, always visible in every step.
         easyUploadBtn = UiKit.secondaryBigButton(this, "上传源码 zip");
         easyUploadBtn.setOnClickListener(v -> pickZip(null));
         root.addView(easyUploadBtn);
 
+        // Wizard next-step button + hint stay on the workbench:
+        // beginners see the one next action without hunting.
         easyPrimaryBtn = UiKit.bigButton(this, "第 1 步：选择源码 zip",
                 Color.parseColor("#1565C0"));
         easyPrimaryBtn.setOnClickListener(v -> easyPrimaryAction());
@@ -1142,21 +1434,22 @@ public class MainActivity extends Activity {
         easyHintText = UiKit.label(this, "", 14, false,
                 UiKit.textMuted(this));
         easyHintText.setPadding(dp(6), dp(10), dp(6), 0);
-        easyHintText.setSingleLine(false);
         root.addView(easyHintText);
+
 
         buildQuickGrid(root);
         buildDashboard(root);
+        buildSitesOverview(root);
+        buildPayOverview(root);
+        buildAiOverview(root);
 
         easyAddressCard = UiKit.card(this, root, "网站网址");
         easyAddressCaption = UiKit.label(this, "", 13, false,
                 UiKit.textMuted(this));
-        easyAddressCaption.setSingleLine(false);
         easyAddressCard.addView(easyAddressCaption);
         easyAddressText = UiKit.label(this, "", 16, true,
                 UiKit.accentBlue(this));
         easyAddressText.setTextIsSelectable(true);
-        easyAddressText.setSingleLine(false);
         UiKit.styleAddress(this, easyAddressText);
         easyAddressCard.addView(easyAddressText);
         easyQrView = new android.widget.ImageView(this);
@@ -1168,7 +1461,6 @@ public class MainActivity extends Activity {
         easyAddressCard.addView(easyQrView);
         easyQrView.setVisibility(View.GONE);
         Button qrBtn = UiKit.smallButton(this, "显示二维码");
-        qrBtn.setSingleLine(false);
         qrBtn.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1185,15 +1477,11 @@ public class MainActivity extends Activity {
         shareBtn.setOnClickListener(v -> shareEasyAddress());
         Button openBtn = UiKit.smallButton(this, "自己先看看");
         openBtn.setOnClickListener(v -> openInBrowser());
-        copyBtn.setSingleLine(false);
-        shareBtn.setSingleLine(false);
-        openBtn.setSingleLine(false);
         addrRow.addView(copyBtn);
         addrRow.addView(shareBtn);
         addrRow.addView(openBtn);
         easyAddressCard.addView(addrRow);
         easySwitchBtn = UiKit.smallButton(this, "测速换最快的网址");
-        easySwitchBtn.setSingleLine(false);
         easySwitchBtn.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1201,51 +1489,112 @@ public class MainActivity extends Activity {
         easyAddressCard.addView(easySwitchBtn);
 
         buildGuideCard(root);
-        // v2.7 home keeps only daily things. Setup shows as one
-        // reminder line here; the full checklist lives in 我的.
         LinearLayout setupLine = UiKit.card(this, root, "稳定运行检查");
         homeSetupText = UiKit.label(this, "", 14, false,
                 UiKit.textMuted(this));
         homeSetupText.setPadding(0, dp(8), 0, 0);
-        homeSetupText.setSingleLine(false);
         setupLine.addView(homeSetupText);
         Button setupGoBtn = UiKit.smallButton(this, "去「我的」里开好");
         setupGoBtn.setOnClickListener(v -> showTabSub(EasyCore.TAB_MINE,
                     com.phoneserver.app.core.SubTabCore.MINE_CHECK));
-        setupGoBtn.setSingleLine(false);
         setupLine.addView(setupGoBtn);
-        // Payment: one status line, main entry is in 工具.
-        LinearLayout payLine = UiKit.card(this, root, "收款中心");
-        easyPayWatchText = UiKit.label(this, PayWatchUi.summary(this),
-                13, false, UiKit.textMuted(this));
-        easyPayWatchText.setPadding(0, dp(8), 0, 0);
-        easyPayWatchText.setSingleLine(false);
-        payLine.addView(easyPayWatchText);
-        Button payGoBtn = UiKit.smallButton(this, "打开收款中心");
-        payGoBtn.setOnClickListener(v -> PayWatchUi.show(this));
-        payGoBtn.setSingleLine(false);
-        payLine.addView(payGoBtn);
 
         LinearLayout moreRow = UiKit.row(this);
         Button checkBtn = UiKit.smallButton(this, "打不开？检查一下");
         checkBtn.setOnClickListener(v -> runSelfCheck());
-        checkBtn.setSingleLine(false);
         moreRow.addView(checkBtn);
         root.addView(moreRow);
     }
 
-    // ---- v2.8 服务器工作台 -------------------------------------------
-    // Real numbers only: anything we cannot read shows a dash.
+    /** Website overview: counts + current site, quick switch /
+        create / upload. Counts are real; see refreshWorkbench. */
+    private void buildSitesOverview(LinearLayout root) {
+        LinearLayout card = UiKit.card(this, root, "网站概览");
+        sitesOverviewText = UiKit.label(this, "", 14, false,
+                UiKit.textPrimary(this));
+        sitesOverviewText.setPadding(0, dp(8), 0, 0);
+        card.addView(sitesOverviewText);
+        LinearLayout row = UiKit.row(this);
+        Button switchBtn = UiKit.smallButton(this, "切换网站");
+        switchBtn.setOnClickListener(v -> showTab(EasyCore.TAB_MY_SITES));
+        Button createBtn = UiKit.smallButton(this, "上传源码");
+        createBtn.setOnClickListener(v -> pickZip(null));
+        Button openBtn = UiKit.smallButton(this, "打开网站");
+        openBtn.setOnClickListener(v -> openInBrowser());
+        row.addView(switchBtn);
+        row.addView(createBtn);
+        row.addView(openBtn);
+        card.addView(row);
+    }
+
+    /** Payment overview: today + channels + anomalies; the whole
+        card jumps to the payment page. */
+    private void buildPayOverview(LinearLayout root) {
+        LinearLayout card = UiKit.card(this, root, "收款经营");
+        payOverviewText = UiKit.label(this, "", 14, false,
+                UiKit.textPrimary(this));
+        payOverviewText.setPadding(0, dp(8), 0, 0);
+        card.addView(payOverviewText);
+        easyPayWatchText = UiKit.label(this, PayWatchUi.summary(this),
+                13, false, UiKit.textMuted(this));
+        easyPayWatchText.setPadding(0, dp(6), 0, 0);
+        card.addView(easyPayWatchText);
+        LinearLayout row = UiKit.row(this);
+        Button goBtn = UiKit.smallButton(this, "进入收款页");
+        goBtn.setOnClickListener(v -> showTab(EasyCore.TAB_PAY));
+        Button centreBtn = UiKit.smallButton(this, "收款中心");
+        centreBtn.setOnClickListener(v -> PayWatchUi.show(this));
+        row.addView(goBtn);
+        row.addView(centreBtn);
+        card.addView(row);
+        card.setClickable(true);
+        card.setOnClickListener(v -> showTab(EasyCore.TAB_PAY));
+    }
+
+    /** AI butler entry card: last check time/state, opens the
+        read-only butler. */
+    private void buildAiOverview(LinearLayout root) {
+        LinearLayout card = UiKit.card(this, root, "AI 智能管家");
+        LinearLayout line = new LinearLayout(this);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setPadding(0, dp(8), 0, 0);
+        line.addView(UiKit.icon(this, UiKit.ICON_SPARK, 22,
+                UiKit.accent(this)));
+        aiOverviewText = UiKit.label(this,
+                AiButlerUi.lastDiagnosisLine(this), 14, false,
+                UiKit.textPrimary(this));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = dp(10);
+        aiOverviewText.setLayoutParams(lp);
+        line.addView(aiOverviewText);
+        card.addView(line);
+        Button openBtn = UiKit.smallButton(this, "打开 AI 管家");
+        openBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        openBtn.setOnClickListener(v -> showSubPage(EasyCore.PANEL_AI_WORKSPACE));
+        card.addView(openBtn);
+        card.setClickable(true);
+        card.setOnClickListener(v -> showSubPage(EasyCore.PANEL_AI_WORKSPACE));
+    }
+
+    // ---- v4.1 data cockpit -------------------------------------------
+    // Real numbers only: anything we cannot read shows 暂不可用.
     private void buildDashboard(LinearLayout root) {
         LinearLayout card = UiKit.card(this, root, "服务器工作台");
-        String[] names = {DashboardCore.LABEL_VISITS,
-                DashboardCore.LABEL_PAY, DashboardCore.LABEL_SPEED,
-                "网站数据", "手机剩余空间",
-                DashboardCore.LABEL_MEMORY, "电量",
-                "最近备份"};
-        android.content.res.Configuration cfg = getResources().getConfiguration();
-        int cols = cfg.screenWidthDp < 340 || cfg.fontScale >= 1.3f ? 1 : 2;
-        for (int row = 0; row < names.length / cols; row++) {
+        String[] names = {"今日外部访问", "累计外部访问",
+                "今日收款金额", "今日收款笔数",
+                "网站数", "本应用 CPU",
+                "整机内存占用", "手机剩余空间",
+                "网络", "公网状态",
+                DashboardCore.LABEL_SPEED, "最近备份"};
+        android.content.res.Configuration cfg =
+                getResources().getConfiguration();
+        int cols = cfg.screenWidthDp < 340 || cfg.fontScale >= 1.3f
+                ? 1 : 2;
+        for (int row = 0; row * cols < names.length; row++) {
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams lineLp =
@@ -1256,10 +1605,18 @@ public class MainActivity extends Activity {
             line.setLayoutParams(lineLp);
             for (int col = 0; col < cols; col++) {
                 int i = row * cols + col;
+                if (i >= names.length) {
+                    View spacer = new View(this);
+                    spacer.setLayoutParams(new LinearLayout.LayoutParams(
+                            0, 1, 1f));
+                    line.addView(spacer);
+                    continue;
+                }
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
-                cell.setPadding(dp(12), dp(8), dp(12), dp(8));
-                cell.setBackground(UiKit.glass(this, 12));
+                cell.setPadding(dp(12), dp(10), dp(12), dp(10));
+                cell.setBackground(UiKit.glass(this, 16));
+                cell.setElevation(dp(1));
                 LinearLayout.LayoutParams cellLp =
                         new LinearLayout.LayoutParams(0,
                                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1267,111 +1624,150 @@ public class MainActivity extends Activity {
                 cell.setLayoutParams(cellLp);
                 TextView name = UiKit.label(this, names[i], 12.5f,
                         false, UiKit.textMuted(this));
-                name.setSingleLine(false);
                 cell.addView(name);
-                dashValues[i] = UiKit.label(this,
-                        DashboardCore.MISSING, 16, true,
-                        UiKit.accent(this));
+                dashValues[i] = UiKit.label(this, "暂不可用", 16, true,
+                        UiKit.textPrimary(this));
                 dashValues[i].setPadding(0, dp(4), 0, 0);
-                dashValues[i].setSingleLine(false);
-                // Fixed-width digits: numbers don't jitter as they tick.
                 dashValues[i].setFontFeatureSettings("tnum");
                 cell.addView(dashValues[i]);
-                if (i == 2) {
-                    dashSpeedNote = UiKit.label(this, "", 11, false,
-                            UiKit.textMuted(this));
-                    dashSpeedNote.setPadding(0, dp(2), 0, 0);
-                    dashSpeedNote.setSingleLine(false);
-                    cell.addView(dashSpeedNote);
-                }
-                if (i == 0) {
-                    // Counting rule + local preview count in
-                    // small print, right where the number is.
-                    dashVisitNote = UiKit.label(this,
-                            com.phoneserver.app.core.VisitStatsCore
-                                    .NOTE,
-                            11, false, UiKit.textMuted(this));
-                    dashVisitNote.setPadding(0, dp(2), 0, 0);
-                    dashVisitNote.setSingleLine(false);
-                    cell.addView(dashVisitNote);
-                }
+                dashNotes[i] = UiKit.label(this, "", 11, false,
+                        UiKit.textMuted(this));
+                dashNotes[i].setPadding(0, dp(2), 0, 0);
+                cell.addView(dashNotes[i]);
                 line.addView(cell);
             }
             card.addView(line);
         }
-        // v4.0.0 clear entries from the workbench: payment centre,
-        // monitoring records and the read-only AI butler. Every
-        // button opens the thing itself; labels wrap, never clip.
+        dashSpeedNote = dashNotes[10];
+        dashVisitNote = dashNotes[0];
+        // Clear entries: payment page, monitor records, AI butler.
         LinearLayout entryRow = UiKit.row(this);
         Button payEntryBtn = UiKit.smallButton(this, "收款中心");
-        payEntryBtn.setSingleLine(false);
-        payEntryBtn.setOnClickListener(v -> PayWatchUi.show(this));
+        payEntryBtn.setOnClickListener(v -> showTab(EasyCore.TAB_PAY));
         Button monitorEntryBtn = UiKit.smallButton(this, "监控记录");
-        monitorEntryBtn.setSingleLine(false);
         monitorEntryBtn.setOnClickListener(v -> showTabSub(
-                EasyCore.TAB_TOOLS,
-                com.phoneserver.app.core.SubTabCore.TOOLS_LOGS));
+                EasyCore.TAB_MONITOR,
+                com.phoneserver.app.core.SubTabCore.MONITOR_LOGS));
         Button aiEntryBtn = UiKit.smallButton(this, "AI 智能管家");
-        aiEntryBtn.setSingleLine(false);
-        aiEntryBtn.setOnClickListener(v -> AiButlerUi.show(this));
+        aiEntryBtn.setOnClickListener(v -> showSubPage(EasyCore.PANEL_AI_WORKSPACE));
         entryRow.addView(payEntryBtn);
         entryRow.addView(monitorEntryBtn);
         entryRow.addView(aiEntryBtn);
         card.addView(entryRow);
+        LinearLayout entryRow2 = UiKit.row(this);
+        Button capEntryBtn = UiKit.smallButton(this, "能力中心");
+        capEntryBtn.setOnClickListener(v ->
+                showSubPage(EasyCore.PANEL_CAPABILITY));
+        Button searchEntryBtn = UiKit.smallButton(this, "全局搜索");
+        searchEntryBtn.setOnClickListener(v ->
+                SearchNotifyUi.showSearch(this, this::goTarget));
+        Button notifyEntryBtn = UiKit.smallButton(this, "通知中心");
+        notifyEntryBtn.setOnClickListener(v ->
+                SearchNotifyUi.showNotifications(this,
+                        this::goTarget));
+        entryRow2.addView(capEntryBtn);
+        entryRow2.addView(searchEntryBtn);
+        entryRow2.addView(notifyEntryBtn);
+        card.addView(entryRow2);
     }
 
     private void buildQuickGrid(LinearLayout root) {
-        // v3.4.11: ordered by how often each is used, upload first:
-        // 上传源码 / 启动停止 / 打开网站 / 外网 / 进入后台 / 复制网址 /
-        // 发给别人 / 收款 / 备份恢复 / 开店向导 / 检查更新 / 打不开检查.
+        // All 12 quick actions kept, upload first, grouped into
+        // collapsible glass groups; every cell opens the thing
+        // itself. Order inside groups follows daily use:
+        // 上传源码 / 启动停止 / 打开网站 / 外网 / 进入后台 /
+        // 复制网址 / 发给别人 / 收款 / 备份恢复 / 开店向导 /
+        // 检查更新 / 打不开检查.
         LinearLayout card = UiKit.card(this, root, "快捷操作");
-        String[] labels = {"上传源码", "启动网站", "打开网站", "开外网",
-                "进入后台", "复制网址", "发给别人", "收款中心",
-                "备份恢复", "开店向导", "检查更新", "打不开检查"};
-        int[] icons = {UiKit.ICON_UPLOAD, UiKit.ICON_PLAY,
-                UiKit.ICON_EXTERNAL, UiKit.ICON_WIFI,
-                UiKit.ICON_GLOBE, UiKit.ICON_COPY,
-                UiKit.ICON_SHARE, UiKit.ICON_BOLT,
-                UiKit.ICON_SHIELD, UiKit.ICON_CHECK,
-                UiKit.ICON_REFRESH, UiKit.ICON_LOGS};
-        final int[] actions = {1, 0, 8, 9, 2, 3, 10, 4, 5, 6, 7, 11};
-        for (int row = 0; row < 3; row++) {
+        String[] groupNames = {"常用", "经营", "维护"};
+        String[][] labels = {
+                {"上传源码", "启动网站", "打开网站", "开外网"},
+                {"进入后台", "复制网址", "发给别人", "收款中心"},
+                {"备份恢复", "开店向导", "检查更新", "打不开检查"}};
+        int[][] icons = {
+                {UiKit.ICON_UPLOAD, UiKit.ICON_PLAY,
+                        UiKit.ICON_EXTERNAL, UiKit.ICON_WIFI},
+                {UiKit.ICON_GLOBE, UiKit.ICON_COPY,
+                        UiKit.ICON_SHARE, UiKit.ICON_WALLET},
+                {UiKit.ICON_SHIELD, UiKit.ICON_CHECK,
+                        UiKit.ICON_REFRESH, UiKit.ICON_ACTIVITY}};
+        final int[][] actions = {{1, 0, 8, 9}, {2, 3, 10, 4},
+                {5, 6, 7, 11}};
+        for (int g = 0; g < groupNames.length; g++) {
+            final int group = g;
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(dp(4), dp(12), dp(4), dp(2));
+            head.setClickable(true);
+            head.setFocusable(true);
+            TextView headText = UiKit.label(this, groupNames[g], 13,
+                    true, UiKit.textMuted(this));
+            headText.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            head.addView(headText);
+            UiKit.IconView chevron = UiKit.icon(this,
+                    UiKit.ICON_CHEVRON, 18, UiKit.textMuted(this));
+            head.addView(chevron);
+            card.addView(head);
+
+            LinearLayout body = new LinearLayout(this);
+            body.setOrientation(LinearLayout.VERTICAL);
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams lineLp =
-                    new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT);
-            lineLp.topMargin = dp(row == 0 ? 12 : 6);
-            line.setLayoutParams(lineLp);
+            line.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
             for (int col = 0; col < 4; col++) {
-                int i = row * 4 + col;
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
-                cell.setPadding(dp(2), dp(7), dp(2), dp(7));
+                cell.setPadding(dp(2), dp(9), dp(2), dp(9));
+                cell.setBackground(UiKit.glass(this, 16));
                 cell.setClickable(true);
                 cell.setFocusable(true);
                 UiKit.pressable(cell);
-                cell.setLayoutParams(new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                cell.addView(UiKit.icon(this, icons[i], 22,
+                LinearLayout.LayoutParams cellLp =
+                        new LinearLayout.LayoutParams(0,
+                                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col > 0) cellLp.leftMargin = dp(8);
+                cell.setLayoutParams(cellLp);
+                cell.addView(UiKit.icon(this, icons[g][col], 22,
                         UiKit.accent(this)));
-                TextView tv = UiKit.label(this, labels[i], 12.5f,
+                TextView tv = UiKit.label(this, labels[g][col], 12.5f,
                         false, UiKit.textPrimary(this));
                 tv.setGravity(Gravity.CENTER);
-                tv.setSingleLine(false);
                 tv.setPadding(0, dp(6), 0, 0);
                 cell.addView(tv);
-                if (i == 1) quickPowerLabel = tv;
-                if (i == 3) quickPublicLabel = tv;
-                final int action = actions[i];
+                if (g == 0 && col == 1) quickPowerLabel = tv;
+                if (g == 0 && col == 3) quickPublicLabel = tv;
+                final int action = actions[g][col];
                 cell.setOnClickListener(v -> quickAction(action));
                 line.addView(cell);
             }
-            card.addView(line);
+            body.addView(line);
+            card.addView(body);
+
+            String prefKey = "quick_group_open_" + group;
+            boolean open = AppState.safeBoolean(this, prefKey, true);
+            body.setVisibility(open ? View.VISIBLE : View.GONE);
+            chevron.setRotation(open ? 180f : 0f);
+            head.setContentDescription(groupNames[g]
+                    + (open ? "，点收起" : "，点展开"));
+            head.setOnClickListener(v -> {
+                boolean nowOpen = body.getVisibility() != View.VISIBLE;
+                body.setVisibility(nowOpen
+                        ? View.VISIBLE : View.GONE);
+                chevron.setRotation(nowOpen ? 180f : 0f);
+                head.setContentDescription(groupNames[group]
+                        + (nowOpen ? "，点收起" : "，点展开"));
+                AppState.prefs(this).edit()
+                        .putBoolean(prefKey, nowOpen).apply();
+            });
+            UiKit.pressable(head);
         }
     }
+
 
     /**
      * v2.10: every quick button opens the thing itself, never just
@@ -1402,7 +1798,7 @@ public class MainActivity extends Activity {
                 }
                 break;
             case 3: copyEasyAddress(); break;
-            case 4: PayWatchUi.show(this); break;
+            case 4: showTab(EasyCore.TAB_PAY); break;
             case 5:
                 if (site == null) {
                     UiKit.toast(this, "还没有网站，先选你的源码 zip。");
@@ -1424,14 +1820,15 @@ public class MainActivity extends Activity {
     private void refreshDashboard(SiteStore.Site site) {
         if (dashValues[0] == null) return;
         boolean running = ServerService.isRunning();
-        // v2.10.7: persistent counts, shown even while stopped.
-        // v3.7.0 headline = external visitors; local preview
-        // is shown in the note line, not mixed in.
+        // Persistent counts, shown even while stopped. Headline =
+        // external visitors; local preview stays in the note line.
         long visitsToday = VisitStats.todayExternal(this);
         long visitsTotal = VisitStats.totalExternal(this);
         long visitsLocal = VisitStats.todayLocal(this);
         UiKit.setTextIfChanged(dashValues[0],
-                DashboardCore.visitText(visitsToday, visitsTotal));
+                DashboardCore.formatCount(visitsToday));
+        UiKit.setTextIfChanged(dashValues[1],
+                DashboardCore.formatCount(visitsTotal));
         if (dashVisitNote != null) {
             UiKit.setTextIfChanged(dashVisitNote,
                     com.phoneserver.app.core.VisitStatsCore.NOTE
@@ -1442,22 +1839,52 @@ public class MainActivity extends Activity {
         }
         com.phoneserver.app.core.PayQrCore.Today today =
                 PayWatch.todaySummary(this);
-        UiKit.setTextIfChanged(dashValues[1], today.count + " 笔 · "
-                + DashboardCore.formatMoneyCents(today.cents));
+        UiKit.setTextIfChanged(dashValues[2],
+                DashboardCore.formatMoneyCents(today.cents));
+        UiKit.setTextIfChanged(dashValues[3], today.count + " 笔");
+        UiKit.setTextIfChanged(dashNotes[2], "自动确认到账");
+        UiKit.setTextIfChanged(dashNotes[3], "自动确认到账");
         long latency = ServerService.tunnelState()
                 == ServerService.TunnelState.ON
                 ? ServerService.tunnelLatencyMs() : -1;
         String provider = ServerService.tunnelProviderLabel();
-        UiKit.setTextIfChanged(dashValues[2], latency > 0
-                ? DashboardCore.formatLatency(latency)
-                : DashboardCore.MISSING);
+        UiKit.setTextIfChanged(dashValues[10], latency > 0
+                ? DashboardCore.formatLatency(latency) : "暂不可用");
         if (dashSpeedNote != null) {
             UiKit.setTextIfChanged(dashSpeedNote, latency > 0
                     ? DashboardCore.speedNoteText(latency, provider,
                             ServerService.tunnelLatencyAtMs(),
                             System.currentTimeMillis())
-                    : "");
+                    : (running ? "公网开启后测速" : "网站未启动"));
         }
+        // Public state, straight from the real tunnel state.
+        ServerService.TunnelState tunnel = ServerService.tunnelState();
+        String publicText;
+        String publicNote = "";
+        switch (tunnel) {
+            case ON:
+                publicText = "已开启";
+                publicNote = provider == null ? "" : provider;
+                break;
+            case CONNECTING:
+                publicText = "正在开启";
+                publicNote = ServerService.tunnelProgress();
+                break;
+            case FAILED:
+                publicText = "开启失败";
+                publicNote = ServerService.tunnelRetryNote();
+                if (publicNote == null || publicNote.isEmpty()) {
+                    publicNote = ServerService.tunnelError();
+                }
+                break;
+            default:
+                publicText = running ? "未开启" : "未开启";
+                publicNote = running ? "别人还打不开" : "网站未启动";
+                break;
+        }
+        UiKit.setTextIfChanged(dashValues[9], publicText);
+        UiKit.setTextIfChanged(dashNotes[9],
+                publicNote == null ? "" : publicNote);
         UiKit.setTextIfChanged(dashSiteText, site == null
                 ? "还没有网站，上传源码 zip 就能开店。"
                 : "当前网站「" + site.name + "」"
@@ -1468,9 +1895,9 @@ public class MainActivity extends Activity {
         UiKit.setTextIfChanged(dashSummaryText,
                 DashboardCore.todaySummary(
                         visitsToday, today.cents, latency));
-        if (dashStartStopLabel != null) {
-            UiKit.setTextIfChanged(dashStartStopLabel,
-                    running ? "停止网站" : "启动网站");
+        if (tickCount % 5 == 0 || sitesOverviewText != null
+                && sitesOverviewText.getText().length() == 0) {
+            refreshWorkbenchExtras(site, today);
         }
         // Slow metrics at most every 15s, off the scroll path.
         long now = System.currentTimeMillis();
@@ -1498,27 +1925,27 @@ public class MainActivity extends Activity {
                     dashMemUsed = mi.totalMem - mi.availMem;
                 }
             } catch (Exception ignored) { }
-            String db = "";
+            // Own-process CPU share of total capacity, sampled
+            // over the slow interval. First sample has no delta,
+            // so it stays 暂不可用 instead of inventing a number.
+            try {
+                long cpuMs = android.os.Process.getElapsedCpuTime();
+                long at = System.currentTimeMillis();
+                if (cpuSampleAt > 0 && at > cpuSampleAt
+                        && cpuMs >= cpuSampleMs) {
+                    int cores = Math.max(1,
+                            Runtime.getRuntime().availableProcessors());
+                    double pct = (cpuMs - cpuSampleMs) * 100.0
+                            / ((at - cpuSampleAt) * cores);
+                    cpuText = String.format(java.util.Locale.ROOT,
+                            "%.1f%%", Math.min(100.0, pct));
+                }
+                cpuSampleAt = at;
+                cpuSampleMs = cpuMs;
+            } catch (Exception ignored) { }
+            networkText = readNetworkText();
             String backup = "";
             if (target != null) {
-                try {
-                    java.util.List<DbCore.DbFile> dbs =
-                            DbCore.preferLiveDatabases(DbCore.discover(
-                                    store.siteDirOf(target),
-                                    target.filesDir, target.dataDir));
-                    if (!dbs.isEmpty()) {
-                        DbCore.DbFile d = dbs.get(0);
-                        int tables = -1;
-                        try {
-                            tables = DatabaseManager
-                                    .listTables(d.file).size();
-                        } catch (Exception ignored) { }
-                        db = DashboardCore.formatBytes(
-                                DbCore.sizeWithWal(d.file))
-                                + (tables >= 0
-                                        ? " · " + tables + " 张表" : "");
-                    }
-                } catch (Exception ignored) { }
                 try {
                     java.io.File latest =
                             store.latestSnapshot(target.id);
@@ -1528,43 +1955,150 @@ public class MainActivity extends Activity {
                             : "还没有";
                 } catch (Exception ignored) { }
             }
-            dashDbText = db;
             dashBackupText = backup;
             runOnUiThread(() -> { if (alive()) applySlowDash(); });
         }, "dash-slow").start();
         applySlowDash();
     }
 
-    private void applySlowDash() {
-        if (dashValues[3] == null) return;
-        UiKit.setTextIfChanged(dashValues[3], dashDbText.isEmpty()
-                ? DashboardCore.MISSING : dashDbText);
-        UiKit.setTextIfChanged(dashValues[4], dashStorageFree >= 0
-                ? DashboardCore.formatBytes(dashStorageFree)
-                : DashboardCore.MISSING);
-        UiKit.setTextIfChanged(dashValues[5],
-                DashboardCore.memoryText(dashMemUsed, dashMemTotal));
-        int pct = -1;
-        boolean charging = false;
+    /** Sites / payment / AI overview cards (real data, throttled
+        by the caller because they touch files). */
+    private void refreshWorkbenchExtras(SiteStore.Site site,
+            com.phoneserver.app.core.PayQrCore.Today today) {
         try {
-            Intent bi = registerReceiver(null,
-                    new android.content.IntentFilter(
-                            Intent.ACTION_BATTERY_CHANGED));
-            if (bi != null) {
-                int level = bi.getIntExtra("level", -1);
-                int scale = bi.getIntExtra("scale", -1);
-                if (level >= 0 && scale > 0) {
-                    pct = level * 100 / scale;
-                }
-                int status = bi.getIntExtra("status", -1);
-                charging = status == 2 || status == 5;
+            java.util.List<SiteStore.Site> sites = store.listSites();
+            int total = sites.size();
+            int runningCount = (ServerService.isRunning() ? 1 : 0)
+                    + V2Manager.extraSiteCount();
+            if (runningCount > total) runningCount = total;
+            String err = ServerService.lastError();
+            int abnormal = !ServerService.isRunning()
+                    && err != null && !err.isEmpty() && total > 0
+                    ? 1 : 0;
+            int stopped = Math.max(0, total - runningCount - abnormal);
+            UiKit.setTextIfChanged(dashValues[4], total + " 个");
+            UiKit.setTextIfChanged(dashNotes[4], site == null
+                    ? "还没有当前网站" : "当前「" + site.name + "」");
+            if (sitesOverviewText != null) {
+                UiKit.setTextIfChanged(sitesOverviewText, total == 0
+                        ? "还没有网站。上传源码 zip 就能开店。"
+                        : "共 " + total + " 个 · 运行 " + runningCount
+                                + " · 停止 " + stopped
+                                + " · 异常 " + abnormal
+                                + (site == null ? ""
+                                        : "\n当前网站「" + site.name
+                                                + "」"));
             }
-        } catch (Exception ignored) { }
-        UiKit.setTextIfChanged(dashValues[6],
-                DashboardCore.batteryText(pct, charging));
-        UiKit.setTextIfChanged(dashValues[7], dashBackupText.isEmpty()
-                ? DashboardCore.MISSING : dashBackupText);
+        } catch (Exception ignored) {
+            UiKit.setTextIfChanged(dashValues[4], "暂不可用");
+            if (sitesOverviewText != null) {
+                UiKit.setTextIfChanged(sitesOverviewText,
+                        "网站列表暂时读不到，稍后再看。");
+            }
+        }
+        try {
+            com.phoneserver.app.core.PayOutboxCore.Stats stats =
+                    PayWatch.payStats(this);
+            String split;
+            if (today.channelSplitComplete() || today.count == 0) {
+                split = "微信 "
+                        + DashboardCore.formatMoneyCents(
+                                today.wechatCents)
+                        + " · " + today.wechatCount + " 笔"
+                        + "　支付宝 "
+                        + DashboardCore.formatMoneyCents(
+                                today.alipayCents)
+                        + " · " + today.alipayCount + " 笔";
+            } else {
+                split = "微信 / 支付宝分开的数暂时不可用";
+            }
+            if (payOverviewText != null) {
+                UiKit.setTextIfChanged(payOverviewText,
+                        "今日 " + DashboardCore.formatMoneyCents(
+                                today.cents)
+                                + " · " + today.count + " 笔"
+                                + "\n" + split
+                                + "\n待匹配 " + stats.waiting
+                                + " · 待人工 " + stats.manual
+                                + " · 回调失败 " + stats.failed);
+            }
+            if (easyPayWatchText != null) {
+                UiKit.setTextIfChanged(easyPayWatchText,
+                        PayWatchUi.summary(this));
+            }
+        } catch (Exception ignored) {
+            if (payOverviewText != null) {
+                UiKit.setTextIfChanged(payOverviewText,
+                        "收款数据暂时读不到，稍后再看。");
+            }
+        }
+        if (aiOverviewText != null) {
+            UiKit.setTextIfChanged(aiOverviewText,
+                    AiButlerUi.lastDiagnosisLine(this));
+        }
     }
+
+    /** Current network kind from the system, or 暂不可用. */
+    private String readNetworkText() {
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager)
+                            getSystemService(CONNECTIVITY_SERVICE);
+            if (cm == null) return "";
+            android.net.Network net = cm.getActiveNetwork();
+            if (net == null) return "无网络";
+            android.net.NetworkCapabilities caps =
+                    cm.getNetworkCapabilities(net);
+            if (caps == null) return "";
+            String kind;
+            if (caps.hasTransport(
+                    android.net.NetworkCapabilities.TRANSPORT_WIFI)) {
+                kind = "Wi-Fi";
+            } else if (caps.hasTransport(
+                    android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                kind = "移动网络";
+            } else if (caps.hasTransport(
+                    android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) {
+                kind = "有线网络";
+            } else if (caps.hasTransport(
+                    android.net.NetworkCapabilities.TRANSPORT_VPN)) {
+                kind = "VPN";
+            } else {
+                kind = "已连接";
+            }
+            boolean validated = caps.hasCapability(
+                    android.net.NetworkCapabilities
+                            .NET_CAPABILITY_VALIDATED);
+            return kind + (validated ? " · 已联网" : " · 未确认联网");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void applySlowDash() {
+        if (dashValues[5] == null) return;
+        UiKit.setTextIfChanged(dashValues[5],
+                cpuText.isEmpty() ? "暂不可用" : cpuText);
+        UiKit.setTextIfChanged(dashNotes[5], "占整机算力");
+        String mem = DashboardCore.memoryText(dashMemUsed, dashMemTotal);
+        UiKit.setTextIfChanged(dashValues[6],
+                DashboardCore.MISSING.equals(mem) ? "暂不可用" : mem);
+        UiKit.setTextIfChanged(dashNotes[6], dashMemTotal > 0
+                ? DashboardCore.memoryDetailText(
+                        dashMemUsed, dashMemTotal) : "");
+        UiKit.setTextIfChanged(dashValues[7], dashStorageFree >= 0
+                ? DashboardCore.formatBytes(dashStorageFree)
+                : "暂不可用");
+        if (networkText.isEmpty()) networkText = readNetworkText();
+        UiKit.setTextIfChanged(dashValues[8],
+                networkText.isEmpty() ? "暂不可用" : networkText);
+        UiKit.setTextIfChanged(dashValues[11],
+                dashBackupText.isEmpty() ? "暂不可用" : dashBackupText);
+        UiKit.setTextIfChanged(dashNotes[11],
+                "还没有".equals(dashBackupText)
+                        ? "先导出一份整站备份" : "");
+    }
+
 
     private void refreshUpdateBadge() {
         if (mineBadgeDot == null) return;
@@ -1611,7 +2145,51 @@ public class MainActivity extends Activity {
                 EasyCore.primaryButtonText(step));
         boolean running = ServerService.isRunning();
         boolean noSite = step == EasyCore.Step.CHOOSE_ZIP;
-        UiKit.setTextIfChanged(easyPowerBtn, running ? "停止网站" : "启动网站");
+        // Hero visual + state bound to the real server state:
+        // running full color, stopped dimmed, failure orange-red
+        // with the real reason under it.
+        String lastErr = ServerService.lastError();
+        boolean failed = !running && lastErr != null
+                && !lastErr.isEmpty();
+        boolean publicFailed = step == EasyCore.Step.PUBLIC_FAILED;
+        if (heroVisual != null) {
+            heroVisual.setState(failed || publicFailed
+                    ? UiKit.ServerVisualView.STATE_ERROR
+                    : running
+                            ? ServerService.tunnelState()
+                                    == ServerService.TunnelState
+                                            .CONNECTING
+                                    ? UiKit.ServerVisualView
+                                            .STATE_CONNECTING
+                                    : UiKit.ServerVisualView
+                                            .STATE_RUNNING
+                            : UiKit.ServerVisualView.STATE_STOPPED);
+        }
+        if (heroStateText != null) {
+            UiKit.setTextIfChanged(heroStateText, failed
+                    ? "启动失败" : publicFailed ? "公网没开起来"
+                    : running ? "运行中"
+                    : noSite ? "还没有网站" : "已停止");
+        }
+        if (heroErrorText != null) {
+            String reason = failed ? lastErr
+                    : publicFailed ? ServerService.tunnelError() : "";
+            if (reason == null) reason = "";
+            UiKit.setTextIfChanged(heroErrorText, reason);
+            heroErrorText.setVisibility(reason.isEmpty()
+                    ? View.GONE : View.VISIBLE);
+        }
+        if (heroStartBtn != null) {
+            UiKit.setTextIfChanged(heroStartBtn,
+                    running ? "已启动" : "启动");
+            heroStartBtn.setEnabled(!running && !noSite);
+        }
+        if (heroStopBtn != null) {
+            heroStopBtn.setEnabled(running);
+        }
+        if (heroManageBtn != null) {
+            heroManageBtn.setEnabled(!noSite);
+        }
         if (quickPowerLabel != null) {
             UiKit.setTextIfChanged(quickPowerLabel,
                     running ? "停止网站" : "启动网站");
@@ -1622,8 +2200,8 @@ public class MainActivity extends Activity {
                             == ServerService.TunnelState.ON
                             ? "关外网" : "开外网");
         }
-        easyPowerBtn.setVisibility(running || !noSite ? View.VISIBLE : View.GONE);
-        // The switch already covers "start", so don't show it twice.
+        // Hero already carries start; the wizard button covers the
+        // other steps, so do not show start twice.
         easyPrimaryBtn.setVisibility(step == EasyCore.Step.START_SITE
                 ? View.GONE : View.VISIBLE);
         String hint = EasyCore.stepHint(step);
@@ -1841,8 +2419,8 @@ public class MainActivity extends Activity {
                 refreshAll();
                 refreshEasySiteList();
                 UiKit.toast(this, ServerService.isRunning()
-                        ? "已换成「" + site.name + "」，回首页重新启动后生效。"
-                        : "已换成「" + site.name + "」，回首页点启动。");
+                        ? "已换成「" + site.name + "」，回工作台重新启动后生效。"
+                        : "已换成「" + site.name + "」，回工作台点启动。");
             });
             Button renewBtn = UiKit.smallButton(this, "换新源码");
             renewBtn.setOnClickListener(v -> pickZip(site.id));
@@ -3158,6 +3736,91 @@ public class MainActivity extends Activity {
 
     /** v2.7 我的: update, setup checklist, backup overview, help,
         about, advanced settings. Update lives only here. */
+    /** Appearance: deep / light / follow-system + limited accent
+        choices. Persisted; changing either rebuilds the UI so every
+        glass surface, dialog and icon follows at once. */
+    private void buildAppearanceCard(LinearLayout root) {
+        LinearLayout card = UiKit.card(this, root, "外观");
+        TextView themeTitle = UiKit.label(this, "主题", 14, true,
+                UiKit.textPrimary(this));
+        themeTitle.setPadding(0, dp(10), 0, 0);
+        card.addView(themeTitle);
+        LinearLayout themeRow = UiKit.row(this);
+        int mode = UiKit.themeMode(this);
+        for (int i = 0; i < com.phoneserver.app.core.UiPalette
+                .THEME_LABELS.length; i++) {
+            final int value = i;
+            Button b = UiKit.smallButton(this,
+                    com.phoneserver.app.core.UiPalette
+                            .THEME_LABELS[i]);
+            UiKit.setChipSelected(this, b, mode == value);
+            b.setOnClickListener(v -> {
+                if (UiKit.themeMode(this) == value) return;
+                UiKit.setThemeMode(this, value);
+                UiKit.toast(this, "主题已切换。");
+                recreate();
+            });
+            themeRow.addView(b);
+        }
+        card.addView(themeRow);
+        TextView accentTitle = UiKit.label(this, "强调色", 14, true,
+                UiKit.textPrimary(this));
+        accentTitle.setPadding(0, dp(14), 0, 0);
+        card.addView(accentTitle);
+        TextView accentNote = UiKit.label(this,
+                "按钮、选中状态和主视觉光环会跟着变，文字对比度都合格。",
+                12.5f, false, UiKit.textMuted(this));
+        accentNote.setPadding(0, dp(4), 0, 0);
+        card.addView(accentNote);
+        int accent = UiKit.accentIndex(this);
+        for (int row = 0; row < 2; row++) {
+            LinearLayout accentRow = UiKit.row(this);
+            for (int col = 0; col < 3; col++) {
+                final int index = row * 3 + col;
+                Button b = UiKit.smallButton(this,
+                        com.phoneserver.app.core.UiPalette
+                                .ACCENT_LABELS[index]);
+                UiKit.setChipSelected(this, b, accent == index);
+                b.setOnClickListener(v -> {
+                    if (UiKit.accentIndex(this) == index) return;
+                    UiKit.setAccentIndex(this, index);
+                    UiKit.toast(this, "强调色已切换。");
+                    recreate();
+                });
+                accentRow.addView(b);
+            }
+            card.addView(accentRow);
+        }
+        // v4.1 stage 2: lightweight animations can be turned off.
+        TextView animTitle = UiKit.label(this, "轻量动画", 14, true,
+                UiKit.textPrimary(this));
+        animTitle.setPadding(0, dp(14), 0, 0);
+        card.addView(animTitle);
+        Switch animSwitch = new Switch(this);
+        animSwitch.setText("开启轻量动画（页面淡入、按钮按压、"
+                + "导航指示）");
+        animSwitch.setTextSize(14);
+        animSwitch.setTextColor(UiKit.textPrimary(this));
+        animSwitch.setChecked(UiKit.animationsOn(this));
+        animSwitch.setPadding(0, dp(8), 0, dp(4));
+        UiKit.styleSwitch(this, animSwitch);
+        card.addView(animSwitch);
+        animSwitch.setOnCheckedChangeListener((v, on) -> {
+            UiKit.setAnimationsOn(this, on);
+            UiKit.toast(this, on ? "轻量动画已开启。"
+                    : "轻量动画已关闭，界面直接切换。");
+        });
+        TextView widgetNote = UiKit.label(this,
+                "桌面小组件：长按桌面空白处添加小组件，选"
+                        + "「手机服务器状态」，能看服务器在线、"
+                        + "当前网站和收款监听状态；长按 APP 图标"
+                        + "有收款/AI/监控/搜索快捷方式。",
+                12.5f, false, UiKit.textMuted(this));
+        widgetNote.setSingleLine(false);
+        widgetNote.setPadding(0, dp(10), 0, 0);
+        card.addView(widgetNote);
+    }
+
     private void buildEasyHelpPanel(LinearLayout root) {
         buildAccountCard(root);
         buildMoveCard(root);
@@ -3175,6 +3838,8 @@ public class MainActivity extends Activity {
                 EasyCore.TAB_MY_SITES,
                 com.phoneserver.app.core.SubTabCore.SITES_BACKUP));
         backupCard.addView(backupGoBtn);
+
+        buildAppearanceCard(root);
 
         LinearLayout guideCard = UiKit.card(this, root, "帮助");
         TextView guideText = UiKit.label(this,
@@ -3225,7 +3890,7 @@ public class MainActivity extends Activity {
                 "网址后面的数字、访问密码、开机自启、PHP 调试这些"
                         + "一般不用改的设置在这里。网站自己的设置、"
                         + "数据库、固定网址在「网站」页；收款、传文件、"
-                        + "改代码在「工具」页。",
+                        + "收款在「收款」页，传文件、改代码在「监控」页。",
                 14, false, UiKit.textMuted(this));
         advText.setPadding(0, dp(10), 0, 0);
         advCard.addView(advText);
@@ -4019,12 +4684,12 @@ public class MainActivity extends Activity {
                 guideDialog.dismiss();
                 pickZip(null);
                 UiKit.toast(this, "选好源码 zip 放进来后，"
-                        + "回首页点「新手开店向导」接着走。");
+                        + "回工作台点「新手开店向导」接着走。");
                 break;
             case DOMAIN:
                 guideDialog.dismiss();
                 goAdvanced(3);
-                UiKit.toast(this, "在这里配固定网址。配好后回首页，"
+                UiKit.toast(this, "在这里配固定网址。配好后回工作台，"
                         + "点「新手开店向导」接着走。");
                 break;
             case START:
@@ -4583,6 +5248,51 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    // ---- v4.1 stage 2: professional payment page (PayCenterUi)
+    // and monitor page (MonitorCenterUi). The full existing
+    // payment centre / runtime / files / records stay reachable
+    // exactly as before. ------------------------------------------
+    private void buildPayPanel(LinearLayout root) {
+        payCenterUi = new PayCenterUi(this);
+        payCenterUi.build(root);
+    }
+
+    private void refreshPayPage() {
+        if (payCenterUi != null) payCenterUi.refresh();
+    }
+
+    private void buildMonitorPanel(LinearLayout root) {
+        monitorCenterUi = new MonitorCenterUi(this,
+                new MonitorCenterUi.Nav() {
+            @Override public void logs() {
+                showTabSub(EasyCore.TAB_MONITOR,
+                        com.phoneserver.app.core.SubTabCore
+                                .MONITOR_LOGS);
+            }
+            @Override public void runtime() {
+                showTabSub(EasyCore.TAB_MONITOR,
+                        com.phoneserver.app.core.SubTabCore
+                                .MONITOR_RUNTIME);
+            }
+            @Override public void files() {
+                showTabSub(EasyCore.TAB_MONITOR,
+                        com.phoneserver.app.core.SubTabCore
+                                .MONITOR_FILES);
+            }
+            @Override public void ai() {
+                showSubPage(EasyCore.PANEL_AI_WORKSPACE);
+            }
+            @Override public void capability() {
+                showSubPage(EasyCore.PANEL_CAPABILITY);
+            }
+        });
+        monitorCenterUi.build(root);
+    }
+
+    private void refreshMonitorPage() {
+        if (monitorCenterUi != null) monitorCenterUi.refresh();
+    }
+
     private void buildServerPanel(LinearLayout root) {
         // ---- Hero dashboard card ----
         LinearLayout hero = new LinearLayout(this);
@@ -5054,7 +5764,7 @@ public class MainActivity extends Activity {
         Button aiDiagBtn = UiKit.smallButton(this,
                 "AI 智能管家诊断（只读）");
         aiDiagBtn.setSingleLine(false);
-        aiDiagBtn.setOnClickListener(v -> AiButlerUi.show(this));
+        aiDiagBtn.setOnClickListener(v -> showSubPage(EasyCore.PANEL_AI_WORKSPACE));
         logsCard.addView(aiDiagBtn);
         // v2.9.2: the old 使用说明 card under the log made this
         // page long even with no records; that copy lives in
@@ -5320,7 +6030,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (!alive()) return;
                     refreshAll();
-                    UiKit.toast(this, "已换成示例网站，回首页点「启动网站」看看。");
+                    UiKit.toast(this, "已换成示例网站，回工作台点「启动网站」看看。");
                 });
             } catch (Throwable e) {
                 runOnUiThread(() -> {
@@ -5778,7 +6488,7 @@ public class MainActivity extends Activity {
                             .setTitle(result.site.canRun ? "可以启动了" : "放好了，还差一点")
                             .setMessage(msg.toString());
                     if (!wasRunning) {
-                        b.setPositiveButton("回首页点启动", (d, w) ->
+                        b.setPositiveButton("回工作台点启动", (d, w) ->
                                 showTab(EasyCore.TAB_HOME));
                         b.setNegativeButton("现在启动", (d, w) -> {
                             startSitePlain();
@@ -6321,7 +7031,7 @@ showTab(EasyCore.TAB_HOME);
                 runOnUiThread(() -> {
                     dismissQuietly(progress);
                     if (alive()) UiKit.toast(this, "找数据库时出了点问题，"
-                            + "已记在工具→监控记录。");
+                            + "已记在监控→监控记录。");
                 });
                 try {
                     AppState.appendLog(this, "找数据库出错（已拦下）："
@@ -7133,7 +7843,7 @@ showTab(EasyCore.TAB_HOME);
             } catch (Throwable ignored) { }
             runOnUiThread(() -> {
                 if (alive()) UiKit.toast(this,
-                        "自检没跑完，已记在工具→监控记录。"
+                        "自检没跑完，已记在监控→监控记录。"
                         + "网站本身不受影响。");
             });
           }
@@ -7218,7 +7928,7 @@ showTab(EasyCore.TAB_HOME);
             refreshEasySiteList();
             if (panelBuilt[1]) loadSiteSettingsIntoUi();
             if (domainUi != null) domainUi.refresh();
-        } else if (currentTab == EasyCore.TAB_TOOLS && panelBuilt[4]) {
+        } else if (currentTab == EasyCore.TAB_MONITOR && panelBuilt[4]) {
             refreshLogs();
         }
     }
@@ -7588,7 +8298,7 @@ showTab(EasyCore.TAB_HOME);
                 if (alive()) {
                     refreshAll();
                     UiKit.toast(this, "删除时出了点问题，"
-                            + "已记在工具→监控记录。先确认网站还在不在，"
+                            + "已记在监控→监控记录。先确认网站还在不在，"
                             + "自动备份在「我的网站」下面能恢复。");
                 }
             });
