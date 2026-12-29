@@ -12,6 +12,7 @@ import android.widget.TextView;
 import com.phoneserver.app.core.DashboardCore;
 import com.phoneserver.app.core.PayAnalyticsCore;
 import com.phoneserver.app.core.PayOutboxCore;
+import com.phoneserver.app.core.PayHealCore;
 import com.phoneserver.app.core.PayQrCore;
 
 import java.text.SimpleDateFormat;
@@ -45,6 +46,7 @@ public final class PayCenterUi {
     private LinearLayout trendBox;
     private LinearLayout listBox;
     private TextView listenerText;
+    private TextView essentialText;
     private TextView logText;
     private int filter = PayAnalyticsCore.FILTER_ALL;
     private String lastSig = "";
@@ -68,12 +70,16 @@ public final class PayCenterUi {
         fixBtn = UiKit.bigButton(activity, "点这里修",
                 UiKit.primaryFill(activity));
         fixBtn.setSingleLine(false);
-        fixBtn.setOnClickListener(v -> PayWatchUi.show(activity));
+        // v4.1.4: the button repairs by itself; system settings
+        // only when automatic repair cannot fix it.
+        fixBtn.setOnClickListener(v -> PayHeal.autoFix(activity,
+                () -> { lastSig = ""; refresh(); }));
         statusCard.addView(fixBtn);
         UiKit.help(activity, statusCard, "pay-page",
                 "顾客扫你的微信或支付宝收款码付款后，APP 看到到账通知，"
                         + "会自动通知商城确认订单、发卡，你不用手动点。"
-                        + "上面说没连上或没允许时，点按钮按提示开好就行。"
+                        + "连接断了 APP 会自己修复；上面有按钮时点一下，"
+                        + "它自己开好，实在修不了才让你去系统设置。"
                         + "今天的钱只算自动确认的，你手动确认的不算进来。");
 
         // 2) Anything waiting for the user, before the numbers.
@@ -140,31 +146,38 @@ public final class PayCenterUi {
         tradeBody.addView(trendBox);
         restyleFilters();
 
-        LinearLayout checkBody = foldGroup(root, "开通检查",
+        // v4.1.4: one-tap setup — only the steps nobody can do
+        // for the user; switch/binding/secret/sync are automatic.
+        LinearLayout checkBody = foldGroup(root, "一键开通",
                 "pay-fold-check");
-        TextView checkHint = UiKit.label(activity,
-                "收款能不能用，就看下面几项。哪项没开好，"
-                        + "点按钮进去按提示开。",
-                13.5f, false, UiKit.textMuted(activity));
-        checkHint.setSingleLine(false);
-        checkHint.setPadding(0, dp(8), 0, 0);
-        checkBody.addView(checkHint);
-        listenerText = UiKit.label(activity, "", 14, false,
+        essentialText = UiKit.label(activity, "", 14, false,
                 UiKit.textPrimary(activity));
-        listenerText.setSingleLine(false);
-        listenerText.setPadding(0, dp(8), 0, 0);
-        checkBody.addView(listenerText);
-        Button setupBtn = UiKit.smallButton(activity, "打开开通检查");
+        essentialText.setSingleLine(false);
+        essentialText.setPadding(0, dp(8), 0, 0);
+        checkBody.addView(essentialText);
+        Button setupBtn = UiKit.smallButton(activity,
+                "一键开通 / 自动修复");
         setupBtn.setSingleLine(false);
         setupBtn.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        setupBtn.setOnClickListener(v -> PayWatchUi.show(activity));
+        setupBtn.setOnClickListener(v -> PayHeal.autoFix(activity,
+                () -> { lastSig = ""; refresh(); }));
         checkBody.addView(setupBtn);
+        Button uploadBtn = UiKit.smallButton(activity,
+                "上传收款码");
+        uploadBtn.setSingleLine(false);
+        uploadBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        uploadBtn.setOnClickListener(v -> PayWatchUi.show(activity));
+        checkBody.addView(uploadBtn);
 
-        LinearLayout setBody = foldGroup(root, "设置", "pay-fold-set");
+        LinearLayout setBody = foldGroup(root, "高级设置",
+                "pay-fold-advanced");
         TextView setHint = UiKit.label(activity,
-                "收款码、绑定的商城、手动确认都在收款中心里。",
+                "以前的详细说明和复杂设置都收在这里，一般不用动。"
+                        + "绑定商城、密钥、手动确认都在收款中心里。",
                 13.5f, false, UiKit.textMuted(activity));
         setHint.setSingleLine(false);
         setHint.setPadding(0, dp(8), 0, 0);
@@ -176,6 +189,11 @@ public final class PayCenterUi {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         centreBtn.setOnClickListener(v -> PayWatchUi.show(activity));
         setBody.addView(centreBtn);
+        listenerText = UiKit.label(activity, "", 14, false,
+                UiKit.textPrimary(activity));
+        listenerText.setSingleLine(false);
+        listenerText.setPadding(0, dp(8), 0, 0);
+        setBody.addView(listenerText);
         TextView logTitle = UiKit.label(activity, "最近的记录",
                 14, true, UiKit.textPrimary(activity));
         logTitle.setSingleLine(false);
@@ -238,6 +256,8 @@ public final class PayCenterUi {
             boolean access = PayWatch.notificationAccessGranted(
                     activity);
             boolean connected = PayWatch.listenerConnected();
+            boolean healing = PayHeal.healing(activity);
+            boolean exhausted = PayHeal.exhausted(activity);
             // Signature gate: the 5s ticker must not rebuild the
             // list under the user's finger when nothing changed.
             StringBuilder sig = new StringBuilder()
@@ -247,6 +267,11 @@ public final class PayCenterUi {
                     .append(stats.manual).append('|')
                     .append(stats.failed).append('|')
                     .append(enabled).append(access).append(connected)
+                    .append(healing).append(exhausted)
+                    .append(PayHealCore.remainingEssentialSteps(
+                            PaySetupCheck.doneStates(activity),
+                            PaySetupCheck.skippedStates(activity))
+                            .size())
                     .append('|').append(PayWatch.records(activity).size());
             for (PayOutboxCore.Event e : events) {
                 sig.append('|').append(e.id).append(e.state);
@@ -254,16 +279,16 @@ public final class PayCenterUi {
             if (sig.toString().equals(lastSig)) return;
             lastSig = sig.toString();
 
-            boolean healthy = PayAnalyticsCore.plainHealthy(
+            boolean healthy = PayHealCore.healthy(
                     enabled, access, connected);
             UiKit.setTextIfChanged(statusText,
-                    PayAnalyticsCore.plainStatusLine(
-                            enabled, access, connected));
+                    PayHealCore.statusLine(enabled, access,
+                            connected, healing, exhausted));
             UiKit.setTextColorIfChanged(statusText, healthy
                     ? UiKit.success(activity)
                     : UiKit.warning(activity));
-            String fix = PayAnalyticsCore.plainFixLabel(
-                    enabled, access, connected);
+            String fix = PayHealCore.fixLabel(enabled, access,
+                    connected, healing, exhausted);
             fixBtn.setVisibility(fix.isEmpty()
                     ? View.GONE : View.VISIBLE);
             if (!fix.isEmpty()) UiKit.setTextIfChanged(fixBtn, fix);
@@ -417,7 +442,7 @@ public final class PayCenterUi {
         }
         if (shown.size() > cap) {
             TextView more = UiKit.label(activity,
-                    "只显示最近 " + cap + " 笔，全部记录点开「设置」里的收款中心看。",
+                    "只显示最近 " + cap + " 笔，全部记录点开「高级设置」里的收款中心看。",
                     12, false, UiKit.textMuted(activity));
             more.setSingleLine(false);
             more.setPadding(0, dp(8), 0, 0);
@@ -443,7 +468,24 @@ public final class PayCenterUi {
             sb.append("\n").append(heartbeat);
         }
         sb.append("\n收款码和商城：").append(PayWatchUi.summary(activity));
+        String healLine = PayHeal.lastLine(activity);
+        if (!healLine.isEmpty()) {
+            sb.append("\n最近自动修复：").append(healLine);
+        }
         UiKit.setTextIfChanged(listenerText, sb.toString());
+        java.util.List<PayHealCore.Step> steps =
+                PayHealCore.remainingEssentialSteps(
+                        PaySetupCheck.doneStates(activity),
+                        PaySetupCheck.skippedStates(activity));
+        StringBuilder es = new StringBuilder(
+                PayHealCore.essentialTitle(steps));
+        for (int i = 0; i < steps.size(); i++) {
+            es.append("\n").append(i + 1).append(". ")
+                    .append(steps.get(i).label);
+        }
+        if (essentialText != null) {
+            UiKit.setTextIfChanged(essentialText, es.toString());
+        }
     }
 
     private void renderLog() {
