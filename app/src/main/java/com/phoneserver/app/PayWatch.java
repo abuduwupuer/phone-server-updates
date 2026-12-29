@@ -65,7 +65,12 @@ public final class PayWatch {
 
     public static void setEnabled(Context ctx, boolean on) {
         AppState.prefs(ctx).edit().putBoolean(PREF_ENABLED, on).apply();
-        if (on) kickOutbox(ctx);
+        if (on) {
+            kickOutbox(ctx);
+            // v4.1.4: switching on also (re)connects the listener.
+            try { PayHeal.ensureConnected(ctx, "打开开关"); }
+            catch (Throwable ignored) { }
+        }
     }
 
     public static String boundSiteId(Context ctx) {
@@ -242,6 +247,11 @@ public final class PayWatch {
 
     public static void noteListenerConnected(Context ctx) {
         listenerConnectedAt = System.currentTimeMillis();
+        // v4.1.4: a (re)connect ends any repair cycle.
+        if (ctx != null) {
+            try { PayHeal.onConnected(ctx); }
+            catch (Throwable ignored) { }
+        }
         // v3.5.0: listener (re)connected - flush any receipts
         // that were persisted while it was down.
         if (ctx != null) kickOutbox(ctx);
