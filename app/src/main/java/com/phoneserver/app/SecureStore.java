@@ -136,6 +136,11 @@ public final class SecureStore {
     public static String adminPassKey(String siteId) {
         return "admin_pass_" + siteId;
     }
+    // v4.0.0: user's own AI endpoint key for the read-only
+    // butler (AiButlerUi). Keystore-encrypted like every other
+    // secret, never shown back, only sent to the user's own
+    // configured API address when they tap AI 诊断.
+    public static final String AI_BUTLER_KEY = "ai_butler_api_key";
 
     /**
      * Strip every decrypted secret we currently hold from a log line.
