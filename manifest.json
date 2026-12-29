@@ -1,17 +1,17 @@
 {
-  "versionCode": 79,
-  "versionName": "4.1.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
+  "versionCode": 80,
+  "versionName": "4.1.1",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.1/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.1/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.1/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.1/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.1/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.1/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.1/phone-server-debug.apk"
   ],
-  "sha256": "6cacffea223deec05ec9231a7bf919164b957512936799865d013937b86ad902",
+  "sha256": "97c514b26e32c380414c163ede3f0bcc1b4e44cedb9bdfea44b476a50b0c000b",
   "size": 127304532,
-  "notes": "4.1.0 V4.1正式版：玻璃拟态五大导航（工作台/网站/收款/监控/我的，深浅色跟随系统）+AI工作空间（对话/快捷诊断/结果卡/历史，自配AI只发白名单脱敏，只给步骤不执行）+收款页专业化（今日/近7天真实自动确认统计、交易筛选）+监控页真实采样图表+十项能力（定时任务/健康检查/WebDAV备份/部署模板/流量分析/资源预警/SMTP告警/安全体检/安全插件，公网远程与代码插件规划中）+全局搜索/通知中心/桌面小组件。真实数据无假曲线。覆盖安装不要卸载，商城与收款数据保留；升级后开一次外网让固定域名同步。",
+  "notes": "4.1.1 修工作台顶部品牌区：Phone Server 手机服务器版本号一行横排紧凑显示，运行状态与搜索/通知/设置图标移到下一行，不再把名称挤成竖排占位置。覆盖安装不要卸载，数据保留。",
   "minVersionCode": 40
 }
