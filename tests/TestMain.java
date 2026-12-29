@@ -3133,7 +3133,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"4.1.8\"")
+                                    "android:versionName=\"4.1.9\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -4057,9 +4057,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"4.1.8\"")
+                                    "android:versionName=\"4.1.9\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"87\"")
+                                    "android:versionCode=\"88\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4887,7 +4887,7 @@ public class TestMain {
                     store416b.restoreBackupZip(inner416, null,
                             prog416, null);
             check("v4.1.6 big (>5MB) pack streams, checksums, restores",
-                    pv416.formatVersion == 2 && pv416.checksumVerified
+                    pv416.formatVersion >= 2 && pv416.checksumVerified
                             && pv416.totalBytes > 12L * 1024 * 1024
                             && seenDone[0] > 12L * 1024 * 1024
                             && new java.io.File(
@@ -5022,6 +5022,220 @@ public class TestMain {
                             && !main416.contains(
                                     "1024L * 1024 * 1024)"),
                     "ui416");
+        }
+
+        // ---- v4.1.9: move pack carries EVERYTHING ----
+        {
+            java.io.File dir419 = Files.createTempDirectory("move419")
+                    .toFile();
+            SiteStore store419 = new SiteStore(
+                    new java.io.File(dir419, "a"));
+            ByteArrayOutputStream zip419 = new ByteArrayOutputStream();
+            try (ZipOutputStream z = new ZipOutputStream(zip419)) {
+                add(z, "index.html", "<h1>shop419</h1>");
+            }
+            SiteStore.ImportResult imp419 = store419.importZip(
+                    new java.io.ByteArrayInputStream(
+                            zip419.toByteArray()), "shop.zip", null);
+            java.io.File siteZip419 = new java.io.File(dir419,
+                    "site.zip");
+            try (java.io.OutputStream os =
+                         new java.io.FileOutputStream(siteZip419)) {
+                store419.exportSiteZip(imp419.site, os);
+            }
+            com.phoneserver.app.core.MigrationCore.SitePack pack419 =
+                    new com.phoneserver.app.core.MigrationCore
+                            .SitePack();
+            pack419.siteId = imp419.site.id;
+            pack419.siteName = imp419.site.name;
+            pack419.backupZip = siteZip419;
+            java.util.Properties settings419 =
+                    new java.util.Properties();
+            settings419.setProperty("currentSiteId", imp419.site.id);
+            settings419.setProperty("allpref.main.freeDomain",
+                    "String:shop.example.net");
+            settings419.setProperty("allpref.main.paywatch_enabled",
+                    "Boolean:true");
+            settings419.setProperty("allpref.main.port",
+                    "Integer:8080");
+            java.util.Properties secrets419 =
+                    new java.util.Properties();
+            secrets419.setProperty("cloudflare_api_token",
+                    "cf-token-419");
+            secrets419.setProperty("paywatch_secret", "pay-secret-419");
+            secrets419.setProperty("admin_user_" + imp419.site.id,
+                    "boss");
+            secrets419.setProperty("admin_pass_" + imp419.site.id,
+                    "admin-pass-419");
+            secrets419.setProperty("site_env_" + imp419.site.id,
+                    "DB_NAME=shopdb\nDB_PASS=db-pass-419");
+            secrets419.setProperty("mariadb_root_password",
+                    "root-pass-419");
+            java.io.File outbox419 = new java.io.File(dir419,
+                    "pay_outbox.txt");
+            Files.writeString(outbox419.toPath(), "pending-receipt");
+            java.io.File qr419 = new java.io.File(dir419, "wechat.jpg");
+            Files.write(qr419.toPath(), new byte[]{9, 8, 7});
+
+            // Encrypted: secrets round-trip, never plaintext in file.
+            java.io.File enc419 = new java.io.File(dir419,
+                    "move419.psmove");
+            try (java.io.OutputStream os =
+                         new java.io.FileOutputStream(enc419)) {
+                com.phoneserver.app.core.MigrationCore.pack(os,
+                        java.util.List.of(pack419), settings419,
+                        java.util.List.of(qr419), "4.1.9",
+                        1766620800000L, "move-pass-419", null,
+                        secrets419, java.util.List.of(outbox419));
+            }
+            String encRaw = new String(Files.readAllBytes(
+                    enc419.toPath()),
+                    java.nio.charset.StandardCharsets.ISO_8859_1);
+            java.io.File un419 = new java.io.File(dir419, "un.zip");
+            com.phoneserver.app.core.MigrationCore.unpackToZip(
+                    enc419, "move-pass-419", un419);
+            com.phoneserver.app.core.MigrationCore.Preview pv419 =
+                    com.phoneserver.app.core.MigrationCore.inspect(
+                            un419, true);
+            java.io.File appOut419 = new java.io.File(dir419, "app");
+            int appWritten = com.phoneserver.app.core.MigrationCore
+                    .extractAppData(un419, appOut419);
+            check("v4.1.9 encrypted pack carries all secrets+settings",
+                    pv419.formatVersion == 3 && pv419.hasSecrets
+                            && pv419.checksumVerified
+                            && "cf-token-419".equals(pv419.secrets
+                                    .getProperty(
+                                            "cloudflare_api_token"))
+                            && "pay-secret-419".equals(pv419.secrets
+                                    .getProperty("paywatch_secret"))
+                            && "admin-pass-419".equals(pv419.secrets
+                                    .getProperty("admin_pass_"
+                                            + imp419.site.id))
+                            && pv419.secrets.getProperty("site_env_"
+                                    + imp419.site.id)
+                                    .contains("db-pass-419")
+                            && "String:shop.example.net".equals(
+                                    pv419.settings.getProperty(
+                                            "allpref.main.freeDomain"))
+                            && appWritten == 1
+                            && Files.readString(new java.io.File(
+                                    appOut419, "pay_outbox.txt")
+                                    .toPath())
+                                    .equals("pending-receipt")
+                            && !encRaw.contains("cf-token-419")
+                            && !encRaw.contains("pay-secret-419")
+                            && !encRaw.contains("admin-pass-419"),
+                    "secrets=" + pv419.secrets.size());
+            boolean wrong419 = false;
+            try {
+                com.phoneserver.app.core.MigrationCore.unpackToZip(
+                        enc419, "wrong-pass",
+                        new java.io.File(dir419, "bad.zip"));
+            } catch (java.io.IOException e) {
+                wrong419 = e.getMessage().contains("搬家密码不对");
+            }
+            // Plain pack: secrets present (UI warns + confirms).
+            java.io.File plain419 = new java.io.File(dir419,
+                    "move419.zip");
+            try (java.io.OutputStream os =
+                         new java.io.FileOutputStream(plain419)) {
+                com.phoneserver.app.core.MigrationCore.pack(os,
+                        java.util.List.of(pack419), settings419,
+                        java.util.List.of(qr419), "4.1.9",
+                        1766620800000L, "", null, secrets419,
+                        java.util.List.of(outbox419));
+            }
+            com.phoneserver.app.core.MigrationCore.Preview pvPlain =
+                    com.phoneserver.app.core.MigrationCore.inspect(
+                            plain419, false);
+            String notePlain = com.phoneserver.app.core.MigrationCore
+                    .noteText(1, 1766620800000L, false, true);
+            String noteEnc = com.phoneserver.app.core.MigrationCore
+                    .noteText(1, 1766620800000L, true, true);
+            check("v4.1.9 plain pack + explicit plaintext warning",
+                    wrong419 && pvPlain.hasSecrets
+                            && notePlain.contains("明文")
+                            && notePlain.contains("警告")
+                            && noteEnc.contains("AES-GCM")
+                            && com.phoneserver.app.core.MigrationCore
+                                    .plainPackWarning()
+                                    .contains("明文")
+                            && com.phoneserver.app.core.MigrationCore
+                                    .plainPackWarning()
+                                    .contains("Cloudflare"),
+                    "plain");
+            // Old pack (no secrets entry) still imports, flagged.
+            java.io.File old419 = new java.io.File(dir419, "old.zip");
+            try (java.io.OutputStream os =
+                         new java.io.FileOutputStream(old419)) {
+                com.phoneserver.app.core.MigrationCore.pack(os,
+                        java.util.List.of(pack419), settings419,
+                        java.util.List.of(qr419), "4.1.8",
+                        1766620800000L, "");
+            }
+            com.phoneserver.app.core.MigrationCore.Preview pvOld =
+                    com.phoneserver.app.core.MigrationCore.inspect(
+                            old419, false);
+            check("v4.1.9 old pack without secrets still imports",
+                    !pvOld.hasSecrets
+                            && pvOld.siteIds.equals(
+                                    java.util.List.of(imp419.site.id)),
+                    "old");
+            // Tampered secrets entry is caught by checksums.
+            java.io.File tamper419 = new java.io.File(dir419,
+                    "tamper.zip");
+            try (java.util.zip.ZipFile zf =
+                         new java.util.zip.ZipFile(plain419);
+                 ZipOutputStream zos = new ZipOutputStream(
+                         new java.io.FileOutputStream(tamper419))) {
+                java.util.Enumeration<? extends ZipEntry> en =
+                        zf.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry e = en.nextElement();
+                    zos.putNextEntry(new ZipEntry(e.getName()));
+                    byte[] body = zf.getInputStream(e).readAllBytes();
+                    if (e.getName().equals(com.phoneserver.app.core
+                            .MigrationCore.SECRETS)) {
+                        body = new String(body,
+                                java.nio.charset.StandardCharsets.UTF_8)
+                                .replace("cf-token-419", "cf-token-XXX")
+                                .getBytes(java.nio.charset
+                                        .StandardCharsets.UTF_8);
+                    }
+                    zos.write(body);
+                    zos.closeEntry();
+                }
+            }
+            boolean tamperRejected = false;
+            try {
+                com.phoneserver.app.core.MigrationCore.inspect(
+                        tamper419, false);
+            } catch (java.io.IOException e) {
+                tamperRejected = e.getMessage().contains("校验");
+            }
+            String mgr419 = Files.readString(Path.of(
+                    "app/src/main/java/com/phoneserver/app/"
+                            + "MigrationManager.java"));
+            String main419 = Files.readString(Path.of(
+                    "app/src/main/java/com/phoneserver/app/"
+                            + "MainActivity.java"));
+            String secure419 = Files.readString(Path.of(
+                    "app/src/main/java/com/phoneserver/app/"
+                            + "SecureStore.java"));
+            check("v4.1.9 tamper rejected + manager/UI wiring",
+                    tamperRejected
+                            && mgr419.contains("SecureStore.exportAll")
+                            && mgr419.contains("SecureStore.importAll")
+                            && mgr419.contains("restoreKeepingId")
+                            && mgr419.contains("autoResume")
+                            && mgr419.contains("FreeDomainSync")
+                            && mgr419.contains("PayHeal.ensureConnected")
+                            && mgr419.contains("allpref.")
+                            && secure419.contains("exportAll")
+                            && main419.contains("plainPackWarning")
+                            && main419.contains("我知道风险，继续打包")
+                            && main419.contains("packHasSecrets"),
+                    "wiring419");
         }
 
         // ---- v2.9.2: lists grow with content, never start long ----
@@ -5661,9 +5875,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"4.1.8\"")
+                            "android:versionName=\"4.1.9\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"87\"")
+                                    "android:versionCode=\"88\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
