@@ -41,6 +41,8 @@ public final class TestReliability {
         quotaLedger();
         adaptiveHealth();
         stage23Wiring();
+        stage45Security();
+        stage45Monitoring();
         System.out.println("TestReliability: " + passed + " checks passed");
     }
 
@@ -355,9 +357,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"3.6.0\"")
-                && manifest.contains("android:versionCode=\"76\""),
-                "version 3.6.0/76");
+        check(manifest.contains("android:versionName=\"3.7.0\"")
+                && manifest.contains("android:versionCode=\"77\""),
+                "version 3.7.0/77");
         String payWatch = read(
                 "app/src/main/java/com/phoneserver/app/PayWatch.java");
         check(payWatch.contains("pay_outbox.txt")
@@ -641,5 +643,400 @@ public final class TestReliability {
         }
         check(read("docs/PAYMENT-MANUAL.md").contains("隔离期"),
                 "manual-handling doc present");
+    }
+
+    // ---- v3.7.0 stage 4: security ----
+    private static void stage45Security() throws Exception {
+        String secret = "0123456789abcdef0123456789abcdef"
+                + "0123456789abcdef0123456789abcdef";
+        java.util.Map<String, String> h =
+                new java.util.HashMap<>();
+        // Direct tunnel client forging XFF: ignored, unknown.
+        h.put("host", "abc.trycloudflare.com");
+        h.put("x-forwarded-for", "1.2.3.4");
+        com.phoneserver.app.core.VisitorCore.Visitor v =
+                com.phoneserver.app.core.VisitorCore.resolve(
+                        "127.0.0.1", h, secret);
+        check(v.source == com.phoneserver.app.core.VisitorCore
+                        .Source.TUNNEL
+                && v.ip.isEmpty()
+                && v.remoteAddr("127.0.0.1").equals("127.0.0.1"),
+                "forged XFF via direct tunnel ignored");
+        // Forged worker marker without valid signature: ignored.
+        h.put("x-phoneserver-visitor", "1.2.3.4");
+        h.put("x-phoneserver-visitor-sig", "deadbeef");
+        v = com.phoneserver.app.core.VisitorCore.resolve(
+                "127.0.0.1", h, secret);
+        check(v.source == com.phoneserver.app.core.VisitorCore
+                        .Source.TUNNEL,
+                "unsigned worker marker ignored");
+        // Real worker marker: verified real IP, own bucket.
+        h.put("x-phoneserver-visitor-sig",
+                com.phoneserver.app.core.VisitorCore.sign(
+                        secret, "1.2.3.4"));
+        v = com.phoneserver.app.core.VisitorCore.resolve(
+                "127.0.0.1", h, secret);
+        check(v.source == com.phoneserver.app.core.VisitorCore
+                        .Source.WORKER
+                && v.ip.equals("1.2.3.4")
+                && v.gateKey.equals("visitor:1.2.3.4")
+                && v.authMaxFails == 20,
+                "signed worker marker = real visitor");
+        // Signature for a different IP does not transfer.
+        h.put("x-phoneserver-visitor", "5.6.7.8");
+        v = com.phoneserver.app.core.VisitorCore.resolve(
+                "127.0.0.1", h, secret);
+        check(v.source == com.phoneserver.app.core.VisitorCore
+                        .Source.TUNNEL,
+                "signature binds the IP");
+        // LAN socket is the visitor; forwarded headers ignored.
+        h.clear();
+        h.put("host", "192.168.1.5:8080");
+        h.put("x-forwarded-for", "1.2.3.4");
+        v = com.phoneserver.app.core.VisitorCore.resolve(
+                "192.168.1.9", h, secret);
+        check(v.source == com.phoneserver.app.core.VisitorCore
+                        .Source.LAN && v.ip.equals("192.168.1.9"),
+                "LAN visitor = socket address");
+        // Phone itself: loopback host, no forwarded headers.
+        h.clear();
+        h.put("host", "127.0.0.1:8080");
+        v = com.phoneserver.app.core.VisitorCore.resolve(
+                "127.0.0.1", h, secret);
+        check(v.source == com.phoneserver.app.core.VisitorCore
+                        .Source.LOCAL && !v.external(),
+                "local preview is local");
+        // Tunnel cannot pose as local: public host present.
+        h.put("host", "abc.trycloudflare.com");
+        v = com.phoneserver.app.core.VisitorCore.resolve(
+                "127.0.0.1", h, secret);
+        check(v.source == com.phoneserver.app.core.VisitorCore
+                        .Source.TUNNEL,
+                "public host via loopback = tunnel visitor");
+        // Worker script strips + signs; metadata carries secret
+        // only when well-formed.
+        String ws = FreeDomainCore.workerScript();
+        check(ws.contains("x-phoneserver-visitor-sig")
+                && ws.contains("cf-connecting-ip")
+                && ws.contains("headers.delete(h)")
+                && ws.contains("VISITOR_SECRET"),
+                "worker strips claimed headers, signs real IP");
+        check(FreeDomainCore.workerMetadata(
+                        "https://x.example", secret)
+                        .contains("VISITOR_SECRET")
+                && !FreeDomainCore.workerMetadata(
+                        "https://x.example", "junk")
+                        .contains("VISITOR_SECRET"),
+                "visitor secret binding gated on format");
+        // AdCore dead code gone.
+        check(!new File("app/src/main/java/com/phoneserver/app"
+                        + "/core/AdCore.java").exists(),
+                "AdCore deleted");
+        // CORS warning + compat annotations present, PHP/engine
+        // versions retained.
+        String main = read("app/src/main/java/com/phoneserver"
+                + "/app/MainActivity.java");
+        check(main.contains("警告：打开跨域后"),
+                "CORS warning shown at the switch");
+        String tools = read("app/src/main/java/com/phoneserver"
+                + "/app/ToolsUi.java");
+        check(tools.contains("旧版本为兼容老源码保留")
+                && tools.contains("旧引擎（Lighttpd/Apache）"
+                        + "为兼容已配置站点保留"),
+                "php/engine compat annotations");
+        check(com.phoneserver.app.core.PhpVersionCore.VERSIONS
+                        .size() == 5,
+                "php versions retained for compat");
+
+        // Password gate buckets by real visitor: two signed
+        // visitors guessing do not lock each other out; a
+        // forged XFF cannot mint a fresh bucket.
+        File root = Files.createTempDirectory("gate-site").toFile();
+        Files.write(new File(root, "index.html").toPath(),
+                "hello".getBytes(StandardCharsets.UTF_8));
+        HttpServerCore.Config c = new HttpServerCore.Config();
+        c.rootDir = root;
+        c.password = "rightpw";
+        c.visitorSecret = secret;
+        HttpServerCore srv = new HttpServerCore(c, line -> { });
+        String badAuth = "Authorization: Basic "
+                + java.util.Base64.getEncoder().encodeToString(
+                        "x:wrong".getBytes(StandardCharsets.UTF_8))
+                + "\r\n";
+        for (int i = 0; i < 20; i++) {
+            String ip = "1.2.3.4";
+            String r = send(srv, "GET / HTTP/1.1\r\n"
+                    + "Host: shop.example\r\n" + badAuth
+                    + "X-PhoneServer-Visitor: " + ip + "\r\n"
+                    + "X-PhoneServer-Visitor-Sig: "
+                    + com.phoneserver.app.core.VisitorCore.sign(
+                            secret, ip)
+                    + "\r\n\r\n");
+            check(r.startsWith("HTTP/1.1 401"),
+                    "wrong password 401 try " + i);
+        }
+        String locked = send(srv, "GET / HTTP/1.1\r\n"
+                + "Host: shop.example\r\n" + badAuth
+                + "X-PhoneServer-Visitor: 1.2.3.4\r\n"
+                + "X-PhoneServer-Visitor-Sig: "
+                + com.phoneserver.app.core.VisitorCore.sign(
+                        secret, "1.2.3.4")
+                + "\r\n\r\n");
+        check(locked.startsWith("HTTP/1.1 429"),
+                "real visitor locked after 20 fails");
+        String other = send(srv, "GET / HTTP/1.1\r\n"
+                + "Host: shop.example\r\n" + badAuth
+                + "X-PhoneServer-Visitor: 5.6.7.8\r\n"
+                + "X-PhoneServer-Visitor-Sig: "
+                + com.phoneserver.app.core.VisitorCore.sign(
+                        secret, "5.6.7.8")
+                + "\r\n\r\n");
+        check(other.startsWith("HTTP/1.1 401"),
+                "other real visitor not locked out");
+        // Callback rate limit: unknown tunnel bucket caps at 60.
+        HttpServerCore.Config c2 = new HttpServerCore.Config();
+        c2.rootDir = root;
+        HttpServerCore srv2 = new HttpServerCore(c2, line -> { });
+        String last = "";
+        for (int i = 0; i < 61; i++) {
+            last = send(srv2, "POST /api/vmq_notify.php HTTP/1.1\r\n"
+                    + "Host: abc.trycloudflare.com\r\n"
+                    + "Content-Length: 0\r\n\r\n");
+        }
+        check(last.startsWith("HTTP/1.1 429"),
+                "callback flood capped per visitor bucket");
+        String localCb = send(srv2,
+                "POST /api/vmq_notify.php HTTP/1.1\r\n"
+                        + "Host: 127.0.0.1:8080\r\n"
+                        + "Content-Length: 0\r\n\r\n");
+        check(!localCb.startsWith("HTTP/1.1 429"),
+                "app own local callback not capped by tunnel flood");
+
+        // Backup checksum: export carries checksums, inspect
+        // verifies, tampered copy refused, legacy still ok.
+        Path base = Files.createTempDirectory("bk45");
+        com.phoneserver.app.core.SiteStore store =
+                new com.phoneserver.app.core.SiteStore(base.toFile());
+        com.phoneserver.app.core.SiteStore.Site sample =
+                store.createSampleSite();
+        ByteArrayOutputStream zipOut = new ByteArrayOutputStream();
+        store.exportSiteZip(sample, zipOut);
+        File bk = new File(base.toFile(), "backup.zip");
+        Files.write(bk.toPath(), zipOut.toByteArray());
+        com.phoneserver.app.core.BackupCore.Preview pv =
+                com.phoneserver.app.core.BackupCore.inspect(bk);
+        check(pv.checksumVerified && pv.checksumEntries >= 4,
+                "backup checksum verified on inspect");
+        // Tamper: rewrite one entry, keep checksums as-is.
+        File evil = new File(base.toFile(), "evil.zip");
+        try (java.util.zip.ZipFile zf =
+                     new java.util.zip.ZipFile(bk);
+             java.util.zip.ZipOutputStream zos =
+                     new java.util.zip.ZipOutputStream(
+                             Files.newOutputStream(evil.toPath()))) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry>
+                    en = zf.entries();
+            while (en.hasMoreElements()) {
+                java.util.zip.ZipEntry e = en.nextElement();
+                byte[] data = zf.getInputStream(e).readAllBytes();
+                if (e.getName().equals("files/index.html")) {
+                    data = "<h1>tampered</h1>".getBytes(
+                            StandardCharsets.UTF_8);
+                }
+                zos.putNextEntry(new java.util.zip.ZipEntry(
+                        e.getName()));
+                zos.write(data);
+                zos.closeEntry();
+            }
+        }
+        boolean refused = false;
+        try {
+            com.phoneserver.app.core.BackupCore.inspect(evil);
+        } catch (java.io.IOException e) {
+            refused = e.getMessage().contains("校验");
+        }
+        check(refused, "tampered backup refused before restore");
+        // Legacy backup without checksums still inspects.
+        File legacy = new File(base.toFile(), "legacy.zip");
+        try (java.util.zip.ZipFile zf =
+                     new java.util.zip.ZipFile(bk);
+             java.util.zip.ZipOutputStream zos =
+                     new java.util.zip.ZipOutputStream(
+                             Files.newOutputStream(legacy.toPath()))) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry>
+                    en = zf.entries();
+            while (en.hasMoreElements()) {
+                java.util.zip.ZipEntry e = en.nextElement();
+                if (e.getName().equals(com.phoneserver.app.core
+                        .BackupCore.CHECKSUMS)) continue;
+                zos.putNextEntry(new java.util.zip.ZipEntry(
+                        e.getName()));
+                zos.write(zf.getInputStream(e).readAllBytes());
+                zos.closeEntry();
+            }
+        }
+        com.phoneserver.app.core.BackupCore.Preview lpv =
+                com.phoneserver.app.core.BackupCore.inspect(legacy);
+        check(!lpv.checksumVerified,
+                "legacy backup allowed, flagged unverified");
+    }
+
+    // ---- v3.7.0 stage 5: monitoring truthfulness ----
+    private static void stage45Monitoring() throws Exception {
+        // Status filter.
+        check(com.phoneserver.app.core.VisitStatsCore
+                        .shouldCountStatus(200)
+                && com.phoneserver.app.core.VisitStatsCore
+                        .shouldCountStatus(302)
+                && com.phoneserver.app.core.VisitStatsCore
+                        .shouldCountStatus(304)
+                && !com.phoneserver.app.core.VisitStatsCore
+                        .shouldCountStatus(401)
+                && !com.phoneserver.app.core.VisitStatsCore
+                        .shouldCountStatus(404)
+                && !com.phoneserver.app.core.VisitStatsCore
+                        .shouldCountStatus(500),
+                "only opened pages count");
+        // External/local split + legacy migration.
+        com.phoneserver.app.core.VisitStatsCore.Counter counter =
+                new com.phoneserver.app.core.VisitStatsCore.Counter();
+        counter.add(3, "2026-12-29", true);
+        counter.add(2, "2026-12-29", false);
+        check(counter.todayExternalOn("2026-12-29") == 3
+                && counter.todayLocalOn("2026-12-29") == 2
+                && counter.todayOn("2026-12-29") == 5
+                && counter.totalExternal() == 3,
+                "external/local split");
+        com.phoneserver.app.core.VisitStatsCore.Counter rt =
+                com.phoneserver.app.core.VisitStatsCore.Counter
+                        .parse(counter.serialize());
+        check(rt.todayExternalOn("2026-12-29") == 3
+                && rt.todayLocalOn("2026-12-29") == 2,
+                "split persists");
+        com.phoneserver.app.core.VisitStatsCore.Counter old =
+                com.phoneserver.app.core.VisitStatsCore.Counter
+                        .parse("date=2026-12-29\ntoday=7\ntotal=70\n");
+        check(old.todayExternalOn("2026-12-29") == 7
+                && old.totalExternal() == 70,
+                "legacy counts kept as external, headline not zeroed");
+        // Access log status parsed.
+        String[] req = com.phoneserver.app.core.VisitStatsCore
+                .parseAccessLogLine("1.2.3.4 - - [29/Dec/2026:10:00:00"
+                        + " +0800] \"GET / HTTP/1.1\" 404 123 \"-\""
+                        + " \"Mozilla\"");
+        check(req != null && req[3].equals("404")
+                && req[4].equals("1.2.3.4")
+                && !com.phoneserver.app.core.VisitStatsCore
+                        .shouldCount(req[0], req[1], req[2], 404),
+                "engine log 404 not counted");
+        // Metric names + measured-at.
+        check(com.phoneserver.app.core.DashboardCore.LABEL_PAY
+                        .contains("自动确认")
+                && com.phoneserver.app.core.DashboardCore
+                        .LABEL_MEMORY.contains("整机")
+                && com.phoneserver.app.core.DashboardCore
+                        .LABEL_VISITS.contains("外部访问"),
+                "metric names match caliber");
+        long now = 1700000000000L;
+        check(com.phoneserver.app.core.DashboardCore
+                        .measuredAtText(now, now + 30_000)
+                        .equals("刚刚测的")
+                && com.phoneserver.app.core.DashboardCore
+                        .measuredAtText(now, now + 5 * 60_000)
+                        .equals("5 分钟前测的")
+                && com.phoneserver.app.core.DashboardCore
+                        .speedNoteText(210, "", now, now + 30_000)
+                        .contains("刚刚测的"),
+                "speed carries measure time");
+        // History format/prune/display.
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < com.phoneserver.app.core.HistoryCore
+                .MAX_LINES + 10; i++) {
+            lines.add(com.phoneserver.app.core.HistoryCore.format(
+                    now + i, com.phoneserver.app.core.HistoryCore
+                            .VISIT, "外部访问 GET / -> 200"));
+        }
+        check(com.phoneserver.app.core.HistoryCore.prune(lines)
+                        .size() == com.phoneserver.app.core
+                        .HistoryCore.MAX_LINES,
+                "history capped");
+        String disp = com.phoneserver.app.core.HistoryCore.display(
+                com.phoneserver.app.core.HistoryCore.format(now,
+                        com.phoneserver.app.core.HistoryCore.PAY,
+                        "微信到账 ¥10.00"));
+        check(disp.contains("收款") && disp.contains("¥10.00"),
+                "history display line");
+        check(com.phoneserver.app.core.HistoryCore.format(now,
+                        "pay", "a|b\nc").split("\\|").length == 3,
+                "history detail cannot forge fields");
+        // Pay channel split + legacy decode.
+        com.phoneserver.app.core.PayQrCore.Today today =
+                com.phoneserver.app.core.PayQrCore.decodeToday(
+                        "2026-12-29|2|1205");
+        check(today.count == 2 && !today.channelSplitComplete(),
+                "legacy today decodes, split incomplete flagged");
+        today = com.phoneserver.app.core.PayQrCore.add(today,
+                "2026-12-29", 1000, "wechat");
+        today = com.phoneserver.app.core.PayQrCore.add(
+                com.phoneserver.app.core.PayQrCore.decodeToday(
+                        "2026-12-29|0|0"), "2026-12-29", 1000,
+                "wechat");
+        today = com.phoneserver.app.core.PayQrCore.add(today,
+                "2026-12-29", 500, "alipay");
+        check(today.count == 2 && today.wechatCount == 1
+                && today.alipayCents == 500
+                && today.channelSplitComplete()
+                && com.phoneserver.app.core.PayQrCore.decodeToday(
+                        com.phoneserver.app.core.PayQrCore
+                                .encodeToday(today)).alipayCount == 1,
+                "channel split roundtrip");
+        // Pay stats from outbox states.
+        List<PayOutboxCore.Event> events = new ArrayList<>();
+        PayOutboxCore.Event e1 = PayOutboxCore.newEvent(
+                "wechat", 1000, now, "k1", now);
+        e1.state = PayOutboxCore.State.MANUAL;
+        PayOutboxCore.Event e2 = PayOutboxCore.newEvent(
+                "alipay", 2000, now, "k2", now);
+        e2.state = PayOutboxCore.State.FAILED;
+        PayOutboxCore.Event e3 = PayOutboxCore.newEvent(
+                "wechat", 3000, now, "k3", now);
+        events.add(e1); events.add(e2); events.add(e3);
+        PayOutboxCore.Stats st = PayOutboxCore.stats(events);
+        check(st.manual == 1 && st.failed == 1 && st.waiting == 1
+                && st.anomaly() == 2 && st.anomalyCents() == 3000,
+                "pay stats counts");
+        String statsText = PayOutboxCore.statsText(today, st);
+        check(statsText.contains("今日自动确认：2 笔")
+                && statsText.contains("其中微信 1 笔")
+                && statsText.contains("待匹配")
+                && statsText.contains("回调失败")
+                && statsText.contains("异常待处理合计：2 笔"),
+                "pay stats text real numbers");
+        // Wiring: history + anomaly + stats UI.
+        String server = read("app/src/main/java/com/phoneserver"
+                + "/app/ServerService.java");
+        check(server.contains("startAnomalyMonitor")
+                && server.contains("checkMariaAnomaly")
+                && server.contains("checkQuotaAnomaly")
+                && server.contains("HistoryLog.record")
+                && server.contains("tunnelLatencyAtMs"),
+                "anomaly monitor + history + latency time wired");
+        String backupMgr = read("app/src/main/java/com/phoneserver"
+                + "/app/BackupManager.java");
+        check(backupMgr.contains("自动备份没成功")
+                && backupMgr.contains("HistoryLog.record"),
+                "backup failure notified + history");
+        String main = read("app/src/main/java/com/phoneserver"
+                + "/app/MainActivity.java");
+        check(main.contains("历史事件")
+                && main.contains("todayExternal")
+                && main.contains("LABEL_MEMORY"),
+                "history view + external headline wired");
+        String payUi = read("app/src/main/java/com/phoneserver"
+                + "/app/PayWatchUi.java");
+        check(payUi.contains("收款统计")
+                && payUi.contains("statsText")
+                && payUi.contains("监听状态"),
+                "pay centre statistics wired");
     }
 }
