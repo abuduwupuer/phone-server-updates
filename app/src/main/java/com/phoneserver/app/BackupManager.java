@@ -149,7 +149,18 @@ public final class BackupManager {
     public static void exportSite(Context ctx, SiteStore store,
                                   SiteStore.Site site, OutputStream out,
                                   String reason) throws Exception {
+        exportSite(ctx, store, site, out, reason, null);
+    }
+
+    /** v4.1.6: real progress + cancel for big-site packing. */
+    public static void exportSite(Context ctx, SiteStore store,
+                                  SiteStore.Site site, OutputStream out,
+                                  String reason,
+                                  BackupCore.Progress progress)
+            throws Exception {
         BackupCore.ExportOptions opt = prepareOptions(ctx, store, site, reason);
+        opt.progress = progress;
+        opt.progressTotalBytes = Math.max(0, site.totalBytes);
         try {
             store.exportSiteZip(site, out, opt);
         } finally {
@@ -242,8 +253,34 @@ public final class BackupManager {
                                          File backupZip,
                                          SiteStore.Site targetSite)
             throws Exception {
+        return restore(ctx, store, backupZip, targetSite, null);
+    }
+
+    public static RestoreOutcome restore(Context ctx, SiteStore store,
+                                         File backupZip,
+                                         SiteStore.Site targetSite,
+                                         BackupCore.Progress progress)
+            throws Exception {
+        return restore(ctx, store, backupZip, targetSite, progress,
+                null);
+    }
+
+    public static RestoreOutcome restore(Context ctx, SiteStore store,
+                                         File backupZip,
+                                         SiteStore.Site targetSite,
+                                         BackupCore.Progress progress,
+                                         BackupCore.Preview knownPreview)
+            throws Exception {
         RestoreOutcome outcome = new RestoreOutcome();
-        outcome.preview = BackupCore.inspect(backupZip);
+        long usable = ctx.getFilesDir().getUsableSpace();
+        long cap = usable > 0
+                ? Math.min(SiteStore.MAX_TOTAL_UNCOMPRESSED, usable)
+                : SiteStore.MAX_TOTAL_UNCOMPRESSED;
+        outcome.preview = knownPreview != null ? knownPreview
+                : BackupCore.inspect(backupZip, cap, progress);
+        String shortfall = BackupCore.spaceShortfall(
+                outcome.preview.totalBytes, usable);
+        if (shortfall != null) throw new IOException(shortfall);
         if (targetSite != null) {
             outcome.rollbackSnapshot = createSnapshot(
                     ctx, store, targetSite, "恢复前自动备份");
@@ -258,7 +295,8 @@ public final class BackupManager {
             }
         }
         SiteStore.RestoreResult r = store.restoreBackupZip(backupZip,
-                targetSite == null ? null : targetSite.id);
+                targetSite == null ? null : targetSite.id, progress,
+                outcome.preview);
         outcome.site = r.site;
         AppState.setCurrentSiteId(ctx, r.site.id);
         AppState.prefs(ctx).edit().putBoolean("easyHasSite", true).apply();
@@ -355,25 +393,55 @@ public final class BackupManager {
     public static File copyToCache(Context ctx, android.net.Uri uri,
                                    String prefix, long maxBytes)
             throws Exception {
+        return copyToCache(ctx, uri, prefix, maxBytes, null, 0);
+    }
+
+    /**
+     * v4.1.6: streaming copy (never whole file in memory) with
+     * real progress, cancel, and a free-space check up front.
+     * maxBytes is now a hard anti-bomb ceiling judged against
+     * free space by callers, not a small fixed cap.
+     */
+    public static File copyToCache(Context ctx, android.net.Uri uri,
+                                   String prefix, long maxBytes,
+                                   BackupCore.Progress progress,
+                                   long totalHint)
+            throws Exception {
+        long usable = ctx.getCacheDir().getUsableSpace();
+        if (totalHint > 0) {
+            String shortfall = BackupCore.spaceShortfall(
+                    totalHint, usable);
+            if (shortfall != null) throw new IOException(shortfall);
+        }
         File tmp = new File(ctx.getCacheDir(),
                 prefix + "-" + System.nanoTime() + ".tmp");
         try (java.io.InputStream in =
                      ctx.getContentResolver().openInputStream(uri);
              OutputStream out = new FileOutputStream(tmp)) {
             if (in == null) throw new IOException("读不到这个文件。");
-            byte[] buf = new byte[32768];
+            byte[] buf = new byte[262144];
             int n;
             long total = 0;
             while ((n = in.read(buf)) > 0) {
+                BackupCore.checkCancelled(progress);
                 total += n;
                 if (total > maxBytes) {
                     tmp.delete();
                     throw new IOException("这个文件太大了（超过 "
-                            + (maxBytes / 1024 / 1024)
-                            + "MB），已取消，原数据没有动。");
+                            + com.phoneserver.app.core
+                                    .HttpServerCore.humanSize(maxBytes)
+                            + "），已取消，原数据没有动。"
+                            + "先清理手机存储再试。");
                 }
                 out.write(buf, 0, n);
+                if (progress != null) {
+                    progress.onProgress("正在读取文件", total,
+                            totalHint);
+                }
             }
+        } catch (Exception e) {
+            try { tmp.delete(); } catch (Exception ignored) { }
+            throw e;
         }
         return tmp;
     }
