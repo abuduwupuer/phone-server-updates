@@ -17,6 +17,10 @@ public class PhoneServerApplication extends Application {
     public void onCreate() {
         super.onCreate();
         installCrashLogger(this);
+        // v3.5.0: any process entry (boot, service restart,
+        // notification action) flushes persisted payment
+        // receipts; no-op when the outbox is empty.
+        try { PayWatch.kickOutbox(this); } catch (Throwable ignored) { }
     }
 
     static void installCrashLogger(Context ctx) {
