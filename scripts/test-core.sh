@@ -17,7 +17,8 @@ javac -encoding UTF-8 -cp "$ZXING" -d "$OUT" \
   "$PROJECT_DIR/tests/TestV2Features.java" \
   "$PROJECT_DIR/tests/TestV2Integration.java" \
   "$PROJECT_DIR/tests/TestJavaProject.java" \
-  "$PROJECT_DIR/tests/TestHttpSecurity.java"
+  "$PROJECT_DIR/tests/TestHttpSecurity.java" \
+  "$PROJECT_DIR/tests/TestReliability.java"
 cd "$PROJECT_DIR"
 env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY \
   LANG=C.UTF-8 java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 \
@@ -32,3 +33,4 @@ env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u AL
   LANG=C.UTF-8 java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 \
   -cp "$OUT:$ZXING" TestJavaProject
 java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestHttpSecurity
+java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestReliability
