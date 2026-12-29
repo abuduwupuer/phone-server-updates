@@ -77,7 +77,7 @@ public final class SiteDiagCore {
                 && !new File(root, "vendor/autoload.php").isFile()) {
             d.composerMissingVendor = true;
             d.hints.add("这个站点还缺一些配套文件（vendor 目录），页面可能报错。"
-                    + "在「工具」页的 Composer 控制台点「安装依赖」就能补上（需要联网）。");
+                    + "在「监控→文件」的 Composer 控制台点「安装依赖」就能补上（需要联网）。");
         }
         // Database hints from config-ish files (names only, bounded read)
         String[] configNames = {
@@ -141,7 +141,7 @@ public final class SiteDiagCore {
         if (d.needsMysql) {
             d.hints.add("这个站点需要 MySQL 数据库存数据，APP 会自动在手机里"
                     + "启动数据库并建好库，把连接信息填给网站。"
-                    + (hasSqlDump ? "源码里的 .sql 文件可以在「工具」页导入。" : "")
+                    + (hasSqlDump ? "源码里的 .sql 文件可以在「监控→文件」导入。" : "")
                     + "如果网站的安装页还要你填，照结果页给的信息填。");
         } else if (d.hasSqlite) {
             d.hints.add("这个站点用 SQLite 数据库，手机上可直接运行，"
