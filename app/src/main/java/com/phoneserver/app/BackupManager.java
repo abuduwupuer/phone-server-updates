@@ -216,7 +216,7 @@ public final class BackupManager {
                 Notify.system(app, "自动备份没成功",
                         "今天的整站自动备份没做成，网站数据暂时没有"
                                 + "新备份。打开 APP 到「备份 / 恢复」"
-                                + "手动备份一次，原因在工具→记录。");
+                                + "手动备份一次，原因在监控→监控记录。");
             } finally {
                 SNAPSHOT_BUSY.set(false);
             }
@@ -328,7 +328,7 @@ public final class BackupManager {
                 Thread.sleep(250);
             }
             if (!ServerService.isRunning()) {
-                return "网站已恢复，但启动没成功。回首页点「启动」"
+                return "网站已恢复，但启动没成功。回工作台点「启动」"
                         + "再试，还不行点「打不开？检查一下」。";
             }
             int port = AppState.port(ctx);
@@ -347,7 +347,7 @@ public final class BackupManager {
                     + "。打开网址看看，还不行点「打不开？检查一下」。";
         } catch (Exception e) {
             return ErrorCore.plain("网站已恢复，启动验证没完成", e)
-                    + "。回首页点「启动」再试。";
+                    + "。回工作台点「启动」再试。";
         }
     }
 
