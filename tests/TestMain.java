@@ -1443,14 +1443,14 @@ public class TestMain {
                             && TunnelCore.parseProviderUrl("tunnelmole",
                                     "https://tunnelmole.com/pricing") == null,
                     "");
-            check("tunnelmole quota gate spaces attempts 10min",
+            check("tunnelmole quota gate spaces attempts 5min",
                     TunnelCore.tunnelmoleWaitMs(0, 1000000L) == 0
                             && TunnelCore.tunnelmoleWaitMs(1000000L, 1000000L)
-                                    == 600000L
+                                    == 300000L
                             && TunnelCore.tunnelmoleWaitMs(1000000L,
-                                    1000000L + 599999L) == 1
+                                    1000000L + 299999L) == 1
                             && TunnelCore.tunnelmoleWaitMs(1000000L,
-                                    1000000L + 600000L) == 0
+                                    1000000L + 300000L) == 0
                             && TunnelCore.tunnelmoleCooldownNote(600000L)
                                     .contains("冷却")
                             && TunnelCore.tunnelmoleCooldownNote(600000L)
@@ -1750,8 +1750,8 @@ public class TestMain {
                         tmBase.resolve("TunnelDiag.java"));
                 check("tunnelmole wiring service+ui+diag",
                         tmSvc.contains("case \"tunnelmole\"")
-                                && tmSvc.contains("tunnelmoleWaitMs(")
-                                && tmSvc.contains("tunnelmoleLastAttemptAt")
+                                && tmSvc.contains("tunnelmoleLedgerWaitMs(")
+                                && tmSvc.contains("tunnelmoleLedger")
                                 && tmSvc.contains("mole.close()")
                                 && tmMain.contains("tunnelmole")
                                 && tmDiag.contains("service.tunnelmole.com"),
@@ -3090,7 +3090,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.5.0\"")
+                                    "android:versionName=\"3.6.0\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3935,9 +3935,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.5.0\"")
+                                    "android:versionName=\"3.6.0\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"75\"")
+                                    "android:versionCode=\"76\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -5504,9 +5504,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.5.0\"")
+                            "android:versionName=\"3.6.0\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"75\"")
+                                    "android:versionCode=\"76\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
