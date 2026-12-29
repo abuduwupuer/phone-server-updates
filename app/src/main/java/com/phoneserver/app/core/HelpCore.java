@@ -55,6 +55,8 @@ public final class HelpCore {
             "pay-page", "monitor-page",
             // v4.1 stage 2 AI workspace / capability centre
             "ai-workspace-quick", "cap-cron",
+            // v4.1.6 换手机搬家
+            "move-pack",
     };
 
     private static final Set<String> ID_SET =
