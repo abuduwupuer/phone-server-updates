@@ -1,0 +1,512 @@
+package com.phoneserver.app.core;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * v4.1 stage 2: the ten capability items, pure logic.
+ *
+ * Implemented for real (with tests): cron task centre model,
+ * site health-check evaluation, WebDAV backup target
+ * validation/classification, deployment template catalog,
+ * traffic analysis from real history events, resource
+ * thresholds (MonitorCore), SMTP alert de-duplication,
+ * one-tap security report, safe plugin manifests (no code
+ * execution). Secure remote management builds on the existing
+ * loopback-only Web admin + token sessions; exposing it to the
+ * public internet is explicitly 规划中, not faked.
+ */
+public final class CapabilityCore {
+
+    private CapabilityCore() { }
+
+    public static final String[] ITEMS = {
+            "定时任务中心", "网站自动健康检查", "WebDAV 异地备份",
+            "安全远程管理", "部署模板中心", "流量分析",
+            "资源预警与限制", "SMTP 邮件告警", "一键安全体检报告",
+            "插件扩展管理"};
+
+    /** Honest status per item; 规划中 items must say so in UI. */
+    public static final String[] ITEM_STATUS = {
+            "已实现", "已实现", "已实现",
+            "本机管理已实现，公网远程规划中", "已实现", "已实现",
+            "已实现", "已实现", "已实现",
+            "安全插件已实现，代码插件规划中"};
+
+    // ---- 1. cron task centre (deepens CronCore) ------------------
+
+    public static final int MAX_TASKS = 20;
+
+    public static final class CronTask {
+        public String name = "";
+        public String script = "";      // relative .php in site
+        public int intervalMin = 60;
+        public boolean enabled = true;
+        public long lastRunMs = 0;
+        public String lastResult = "";  // human line, no secrets
+    }
+
+    /** "" = valid, else a plain-Chinese error. */
+    public static String validateTask(CronTask t) {
+        if (t == null) return "任务是空的。";
+        if (t.name == null || t.name.trim().isEmpty()) {
+            return "给任务起个名字，方便以后认。";
+        }
+        if (t.name.trim().length() > 30) return "任务名太长了（30字内）。";
+        String err = CronCore.validateScript(t.script);
+        if (err != null) return err;
+        if (CronCore.normalizeScript(t.script).isEmpty()) {
+            return "填要定时运行的 PHP 脚本，比如 cron.php。";
+        }
+        if (CronCore.sanitizeIntervalMin(t.intervalMin) <= 0) {
+            return "间隔至少 1 分钟。";
+        }
+        return "";
+    }
+
+    public static boolean taskDue(CronTask t, long nowMs) {
+        return t != null && t.enabled
+                && CronCore.isDue(t.lastRunMs, t.intervalMin, nowMs);
+    }
+
+    public static long nextRunMs(CronTask t, long nowMs) {
+        if (t == null || !t.enabled) return -1;
+        if (t.lastRunMs <= 0) return nowMs;
+        return t.lastRunMs
+                + CronCore.sanitizeIntervalMin(t.intervalMin) * 60_000L;
+    }
+
+    // name|script|interval|enabled|lastRun|lastResult (sanitized)
+    public static String encodeTasks(List<CronTask> tasks) {
+        StringBuilder sb = new StringBuilder();
+        if (tasks == null) return "";
+        int n = Math.min(tasks.size(), MAX_TASKS);
+        for (int i = 0; i < n; i++) {
+            CronTask t = tasks.get(i);
+            if (t == null) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(clean(t.name)).append('|')
+                    .append(clean(CronCore.normalizeScript(t.script)))
+                    .append('|')
+                    .append(CronCore.sanitizeIntervalMin(t.intervalMin))
+                    .append('|').append(t.enabled ? '1' : '0')
+                    .append('|').append(t.lastRunMs).append('|')
+                    .append(AiDiagCore.sanitize(t.lastResult)
+                            .replace("|", " "));
+        }
+        return sb.toString();
+    }
+
+    public static List<CronTask> decodeTasks(String raw) {
+        List<CronTask> out = new ArrayList<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String line : raw.split("\n")) {
+            String[] p = line.split("\\|", 6);
+            if (p.length < 5) continue;
+            CronTask t = new CronTask();
+            t.name = p[0].trim();
+            t.script = p[1].trim();
+            try {
+                t.intervalMin = Integer.parseInt(p[2].trim());
+                t.lastRunMs = Long.parseLong(p[4].trim());
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            t.enabled = "1".equals(p[3].trim());
+            t.lastResult = p.length > 5 ? p[5].trim() : "";
+            if (!validateTask(t).isEmpty()) continue;
+            out.add(t);
+            if (out.size() >= MAX_TASKS) break;
+        }
+        return out;
+    }
+
+    private static String clean(String v) {
+        return v == null ? ""
+                : v.replace("|", "").replace("\n", "").trim();
+    }
+
+    // ---- 2. site health check ------------------------------------
+
+    public enum Health { OK, DEGRADED, DOWN, UNKNOWN }
+
+    /** Judge one probe. status -1 = could not connect. */
+    public static Health judgeHealth(boolean serverRunning,
+                                     int httpStatus,
+                                     long latencyMs) {
+        if (!serverRunning) return Health.DOWN;
+        if (httpStatus < 0) return Health.DOWN;
+        if (httpStatus >= 500) return Health.DOWN;
+        if (httpStatus >= 400) return Health.DEGRADED;
+        if (latencyMs > 5000) return Health.DEGRADED;
+        return Health.OK;
+    }
+
+    public static String healthLabel(Health h) {
+        switch (h) {
+            case OK: return "正常";
+            case DEGRADED: return "能打开但不正常";
+            case DOWN: return "打不开";
+            default: return "暂不可用";
+        }
+    }
+
+    /** Notify only on transitions, so a long outage is one
+        alert and recovery is announced once. */
+    public static boolean healthTransitionWorthNotifying(
+            Health before, Health after) {
+        if (before == null || after == null || before == after) {
+            return false;
+        }
+        return after == Health.DOWN
+                || (before == Health.DOWN && after == Health.OK);
+    }
+
+    // ---- 3. WebDAV off-site backup --------------------------------
+
+    /**
+     * Validate a WebDAV base URL. https is required, except
+     * loopback / private-LAN http (a NAS at home) which the user
+     * must type explicitly. Credentials in the URL are refused —
+     * they belong in the encrypted store, not in a saved string
+     * that logs and screenshots can leak.
+     */
+    public static String webDavUrlError(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return "填 WebDAV 地址，比如 https://你的网盘/dav/。";
+        }
+        String url = raw.trim();
+        String low = url.toLowerCase(Locale.ROOT);
+        if (!low.startsWith("https://") && !low.startsWith("http://")) {
+            return "地址要以 https:// 开头。";
+        }
+        if (url.contains("@")) {
+            return "不要把账号密码写进地址里，在下面单独填。";
+        }
+        String host = hostOf(url);
+        if (host.isEmpty()) return "地址里没有服务器名，检查一下。";
+        if (low.startsWith("http://") && !isPrivateHost(host)) {
+            return "公网 WebDAV 必须用 https，明文 http 会泄露"
+                    + "账号和备份。家里 NAS 的局域网地址可以用 http。";
+        }
+        return "";
+    }
+
+    public static String hostOf(String url) {
+        if (url == null) return "";
+        String s = url.trim();
+        int scheme = s.indexOf("://");
+        if (scheme >= 0) s = s.substring(scheme + 3);
+        int slash = s.indexOf('/');
+        if (slash >= 0) s = s.substring(0, slash);
+        int colon = s.lastIndexOf(':');
+        if (colon > 0 && s.indexOf(']') < 0) s = s.substring(0, colon);
+        return s.trim().toLowerCase(Locale.ROOT);
+    }
+
+    public static boolean isPrivateHost(String host) {
+        if (host == null) return false;
+        String h = host.trim().toLowerCase(Locale.ROOT);
+        if (h.equals("localhost") || h.equals("127.0.0.1")
+                || h.equals("::1") || h.endsWith(".local")) {
+            return true;
+        }
+        String[] p = h.split("\\.");
+        if (p.length != 4) return false;
+        try {
+            int a = Integer.parseInt(p[0]);
+            int b = Integer.parseInt(p[1]);
+            return a == 10 || (a == 172 && b >= 16 && b <= 31)
+                    || (a == 192 && b == 168);
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /** Join base + file name with exactly one slash; the file
+        name is reduced to its base name (no path traversal). */
+    public static String webDavTargetUrl(String base, String fileName) {
+        String b = base == null ? "" : base.trim();
+        while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
+        String name = fileName == null ? "backup.zip" : fileName;
+        int slash = Math.max(name.lastIndexOf('/'),
+                name.lastIndexOf('\\'));
+        if (slash >= 0) name = name.substring(slash + 1);
+        if (name.isEmpty() || name.contains("..")) name = "backup.zip";
+        return b + "/" + name.replace(" ", "%20");
+    }
+
+    public static String webDavResultText(int httpStatus) {
+        if (httpStatus == 200 || httpStatus == 201
+                || httpStatus == 204) {
+            return "已上传到 WebDAV。";
+        }
+        if (httpStatus == 401 || httpStatus == 403) {
+            return "WebDAV 拒绝了（" + httpStatus
+                    + "）：账号或应用密码不对。";
+        }
+        if (httpStatus == 404) {
+            return "WebDAV 目录不存在（404）：先在网盘里建好这个目录。";
+        }
+        if (httpStatus == 507) return "WebDAV 空间不足（507）。";
+        if (httpStatus < 0) return "连不上 WebDAV，检查地址和网络。";
+        return "WebDAV 返回错误（" + httpStatus + "）。";
+    }
+
+    // ---- 5. deployment templates ----------------------------------
+
+    public static final class Template {
+        public final String id;
+        public final String name;
+        public final String note;
+        public final boolean bundled; // ships inside the APK
+
+        Template(String id, String name, String note,
+                 boolean bundled) {
+            this.id = id;
+            this.name = name;
+            this.note = note;
+            this.bundled = bundled;
+        }
+    }
+
+    /** Only templates that really deploy from this app. */
+    public static List<Template> templates() {
+        List<Template> out = new ArrayList<>();
+        out.add(new Template("faka", "发卡商城（免填预配置）",
+                "内置模板，装好不用填数据库；管理员初始密码登录后立刻改，"
+                        + "不要把模板包外发。", true));
+        out.add(new Template("php-blank", "空白 PHP 网站",
+                "生成一个最小 PHP 首页，适合自己写代码或再上传源码。", true));
+        out.add(new Template("static-blank", "空白静态网站",
+                "生成一个最小 HTML 首页，不需要数据库。", true));
+        return out;
+    }
+
+    public static String blankPhpIndex() {
+        return "<?php\n"
+                + "header('Content-Type: text/html; charset=utf-8');\n"
+                + "?>\n<!DOCTYPE html>\n<html lang=\"zh-CN\">\n"
+                + "<head><meta charset=\"utf-8\">"
+                + "<meta name=\"viewport\" content=\"width=device-width,"
+                + "initial-scale=1\"><title>我的网站</title></head>\n"
+                + "<body><h1>网站已启动</h1>"
+                + "<p>这是空白 PHP 模板，把你的源码上传进来即可。</p>"
+                + "</body></html>\n";
+    }
+
+    public static String blankStaticIndex() {
+        return "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n"
+                + "<head><meta charset=\"utf-8\">"
+                + "<meta name=\"viewport\" content=\"width=device-width,"
+                + "initial-scale=1\"><title>我的网站</title></head>\n"
+                + "<body><h1>网站已启动</h1>"
+                + "<p>这是空白静态模板，把你的网页文件上传进来即可。</p>"
+                + "</body></html>\n";
+    }
+
+    // ---- 6. traffic analysis (real history events) ----------------
+
+    public static final class Traffic {
+        public long visits1h;
+        public long visits24h;
+        public long visits7d;
+        public long pay24h;
+        public long channel24h;
+        public long anomaly24h;
+    }
+
+    /** Counts from persisted history lines; no invented data. */
+    public static Traffic traffic(List<String> historyLines,
+                                  long nowMs) {
+        Traffic t = new Traffic();
+        if (historyLines == null) return t;
+        t.visits1h = HistoryCore.countSince(historyLines,
+                HistoryCore.VISIT, nowMs - 3600_000L);
+        t.visits24h = HistoryCore.countSince(historyLines,
+                HistoryCore.VISIT, nowMs - 24L * 3600_000L);
+        t.visits7d = HistoryCore.countSince(historyLines,
+                HistoryCore.VISIT, nowMs - 7L * 24 * 3600_000L);
+        t.pay24h = HistoryCore.countSince(historyLines,
+                HistoryCore.PAY, nowMs - 24L * 3600_000L);
+        t.channel24h = HistoryCore.countSince(historyLines,
+                HistoryCore.CHANNEL, nowMs - 24L * 3600_000L);
+        t.anomaly24h = HistoryCore.countSince(historyLines,
+                HistoryCore.ANOMALY, nowMs - 24L * 3600_000L);
+        return t;
+    }
+
+    // ---- 8. SMTP alert de-duplication ------------------------------
+
+    public static final long ALERT_COOLDOWN_MS = 30L * 60_000L;
+
+    /** Same alert kind at most once per cooldown window. */
+    public static boolean alertDue(long lastSentMs, long nowMs) {
+        return lastSentMs <= 0
+                || nowMs - lastSentMs >= ALERT_COOLDOWN_MS;
+    }
+
+    public static String alertSubject(String kind) {
+        return "[手机服务器告警] " + (kind == null ? "异常" : kind);
+    }
+
+    // ---- 9. one-tap security report --------------------------------
+
+    /**
+     * Plain-text report from diagnosis findings. Sanitized:
+     * finding text comes from AiDiagCore rules (no secrets), and
+     * every line passes sanitize() again before it can be shared.
+     */
+    public static String securityReport(
+            List<AiDiagCore.Finding> findings, long nowMs) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("手机服务器安全体检报告\n");
+        sb.append("时间：").append(new java.text.SimpleDateFormat(
+                "yyyy-MM-dd HH:mm", java.util.Locale.ROOT)
+                .format(new java.util.Date(nowMs))).append('\n');
+        String risk = AiWorkspaceCore.riskLevel(findings);
+        sb.append("总体风险：").append(risk).append("（")
+                .append(AiWorkspaceCore.riskSummary(risk))
+                .append("）\n");
+        if (findings == null || findings.isEmpty()) {
+            sb.append("\n没有检查结果，先跑一次全面体检。\n");
+        } else {
+            int i = 1;
+            for (AiDiagCore.Finding f : findings) {
+                sb.append('\n').append(i++).append(". [")
+                        .append(f.severity).append("] ")
+                        .append(AiDiagCore.sanitize(f.title))
+                        .append("\n   依据：")
+                        .append(AiDiagCore.sanitize(f.evidence))
+                        .append("\n   建议：")
+                        .append(AiDiagCore.sanitize(f.steps))
+                        .append('\n');
+            }
+        }
+        sb.append("\n说明：本报告只读检查生成，不含密码、密钥、域名和"
+                + "订单信息；建议步骤需你自己确认后操作。\n");
+        return sb.toString();
+    }
+
+    // ---- 10. safe plugin manifests (no code execution) -------------
+
+    public static final String[] PLUGIN_TYPES = {
+            "template", "theme", "tool-link"};
+
+    public static final class Plugin {
+        public String id = "";
+        public String name = "";
+        public String version = "";
+        public String type = "";
+        public String description = "";
+        public boolean enabled = true;
+    }
+
+    /**
+     * Validate a plugin manifest (simple key=value lines).
+     * Only declarative plugins are accepted: templates, themes
+     * and tool links. Anything asking to run code/commands is
+     * refused — code plugins are 规划中, not silently enabled.
+     * Returns "" when valid, else a plain-Chinese error.
+     */
+    public static String validatePluginManifest(String text,
+                                                Plugin out) {
+        if (text == null || text.trim().isEmpty()) {
+            return "插件说明是空的。";
+        }
+        String low = text.toLowerCase(Locale.ROOT);
+        if (low.contains("exec") || low.contains("shell")
+                || low.contains("command") || low.contains(".php")
+                || low.contains(".jar") || low.contains(".so")
+                || low.contains("script=")) {
+            return "这个插件要求运行代码，出于安全不能安装；"
+                    + "代码插件还在规划中。现在只支持模板/主题/工具链接"
+                    + "这类不运行代码的插件。";
+        }
+        Plugin p = out == null ? new Plugin() : out;
+        for (String line : text.split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            String k = line.substring(0, eq).trim()
+                    .toLowerCase(Locale.ROOT);
+            String v = line.substring(eq + 1).trim();
+            switch (k) {
+                case "id": p.id = v; break;
+                case "name": p.name = v; break;
+                case "version": p.version = v; break;
+                case "type": p.type = v.toLowerCase(Locale.ROOT); break;
+                case "description": p.description = v; break;
+                default: break;
+            }
+        }
+        if (!p.id.matches("[a-z0-9][a-z0-9\\-]{1,40}")) {
+            return "插件 id 不合格：小写字母/数字/连字符，2~41 位。";
+        }
+        if (p.name.isEmpty() || p.name.length() > 40) {
+            return "插件要有名字（40字内）。";
+        }
+        boolean typeOk = false;
+        for (String t : PLUGIN_TYPES) if (t.equals(p.type)) typeOk = true;
+        if (!typeOk) {
+            return "插件类型只支持 template / theme / tool-link。";
+        }
+        if (p.version.isEmpty()) p.version = "1.0";
+        if (p.description.length() > 200) {
+            p.description = p.description.substring(0, 200);
+        }
+        return "";
+    }
+
+    public static String pluginTypeLabel(String type) {
+        if ("template".equals(type)) return "部署模板";
+        if ("theme".equals(type)) return "外观主题";
+        if ("tool-link".equals(type)) return "工具链接";
+        return type == null ? "" : type;
+    }
+
+    // id|name|version|type|enabled|description
+    public static String encodePlugins(List<Plugin> plugins) {
+        StringBuilder sb = new StringBuilder();
+        if (plugins == null) return "";
+        for (Plugin p : plugins) {
+            if (p == null) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(clean(p.id)).append('|').append(clean(p.name))
+                    .append('|').append(clean(p.version)).append('|')
+                    .append(clean(p.type)).append('|')
+                    .append(p.enabled ? '1' : '0').append('|')
+                    .append(clean(p.description));
+        }
+        return sb.toString();
+    }
+
+    public static List<Plugin> decodePlugins(String raw) {
+        List<Plugin> out = new ArrayList<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String line : raw.split("\n")) {
+            String[] p = line.split("\\|", 6);
+            if (p.length < 5) continue;
+            Plugin plugin = new Plugin();
+            plugin.id = p[0].trim();
+            plugin.name = p[1].trim();
+            plugin.version = p[2].trim();
+            plugin.type = p[3].trim();
+            plugin.enabled = "1".equals(p[4].trim());
+            plugin.description = p.length > 5 ? p[5].trim() : "";
+            StringBuilder manifest = new StringBuilder()
+                    .append("id=").append(plugin.id).append('\n')
+                    .append("name=").append(plugin.name).append('\n')
+                    .append("version=").append(plugin.version)
+                    .append('\n')
+                    .append("type=").append(plugin.type).append('\n')
+                    .append("description=").append(plugin.description);
+            if (!validatePluginManifest(manifest.toString(),
+                    new Plugin()).isEmpty()) {
+                continue;
+            }
+            out.add(plugin);
+        }
+        return out;
+    }
+}
