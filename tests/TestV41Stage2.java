@@ -321,8 +321,8 @@ public class TestV41Stage2 {
                 "app/src/main/AndroidManifest.xml");
         check(manifest.contains("StatusWidgetProvider")
                 && manifest.contains("@xml/shortcuts")
-                && manifest.contains("android:versionName=\"4.1.4\"")
-                && manifest.contains("android:versionCode=\"83\""),
+                && manifest.contains("android:versionName=\"4.1.5\"")
+                && manifest.contains("android:versionCode=\"84\""),
                 "manifest widget+shortcuts, version kept");
         String main = read("app/src/main/java/com/phoneserver/"
                 + "app/MainActivity.java");
@@ -347,6 +347,11 @@ public class TestV41Stage2 {
                 && main.contains("showTab(EasyCore.TAB_PAY)")
                 && main.contains("收款系统状态，点进收款中心"),
                 "v4.1.2 header pay cell real data + tap to pay centre");
+        check(main.contains("LABEL_HEAD_SPEED, true, 1f")
+                && main.contains("LABEL_HEAD_VISITS, false, 1f")
+                && main.contains("cell.setMinimumHeight(dp(48))")
+                && main.contains("nameView.setSingleLine(true)"),
+                "v4.1.5 header metrics equal width, pay strip full");
         check(!main.contains("AiButlerUi.show(this)"),
                 "ai dialog replaced by workspace page");
         String uiKit = read("app/src/main/java/com/phoneserver/"
