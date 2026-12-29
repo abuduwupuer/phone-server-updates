@@ -282,4 +282,63 @@ public final class PayWatchCore {
         long safeWindow = windowMs > 0 ? windowMs : 1L;
         return r.channel + "|" + r.amountCents + "|" + (nowMs / safeWindow);
     }
+
+    // ---- v3 signed manual action (v3.6.0 workbench) ----
+    // Confirm-to-order / reject from the APP workbench. The
+    // action and the picked order number are inside the
+    // signature, so a captured plain callback cannot be turned
+    // into a manual confirm for a different order.
+
+    public static String canonicalV3(String channel, long amountCents,
+                                     long timestampSec, String nonce,
+                                     boolean test, String eventId,
+                                     String action, String orderNo) {
+        return "v3|" + channel + "|" + amountCents + "|" + timestampSec
+                + "|" + nonce + "|" + (test ? "1" : "0")
+                + "|" + (eventId == null ? "" : eventId)
+                + "|" + (action == null ? "" : action)
+                + "|" + (orderNo == null ? "" : orderNo);
+    }
+
+    public static String signV3(String secret, String channel,
+                                long amountCents, long timestampSec,
+                                String nonce, boolean test,
+                                String eventId, String action,
+                                String orderNo) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(
+                    secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] raw = mac.doFinal(canonicalV3(channel, amountCents,
+                    timestampSec, nonce, test, eventId, action, orderNo)
+                    .getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte v : raw) sb.append(String.format(Locale.US, "%02x", v));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Manual-action body; order_no is [A-Za-z0-9_-] by shop rules. */
+    public static String manualBody(String secret, String channel,
+                                    long amountCents, long timestampSec,
+                                    String nonce, String eventId,
+                                    String action, String orderNo) {
+        String safeOrder = orderNo == null ? ""
+                : orderNo.replaceAll("[^A-Za-z0-9_-]", "");
+        StringBuilder sb = new StringBuilder();
+        sb.append("channel=").append(channel);
+        sb.append("&amount=").append(formatCents(amountCents));
+        sb.append("&amount_cents=").append(amountCents);
+        sb.append("&timestamp=").append(timestampSec);
+        sb.append("&nonce=").append(nonce);
+        sb.append("&event_id=").append(eventId == null ? "" : eventId);
+        sb.append("&test=0");
+        sb.append("&action=").append(action == null ? "" : action);
+        sb.append("&order_no=").append(safeOrder);
+        sb.append("&sign=").append(signV3(secret, channel, amountCents,
+                timestampSec, nonce, false, eventId, action, safeOrder));
+        return sb.toString();
+    }
 }
