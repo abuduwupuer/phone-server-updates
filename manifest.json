@@ -1,17 +1,17 @@
 {
-  "versionCode": 88,
-  "versionName": "4.1.9",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
+  "versionCode": 89,
+  "versionName": "4.2.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.1.9/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.0/phone-server-debug.apk"
   ],
-  "sha256": "970de6954a51b165f2201bb56806c9169926fee327727dd7684dc058dc84d6dc",
-  "size": 127333204,
-  "notes": "换手机搬家包全部搬到位：域名和令牌、收款码和密钥、后台自动登录、数据库、全部设置都带走，导入不用重新填，域名自动同步、收款监听自动恢复。密钥用搬家密码加密，不设密码会警告明文风险。覆盖安装不要卸载。",
+  "sha256": "08aecc82f525f7e485a25203454030aa7d3dad722b02027ac32dcd40e8a5becb",
+  "size": 127345492,
+  "notes": "网站图标：上传源码后自动用网站自己的图标（favicon），显示在工作台中间和网站列表旁；没有图标可手动上传一张（大图自动压缩），可删除恢复默认；都没有显示默认手机服务器图标。图标按站点存，备份和换手机搬家会一起带走。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
