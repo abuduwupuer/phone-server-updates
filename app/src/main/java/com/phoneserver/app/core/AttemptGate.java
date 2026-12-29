@@ -21,6 +21,17 @@ public final class AttemptGate {
             return r != null && now - r[1] <= windowMs && r[0] >= max;
         }
 
+        /** Count one attempt (success or failure) in the window. */
+        public synchronized void hit(String key, long now) {
+            fail(key, now);
+        }
+
+        /** Attempts counted in the current window for a key. */
+        public synchronized int count(String key, long now) {
+            long[] r = failures.get(key);
+            return r == null || now - r[1] > windowMs ? 0 : (int) r[0];
+        }
+
         public synchronized void fail(String key, long now) {
             if (failures.size() > 1000) {
                 failures.values().removeIf(r -> now - r[1] > windowMs);
