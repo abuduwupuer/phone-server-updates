@@ -139,6 +139,93 @@ public final class PayQrCore {
     }
 
     /**
+     * v4.1.8: a file whose magic bytes are a browser-servable
+     * image is accepted as-is even when this phone's decoder
+     * cannot report its size. The shop only needs to serve the
+     * bytes; refusing a valid PNG/JPG because BitmapFactory
+     * bounds came back -1 was the v4.1.7 failure.
+     */
+    public static boolean acceptOriginalBytes(String sniffedExt) {
+        return !normalizeExt(sniffedExt).isEmpty();
+    }
+
+    /** Container/brand name from magic bytes, for diagnostics. */
+    public static String sniffBrand(byte[] head) {
+        String ext = sniffExt(head);
+        if (!ext.isEmpty()) return ext.toUpperCase(Locale.ROOT);
+        if (head == null) return "";
+        if (head.length >= 12 && head[4] == 'f' && head[5] == 't'
+                && head[6] == 'y' && head[7] == 'p') {
+            String brand = new String(head, 8, 4,
+                    java.nio.charset.StandardCharsets.US_ASCII)
+                    .trim().toLowerCase(Locale.ROOT);
+            if (brand.startsWith("hei") || brand.startsWith("hev")
+                    || brand.equals("mif1") || brand.equals("msf1")) {
+                return "HEIC/HEIF";
+            }
+            if (brand.startsWith("avif") || brand.startsWith("avis")) {
+                return "AVIF";
+            }
+            return "MP4类容器(" + brand + ")";
+        }
+        if (head.length >= 2 && head[0] == 'B' && head[1] == 'M') {
+            return "BMP";
+        }
+        if (head.length >= 4
+                && ((head[0] == 'I' && head[1] == 'I'
+                        && head[2] == 42 && head[3] == 0)
+                    || (head[0] == 'M' && head[1] == 'M'
+                        && head[2] == 0 && head[3] == 42))) {
+            return "TIFF";
+        }
+        if (head.length >= 4 && head[0] == 'P' && head[1] == 'K') {
+            return "ZIP压缩包";
+        }
+        if (head.length >= 4 && head[0] == '%' && head[1] == 'P'
+                && head[2] == 'D' && head[3] == 'F') {
+            return "PDF";
+        }
+        return "";
+    }
+
+    /** First bytes as hex, so a failure screenshot is diagnosable. */
+    public static String headHex(byte[] head, int maxBytes) {
+        if (head == null || head.length == 0) return "无";
+        int n = Math.min(head.length, Math.max(1, maxBytes));
+        StringBuilder sb = new StringBuilder(n * 2);
+        for (int i = 0; i < n; i++) {
+            sb.append(String.format(Locale.ROOT, "%02X", head[i]));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * v4.1.8: concrete failure reason (size / declared type /
+     * actual format / decoder result) instead of a generic
+     * "读不出来", so one screenshot locates the cause.
+     */
+    public static String decodeFailureReason(long sizeBytes,
+            String mimeType, byte[] head, int boundsW, int boundsH) {
+        String brand = sniffBrand(head);
+        StringBuilder sb = new StringBuilder();
+        sb.append("这张图还是处理不了。文件约 ")
+                .append(String.format(Locale.ROOT, "%.1f",
+                        sizeBytes / 1048576.0))
+                .append("MB，相册标注类型 ")
+                .append(mimeType == null || mimeType.isEmpty()
+                        ? "未知" : mimeType)
+                .append("，实际格式 ")
+                .append(brand.isEmpty() ? "认不出(文件头 "
+                        + headHex(head, 8) + ")" : brand)
+                .append("，手机解码结果 ")
+                .append(boundsW > 0 && boundsH > 0
+                        ? boundsW + "x" + boundsH : "读不出宽高")
+                .append("。请把收款码在微信/支付宝里打开后截屏，")
+                .append("再选那张截屏图；还不行就把这条提示截图发我。");
+        return sb.toString();
+    }
+
+    /**
      * Human-readable rejection, or null when the image may be saved.
      * ext must already be the sniffed/normalized extension.
      */
