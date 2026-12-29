@@ -358,9 +358,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"4.0.0\"")
-                && manifest.contains("android:versionCode=\"78\""),
-                "version 4.0.0/78");
+        check(manifest.contains("android:versionName=\"4.1.0\"")
+                && manifest.contains("android:versionCode=\"79\""),
+                "version 4.1.0/79");
         String payWatch = read(
                 "app/src/main/java/com/phoneserver/app/PayWatch.java");
         check(payWatch.contains("pay_outbox.txt")
@@ -1031,7 +1031,7 @@ public final class TestReliability {
                 + "/app/MainActivity.java");
         check(main.contains("历史事件")
                 && main.contains("todayExternal")
-                && main.contains("LABEL_MEMORY"),
+                && main.contains("整机内存占用"),
                 "history view + external headline wired");
         String payUi = read("app/src/main/java/com/phoneserver"
                 + "/app/PayWatchUi.java");
@@ -1177,19 +1177,25 @@ public final class TestReliability {
         String main = read("app/src/main/java/com/phoneserver/app"
                 + "/MainActivity.java");
         check(main.contains("AI 智能管家")
-                && main.contains("AiButlerUi.show(this)")
+                && main.contains("PANEL_AI_WORKSPACE")
+                && read("app/src/main/java/com/phoneserver/app"
+                        + "/AiWorkspaceUi.java")
+                        .contains("AI 工作空间")
                 && main.contains("\"收款中心\"")
                 && main.contains("\"监控记录\"")
                 && main.contains("服务器工作台"),
                 "workbench/pay/monitor/butler entries wired");
         check(com.phoneserver.app.core.UiPalette.DARK_BG_TOP
-                        == 0xFF0C0D0D
+                        == 0xFF0B1220
                 && com.phoneserver.app.core.UiPalette.DARK_ACCENT
                         == 0xFF22D3EE
                 && com.phoneserver.app.core.UiPalette
                         .GRADIENT_SIGNATURE[0]
-                        == com.phoneserver.app.core.UiPalette
-                                .GRADIENT_SIGNATURE[1],
-                "dark cyan restrained, flat no gradient");
+                        != com.phoneserver.app.core.UiPalette
+                                .GRADIENT_SIGNATURE[1]
+                && com.phoneserver.app.core.UiPalette
+                        .resolveDark(com.phoneserver.app.core
+                                .UiPalette.THEME_SYSTEM, true),
+                "v4.1 glass gradient, theme resolve");
     }
 }
