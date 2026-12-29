@@ -29,9 +29,16 @@ import java.util.zip.ZipOutputStream;
  */
 public final class SiteStore {
 
-    public static final long MAX_TOTAL_UNCOMPRESSED = 500L * 1024 * 1024;
-    public static final long MAX_SINGLE_FILE = 200L * 1024 * 1024;
-    public static final int MAX_ENTRIES = 5000;
+    // v4.1.6: the old 500 MB / 200 MB / 5000-file caps rejected
+    // real whole-site + data packs. These are now only hard
+    // anti-zip-bomb ceilings; the practical limit is the phone's
+    // free space, checked with a plain-language shortfall message
+    // before and during import (BackupCore.spaceShortfall).
+    public static final long MAX_TOTAL_UNCOMPRESSED =
+            8L * 1024 * 1024 * 1024;
+    public static final long MAX_SINGLE_FILE =
+            4L * 1024 * 1024 * 1024;
+    public static final int MAX_ENTRIES = 100_000;
 
     /**
      * Version of the type/note/canRun judgement persisted in
@@ -472,6 +479,11 @@ public final class SiteStore {
         java.util.Map<String, String> sums =
                 new java.util.LinkedHashMap<>();
         try (ZipOutputStream zos = new ZipOutputStream(out)) {
+            // v4.1.6 speed: level 1 (fast) instead of default 6;
+            // already-compressed files are stored as-is in
+            // addToZip. A whole shop packs in a fraction of the
+            // old time for a slightly larger file.
+            zos.setLevel(1);
             Properties manifest = BackupCore.buildManifest(
                     site.id, site.name, opt);
             zos.putNextEntry(new ZipEntry(BackupCore.MANIFEST));
@@ -486,11 +498,11 @@ public final class SiteStore {
             sums.put(BackupCore.MANIFEST,
                     BackupCore.sha256Hex(mb.toByteArray()));
             addToZip(zos, new File(siteDir, "meta.properties"),
-                    "meta.properties", sums);
+                    "meta.properties", sums, opt);
             File cfgFile = SiteConfig.configFile(siteDir);
             if (cfgFile.isFile()) {
                 addToZip(zos, cfgFile, "site-config.properties",
-                        sums);
+                        sums, opt);
             } else {
                 // Settings never saved yet: still ship the effective
                 // defaults so a restore reproduces this site exactly.
@@ -507,12 +519,12 @@ public final class SiteStore {
                 sums.put("site-config.properties",
                         BackupCore.sha256Hex(cb.toByteArray()));
             }
-            addDirToZip(zos, site.filesDir, "files", sums);
-            addDirToZip(zos, site.dataDir, "data", sums);
+            addDirToZip(zos, site.filesDir, "files", sums, opt);
+            addDirToZip(zos, site.dataDir, "data", sums, opt);
             for (java.util.Map.Entry<String, File> e
                     : opt.extraFiles.entrySet()) {
                 if (e.getValue() != null && e.getValue().isFile()) {
-                    addToZip(zos, e.getValue(), e.getKey(), sums);
+                    addToZip(zos, e.getValue(), e.getKey(), sums, opt);
                 }
             }
             byte[] noteBytes = BackupCore.noteText(site.name, opt)
@@ -619,9 +631,16 @@ public final class SiteStore {
 
     private void addToZip(ZipOutputStream zos, File f,
                           String entryName,
-                          java.util.Map<String, String> sums)
+                          java.util.Map<String, String> sums,
+                          BackupCore.ExportOptions opt)
             throws IOException {
+        BackupCore.Progress progress =
+                opt == null ? null : opt.progress;
         if (!f.isFile()) return;
+        // v4.1.6: images/zips/videos gain nothing from deflate;
+        // storing them is the single biggest packing speedup.
+        zos.setLevel(BackupCore.isAlreadyCompressed(entryName)
+                ? 0 : 1);
         zos.putNextEntry(new ZipEntry(entryName));
         java.security.MessageDigest md = null;
         try {
@@ -629,11 +648,18 @@ public final class SiteStore {
                     .getInstance("SHA-256");
         } catch (Exception ignored) { }
         try (InputStream in = new FileInputStream(f)) {
-            byte[] buf = new byte[32768];
+            byte[] buf = new byte[262144];
             int n;
             while ((n = in.read(buf)) > 0) {
+                BackupCore.checkCancelled(progress);
                 zos.write(buf, 0, n);
                 if (md != null) md.update(buf, 0, n);
+                if (progress != null) {
+                    opt.progressDoneBytes += n;
+                    progress.onProgress("正在打包网站文件",
+                            opt.progressDoneBytes,
+                            opt.progressTotalBytes);
+                }
             }
         }
         zos.closeEntry();
@@ -644,14 +670,16 @@ public final class SiteStore {
 
     private void addDirToZip(ZipOutputStream zos, File dir,
                              String prefix,
-                             java.util.Map<String, String> sums)
+                             java.util.Map<String, String> sums,
+                             BackupCore.ExportOptions opt)
             throws IOException {
-        addDirToZip(zos, dir, prefix, 0, sums);
+        addDirToZip(zos, dir, prefix, 0, sums, opt);
     }
 
     private void addDirToZip(ZipOutputStream zos, File dir, String prefix,
                              int depth,
-                             java.util.Map<String, String> sums)
+                             java.util.Map<String, String> sums,
+                             BackupCore.ExportOptions opt)
             throws IOException {
         if (dir == null || depth > 40 || !dir.isDirectory()
                 || Files.isSymbolicLink(dir.toPath())) return;
@@ -667,9 +695,9 @@ public final class SiteStore {
             // images and collection QR codes in data/ DO go in.
             if (BackupCore.shouldExcludeFromBackup(entry)) continue;
             if (f.isDirectory()) {
-                addDirToZip(zos, f, entry, depth + 1, sums);
+                addDirToZip(zos, f, entry, depth + 1, sums, opt);
             } else {
-                addToZip(zos, f, entry, sums);
+                addToZip(zos, f, entry, sums, opt);
             }
         }
     }
@@ -733,7 +761,41 @@ public final class SiteStore {
      */
     public RestoreResult restoreBackupZip(File backupZip, String targetSiteId)
             throws IOException {
-        BackupCore.Preview preview = BackupCore.inspect(backupZip);
+        return restoreBackupZip(backupZip, targetSiteId, null);
+    }
+
+    /** v4.1.6: progress + cancel; size judged by free space. */
+    public RestoreResult restoreBackupZip(File backupZip,
+                                          String targetSiteId,
+                                          BackupCore.Progress progress)
+            throws IOException {
+        return restoreBackupZip(backupZip, targetSiteId, progress,
+                null);
+    }
+
+    /**
+     * knownPreview: a preview the caller already verified for
+     * this exact file (move-pack import validates every inner
+     * backup first). Reusing it avoids hashing a big site two
+     * extra times; extraction still enforces path/size safety.
+     */
+    public RestoreResult restoreBackupZip(File backupZip,
+                                          String targetSiteId,
+                                          BackupCore.Progress progress,
+                                          BackupCore.Preview knownPreview)
+            throws IOException {
+        long usable = sitesRoot().getUsableSpace();
+        // Staging extraction must fit in free space as-is; the
+        // backup zip itself is deleted only after the swap.
+        long cap = usable > 0
+                ? Math.min(MAX_TOTAL_UNCOMPRESSED, usable)
+                : MAX_TOTAL_UNCOMPRESSED;
+        BackupCore.Preview preview = knownPreview != null
+                ? knownPreview
+                : BackupCore.inspect(backupZip, cap, progress);
+        String shortfall = BackupCore.spaceShortfall(
+                preview.totalBytes, usable);
+        if (shortfall != null) throw new IOException(shortfall);
         if (targetSiteId != null && !isValidSiteId(targetSiteId)) {
             throw new IOException("站点编号不合法，已取消恢复，原网站没有动。");
         }
@@ -748,7 +810,9 @@ public final class SiteStore {
             List<String> warnings = new ArrayList<>();
             try (InputStream in = new java.io.BufferedInputStream(
                     new FileInputStream(backupZip))) {
-                unzipSafely(in, tmpDir, warnings, StandardCharsets.UTF_8);
+                unzipSafely(in, tmpDir, warnings,
+                        StandardCharsets.UTF_8, progress,
+                        preview.totalBytes);
             }
             result.warnings.addAll(warnings);
             File stagedFiles = new File(tmpDir, "files");
@@ -901,10 +965,19 @@ public final class SiteStore {
                              List<String> warnings,
                              java.nio.charset.Charset charset)
             throws IOException {
+        unzipSafely(zipIn, destDir, warnings, charset, null, 0);
+    }
+
+    private void unzipSafely(InputStream zipIn, File destDir,
+                             List<String> warnings,
+                             java.nio.charset.Charset charset,
+                             BackupCore.Progress progress,
+                             long totalHint)
+            throws IOException {
         String destPath = destDir.getCanonicalPath();
         long total = 0;
         int entries = 0;
-        byte[] buf = new byte[32768];
+        byte[] buf = new byte[262144];
         java.util.Set<String> seen = new java.util.HashSet<>();
         try (ZipInputStream zis = new ZipInputStream(
                 new BufferedInputStream(zipIn), charset)) {
@@ -928,10 +1001,23 @@ public final class SiteStore {
                 if (!seen.add(name)) {
                     warnings.add("zip 里有重名文件，后面的覆盖了前面的：" + name);
                 }
-                if (destDir.getUsableSpace() > 0
-                        && destDir.getUsableSpace() < 20L * 1024 * 1024) {
-                    throw new IOException("手机剩余空间不足 20MB，导入已停止，"
-                            + "先清理一下存储再试。");
+                long usableNow = destDir.getUsableSpace();
+                if (usableNow > 0
+                        && usableNow < 20L * 1024 * 1024) {
+                    throw new IOException("手机剩余空间不足 20MB，"
+                            + "导入已停止，先清理一下存储再试，"
+                            + "现在的数据没有动。");
+                }
+                if (entry.getSize() > 0 && usableNow > 0
+                        && entry.getSize() > usableNow) {
+                    throw new IOException("手机剩余空间不够："
+                            + "下一个文件约 "
+                            + HttpServerCore.humanSize(entry.getSize())
+                            + "，只剩 "
+                            + HttpServerCore.humanSize(usableNow)
+                            + "，还差约 " + HttpServerCore.humanSize(
+                                    entry.getSize() - usableNow)
+                            + "。先清理存储再试，现在的数据没有动。");
                 }
                 File outFile = new File(destDir, name);
                 String outPath = outFile.getCanonicalPath();
@@ -950,6 +1036,7 @@ public final class SiteStore {
                 try (OutputStream os = new FileOutputStream(outFile)) {
                     int n;
                     while ((n = zis.read(buf)) > 0) {
+                        BackupCore.checkCancelled(progress);
                         fileBytes += n;
                         total += n;
                         if (fileBytes > MAX_SINGLE_FILE) {
@@ -963,6 +1050,10 @@ public final class SiteStore {
                                     + "），已停止导入，怕手机存不下。");
                         }
                         os.write(buf, 0, n);
+                        if (progress != null) {
+                            progress.onProgress("正在恢复网站文件",
+                                    total, totalHint);
+                        }
                     }
                 }
                 // Zip-bomb heuristic: extreme compression ratio on a big file.
