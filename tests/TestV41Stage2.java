@@ -321,8 +321,8 @@ public class TestV41Stage2 {
                 "app/src/main/AndroidManifest.xml");
         check(manifest.contains("StatusWidgetProvider")
                 && manifest.contains("@xml/shortcuts")
-                && manifest.contains("android:versionName=\"4.1.2\"")
-                && manifest.contains("android:versionCode=\"81\""),
+                && manifest.contains("android:versionName=\"4.1.3\"")
+                && manifest.contains("android:versionCode=\"82\""),
                 "manifest widget+shortcuts, version kept");
         String main = read("app/src/main/java/com/phoneserver/"
                 + "app/MainActivity.java");
@@ -359,6 +359,41 @@ public class TestV41Stage2 {
         check(payUi.contains("不画假曲线")
                 && payUi.contains("人工确认不计入"),
                 "pay page truth copy");
+        // v4.1.3 plain payment page: status first, pending
+        // before today's money, rest folded in plain groups.
+        check(payUi.contains("收款状态")
+                && payUi.contains("要你处理的事")
+                && payUi.contains("今天收到")
+                && payUi.contains("foldGroup(root, \"交易记录\"")
+                && payUi.contains("foldGroup(root, \"开通检查\"")
+                && payUi.contains("foldGroup(root, \"设置\"")
+                && payUi.indexOf("收款状态")
+                        < payUi.indexOf("要你处理的事")
+                && payUi.indexOf("要你处理的事")
+                        < payUi.indexOf("今天收到"),
+                "v4.1.3 pay page plain order + folded groups");
+        check(com.phoneserver.app.core.PayAnalyticsCore
+                        .plainStatusLine(false, false, false)
+                        .contains("还没打开")
+                && com.phoneserver.app.core.PayAnalyticsCore
+                        .plainStatusLine(true, false, false)
+                        .contains("还没允许")
+                && com.phoneserver.app.core.PayAnalyticsCore
+                        .plainStatusLine(true, true, false)
+                        .contains("没连上")
+                && com.phoneserver.app.core.PayAnalyticsCore
+                        .plainStatusLine(true, true, true)
+                        .contains("收款正常")
+                && "点这里修".equals(com.phoneserver.app.core
+                        .PayAnalyticsCore.plainFixLabel(true, true,
+                                false))
+                && com.phoneserver.app.core.PayAnalyticsCore
+                        .plainFixLabel(true, true, true).isEmpty()
+                && com.phoneserver.app.core.PayAnalyticsCore
+                        .plainPendingLine(1, 2, 3).contains("要你确认 2 笔")
+                && com.phoneserver.app.core.PayAnalyticsCore
+                        .plainPendingLine(0, 0, 0).isEmpty(),
+                "v4.1.3 plain pay status/fix/pending copy");
         String monitorUi = read("app/src/main/java/com/"
                 + "phoneserver/app/MonitorCenterUi.java");
         check(monitorUi.contains("暂不可用")
