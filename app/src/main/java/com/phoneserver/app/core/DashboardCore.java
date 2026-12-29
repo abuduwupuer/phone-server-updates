@@ -33,6 +33,19 @@ public final class DashboardCore {
     /** Shown for any metric that has not been measured yet. */
     public static final String MISSING = "—";
 
+    // v3.7.0 metric names say exactly what is counted, so the
+    // number cannot be read as more than it is: visits are
+    // external page opens, money is only what the app
+    // auto-confirmed (manual shop confirmations are not in
+    // it), memory is the whole phone (not this app), speed is
+    // the tunnel probe round trip with its measure time.
+    public static final String LABEL_VISITS = "今日 / 总外部访问";
+    public static final String LABEL_PAY = "今日自动确认收款";
+    public static final String LABEL_SPEED = "外网打开速度";
+    public static final String LABEL_MEMORY = "整机内存占用";
+    public static final String LABEL_HEAD_VISITS = "今日外部访问";
+    public static final String LABEL_HEAD_SPEED = "打开速度";
+
     // ---- run time ----
 
     /**
@@ -108,6 +121,39 @@ public final class DashboardCore {
         return String.format(java.util.Locale.ROOT, "%.1f 秒", ms / 1000.0);
     }
 
+    /**
+     * When a speed reading was taken, plain words relative to
+     * now: "刚刚测的" / "3 分钟前测的" / "14:32 测的". A stale
+     * latency must never pose as the current speed.
+     */
+    public static String measuredAtText(long measuredAtMs,
+                                        long nowMs) {
+        if (measuredAtMs <= 0) return "";
+        long age = nowMs - measuredAtMs;
+        if (age < 90_000L) return "刚刚测的";
+        if (age < 60L * 60_000L) {
+            return Math.max(1, age / 60_000L) + " 分钟前测的";
+        }
+        return new java.text.SimpleDateFormat("HH:mm",
+                java.util.Locale.ROOT)
+                .format(new java.util.Date(measuredAtMs)) + " 测的";
+    }
+
+    /** Speed note line: rating + provider + measure time. */
+    public static String speedNoteText(long latencyMs,
+                                       String provider,
+                                       long measuredAtMs,
+                                       long nowMs) {
+        if (latencyMs < 0) return "";
+        StringBuilder sb = new StringBuilder(latencyRating(latencyMs));
+        if (provider != null && !provider.isEmpty()) {
+            sb.append(" · ").append(provider);
+        }
+        String when = measuredAtText(measuredAtMs, nowMs);
+        if (!when.isEmpty()) sb.append(" · ").append(when);
+        return sb.toString();
+    }
+
     // ---- battery & memory ----
 
     /** "85%" or "85% · 充电中"; negative is —, over 100 clamps. */
@@ -158,15 +204,16 @@ public final class DashboardCore {
         StringBuilder sb = new StringBuilder();
         if (visits >= 0) {
             sb.append(visits == 0
-                    ? "今天还没有访问"
-                    : "今天已有 " + formatCount(visits) + " 次访问");
+                    ? "今天还没有外部访问"
+                    : "今天已有 " + formatCount(visits)
+                            + " 次外部访问");
         }
         if (incomeCents >= 0) {
             if (sb.length() > 0) sb.append("，");
             else sb.append("今天");
             sb.append(incomeCents == 0
-                    ? "还没收款"
-                    : "收款 " + formatMoneyCents(incomeCents));
+                    ? "还没自动确认收款"
+                    : "自动确认收款 " + formatMoneyCents(incomeCents));
         }
         if (latencyMs >= 0) {
             if (sb.length() > 0) sb.append("，");
@@ -221,6 +268,14 @@ public final class DashboardCore {
         out.add(todaySummary(-1, -1, -1));
         out.add(todaySummary(-1, 1200, -1));
         out.add(todaySummary(-1, -1, 900));
+        out.add(LABEL_VISITS);
+        out.add(LABEL_PAY);
+        out.add(LABEL_SPEED);
+        out.add(LABEL_MEMORY);
+        out.add(LABEL_HEAD_VISITS);
+        out.add(measuredAtText(1_000_000L, 1_030_000L));
+        out.add(measuredAtText(1_000_000L, 1_000_000L + 5 * 60_000L));
+        out.add(speedNoteText(210, "", 1_000_000L, 1_030_000L));
         return out;
     }
 }
