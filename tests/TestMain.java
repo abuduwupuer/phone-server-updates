@@ -3090,7 +3090,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"3.7.0\"")
+                                    "android:versionName=\"4.0.0\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3237,7 +3237,7 @@ public class TestMain {
                     "app/src/main/java/com/phoneserver/app/ToolsUi.java"),
                     StandardCharsets.UTF_8);
             check("payqr ui + entry + sync wired",
-                    payUiSrc.contains("收款系统（上传收款码·自动确认）")
+                    payUiSrc.contains("收款中心（上传收款码·自动确认）")
                             && payUiSrc.contains("ACTION_OPEN_DOCUMENT")
                             && payUiSrc.contains("\"image/*\"")
                             && payUiSrc.contains("保存收款人姓名")
@@ -3250,13 +3250,13 @@ public class TestMain {
                             && paySrc.contains("PayQrCore.SITE_JSON_NAME")
                             && paySrc.contains("PayQrCore.SITE_DIR_NAME")
                             && paySrc.contains("recordConfirmed")
-                            && mainSrc5.contains("打开收款系统")
+                            && mainSrc5.contains("打开收款中心")
                             && mainSrc5.contains("PayWatchUi.show(this)")
                             && mainSrc5.contains("PayWatchUi.isQrPickRequest")
                             && mainSrc5.contains("PayWatchUi.onPickResult")
                             && toolsSrc.contains(
-                                    "收款系统（上传收款码·自动确认）")
-                            && toolsSrc.contains("打开收款系统"),
+                                    "收款中心（上传收款码·自动确认）")
+                            && toolsSrc.contains("打开收款中心"),
                     "");
         }
 
@@ -3936,9 +3936,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"3.7.0\"")
+                                    "android:versionName=\"4.0.0\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"77\"")
+                                    "android:versionCode=\"78\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4116,9 +4116,9 @@ public class TestMain {
                     StandardCharsets.UTF_8);
             String[] features = {"上传源码 zip", "进入网站后台",
                     "看数据库", "备份 / 恢复", "固定网址（域名）",
-                    "收款系统", "PHP 版本", "Java 网站", "服务器引擎",
+                    "收款中心", "PHP 版本", "Java 网站", "服务器引擎",
                     "传文件（FTP）", "代码编辑器", "Composer",
-                    "发邮件（SMTP）", "浏览器管理页", "运行记录（日志）",
+                    "发邮件（SMTP）", "浏览器管理页", "监控记录（运行日志）",
                     "软件更新", "检查更新", "稳定运行检查", "通知开关",
                     "新手开店向导", "常见问题", "关于", "高级设置",
                     "数据库（MySQL", "多个网站同时开"};
@@ -4345,7 +4345,7 @@ public class TestMain {
                             && easy28.indexOf("\"进入后台\"", qUp)
                                     > easy28.indexOf("\"打开网站\"", qUp)
                             && easy28.indexOf("\"备份恢复\"", qUp)
-                                    > easy28.indexOf("\"收款系统\"", qUp)
+                                    > easy28.indexOf("\"收款中心\"", qUp)
                             && easy28.contains("case 8: openInBrowser()")
                             && easy28.contains("case 9: togglePublicAccess()"),
                     String.valueOf(qUp));
@@ -4362,8 +4362,8 @@ public class TestMain {
                             && java.util.Arrays.equals(
                                     com.phoneserver.app.core.SubTabCore
                                             .labels(EasyCore.TAB_TOOLS),
-                                    new String[]{"收款", "运行环境",
-                                            "文件", "记录"})
+                                    new String[]{"收款中心", "运行环境",
+                                            "文件", "监控记录"})
                             && java.util.Arrays.equals(
                                     com.phoneserver.app.core.SubTabCore
                                             .labels(EasyCore.TAB_MINE),
@@ -5039,7 +5039,7 @@ public class TestMain {
                                     "case 4: showTab(EasyCore.TAB_TOOLS)")
                             && !main210.contains(
                                     "case 7: showTab(EasyCore.TAB_MINE)")
-                            && main210.contains("打开收款系统")
+                            && main210.contains("打开收款中心")
                             && main210.contains("只有同一 Wi-Fi 的人能打开"),
                     "quick210");
             check("v2.10 pay checklist real detection wired",
@@ -5256,9 +5256,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"3.7.0\"")
+                            "android:versionName=\"4.0.0\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"77\"")
+                                    "android:versionCode=\"78\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
