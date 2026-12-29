@@ -737,7 +737,7 @@ public class MainActivity extends Activity {
                         + e);
             } catch (Throwable ignored) { }
             UiKit.toast(this, "这个页面打开时出了点问题，"
-                    + "已记在工具→记录。再点一次试试，"
+                    + "已记在工具→监控记录。再点一次试试，"
                     + "还不行把记录截图发我。");
         }
     }
@@ -761,7 +761,7 @@ public class MainActivity extends Activity {
                 TextView chip = UiKit.label(this, labels[i], 14, true,
                         UiKit.textMuted(this));
                 chip.setGravity(Gravity.CENTER);
-                chip.setSingleLine(true);
+                chip.setSingleLine(false); // v4.0.0 wrap, never clip
                 chip.setPadding(dp(6), dp(9), dp(6), dp(9));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1215,13 +1215,13 @@ public class MainActivity extends Activity {
         setupGoBtn.setSingleLine(false);
         setupLine.addView(setupGoBtn);
         // Payment: one status line, main entry is in 工具.
-        LinearLayout payLine = UiKit.card(this, root, "收款");
+        LinearLayout payLine = UiKit.card(this, root, "收款中心");
         easyPayWatchText = UiKit.label(this, PayWatchUi.summary(this),
                 13, false, UiKit.textMuted(this));
         easyPayWatchText.setPadding(0, dp(8), 0, 0);
         easyPayWatchText.setSingleLine(false);
         payLine.addView(easyPayWatchText);
-        Button payGoBtn = UiKit.smallButton(this, "打开收款系统");
+        Button payGoBtn = UiKit.smallButton(this, "打开收款中心");
         payGoBtn.setOnClickListener(v -> PayWatchUi.show(this));
         payGoBtn.setSingleLine(false);
         payLine.addView(payGoBtn);
@@ -1299,6 +1299,25 @@ public class MainActivity extends Activity {
             }
             card.addView(line);
         }
+        // v4.0.0 clear entries from the workbench: payment centre,
+        // monitoring records and the read-only AI butler. Every
+        // button opens the thing itself; labels wrap, never clip.
+        LinearLayout entryRow = UiKit.row(this);
+        Button payEntryBtn = UiKit.smallButton(this, "收款中心");
+        payEntryBtn.setSingleLine(false);
+        payEntryBtn.setOnClickListener(v -> PayWatchUi.show(this));
+        Button monitorEntryBtn = UiKit.smallButton(this, "监控记录");
+        monitorEntryBtn.setSingleLine(false);
+        monitorEntryBtn.setOnClickListener(v -> showTabSub(
+                EasyCore.TAB_TOOLS,
+                com.phoneserver.app.core.SubTabCore.TOOLS_LOGS));
+        Button aiEntryBtn = UiKit.smallButton(this, "AI 智能管家");
+        aiEntryBtn.setSingleLine(false);
+        aiEntryBtn.setOnClickListener(v -> AiButlerUi.show(this));
+        entryRow.addView(payEntryBtn);
+        entryRow.addView(monitorEntryBtn);
+        entryRow.addView(aiEntryBtn);
+        card.addView(entryRow);
     }
 
     private void buildQuickGrid(LinearLayout root) {
@@ -1307,7 +1326,7 @@ public class MainActivity extends Activity {
         // 发给别人 / 收款 / 备份恢复 / 开店向导 / 检查更新 / 打不开检查.
         LinearLayout card = UiKit.card(this, root, "快捷操作");
         String[] labels = {"上传源码", "启动网站", "打开网站", "开外网",
-                "进入后台", "复制网址", "发给别人", "收款系统",
+                "进入后台", "复制网址", "发给别人", "收款中心",
                 "备份恢复", "开店向导", "检查更新", "打不开检查"};
         int[] icons = {UiKit.ICON_UPLOAD, UiKit.ICON_PLAY,
                 UiKit.ICON_EXTERNAL, UiKit.ICON_WIFI,
@@ -3973,7 +3992,7 @@ public class MainActivity extends Activity {
             case PAY_QR:
                 if (f.hasQr && !f.payEnabled) {
                     return "收款码已上传。再打开自动确认："
-                            + "点下面按钮进收款系统，打开监听开关，"
+                            + "点下面按钮进收款中心，打开监听开关，"
                             + "并确认通知使用权已开。";
                 }
                 return step.body;
@@ -4968,7 +4987,7 @@ public class MainActivity extends Activity {
     }
 
     private void buildLogsPanel(LinearLayout root) {
-        LinearLayout logsCard = UiKit.card(this, root, "运行记录（日志）");
+        LinearLayout logsCard = UiKit.card(this, root, "监控记录（运行日志）");
         UiKit.help(this, logsCard, "logs-run",
                 "访问记录、外网开关、错误原因都在这里。Token 和密码不会写进日志。");
         // v2.9.2: the box is as tall as its content. Empty is one
@@ -5028,7 +5047,15 @@ public class MainActivity extends Activity {
         logsCard.addView(historyText);
         Button historyBtn = UiKit.smallButton(this, "刷新历史事件");
         historyBtn.setOnClickListener(v -> refreshHistory());
+        historyBtn.setSingleLine(false);
         logsCard.addView(historyBtn);
+        // v4.0.0: same read-only butler, reachable where the
+        // evidence (history + logs) already is.
+        Button aiDiagBtn = UiKit.smallButton(this,
+                "AI 智能管家诊断（只读）");
+        aiDiagBtn.setSingleLine(false);
+        aiDiagBtn.setOnClickListener(v -> AiButlerUi.show(this));
+        logsCard.addView(aiDiagBtn);
         // v2.9.2: the old 使用说明 card under the log made this
         // page long even with no records; that copy lives in
         // 我的→帮助 now, so the record page is just the record.
@@ -6294,7 +6321,7 @@ showTab(EasyCore.TAB_HOME);
                 runOnUiThread(() -> {
                     dismissQuietly(progress);
                     if (alive()) UiKit.toast(this, "找数据库时出了点问题，"
-                            + "已记在工具→记录。");
+                            + "已记在工具→监控记录。");
                 });
                 try {
                     AppState.appendLog(this, "找数据库出错（已拦下）："
@@ -7106,7 +7133,7 @@ showTab(EasyCore.TAB_HOME);
             } catch (Throwable ignored) { }
             runOnUiThread(() -> {
                 if (alive()) UiKit.toast(this,
-                        "自检没跑完，已记在工具→记录。"
+                        "自检没跑完，已记在工具→监控记录。"
                         + "网站本身不受影响。");
             });
           }
@@ -7561,7 +7588,7 @@ showTab(EasyCore.TAB_HOME);
                 if (alive()) {
                     refreshAll();
                     UiKit.toast(this, "删除时出了点问题，"
-                            + "已记在工具→记录。先确认网站还在不在，"
+                            + "已记在工具→监控记录。先确认网站还在不在，"
                             + "自动备份在「我的网站」下面能恢复。");
                 }
             });
