@@ -58,9 +58,19 @@ public final class HttpServerCore {
 
     /** v2.10.7: notified for every parsed request (builtin engine,
      *  Java reverse proxy and extra-site listeners all pass here)
-     *  so visit counting has one rule everywhere. */
+     *  so visit counting has one rule everywhere.
+     *  v3.7.0: onComplete fires after the response with the
+     *  final status and visitor source, so counting can require
+     *  a page that actually opened (2xx/3xx) and split external
+     *  visitors from the owner's own local preview. */
     public interface RequestObserver {
         void onRequest(String method, String path, String userAgent);
+
+        default void onComplete(String method, String path,
+                                String userAgent, int status,
+                                VisitorCore.Source source) {
+            onRequest(method, path, userAgent);
+        }
     }
 
     public static final class Config {
@@ -120,6 +130,10 @@ public final class HttpServerCore {
         public java.util.function.Supplier<String> javaLandingHtml;
         /** Visit counting hook; null = do not count. */
         public RequestObserver visitObserver;
+        /** v3.7.0 per-install secret shared with the user's
+            Cloudflare Worker; verifies the real-visitor marker
+            (see VisitorCore). Empty = no Worker marker trusted. */
+        public String visitorSecret = "";
     }
 
     private final Config config;
@@ -142,8 +156,11 @@ public final class HttpServerCore {
     private final Set<Socket> activeSockets = ConcurrentHashMap.newKeySet();
     /** Global cap on request bodies held in memory (MB units). */
     private final Semaphore bodyBudgetMb = new Semaphore(128);
-    /** Failed Basic-auth attempts per IP: [count, windowStartMs]. */
+    /** Failed Basic-auth attempts per visitor bucket. */
     private final AttemptGate.Limiter authGate = new AttemptGate.Limiter(60_000L);
+    /** v3.7.0 payment-callback attempts per visitor bucket. */
+    private final AttemptGate.Limiter callbackGate =
+            new AttemptGate.Limiter(60_000L);
 
     public HttpServerCore(Config config, Logger logger) {
         this.config = config;
@@ -285,6 +302,9 @@ public final class HttpServerCore {
         int status = 500;
         String method = "-";
         String pathForLog = "-";
+        String rawTargetForCount = "-";
+        String userAgentForCount = null;
+        VisitorCore.Visitor visitor = null;
         int[] bodyBudgetHeld = {0};
         long[] responseBytes = {0};
         try {
@@ -301,6 +321,7 @@ public final class HttpServerCore {
             }
             method = parts[0].toUpperCase(Locale.ROOT);
             String rawTarget = parts[1];
+            rawTargetForCount = rawTarget;
             // Absolute-form target (proxies): keep only path+query.
             if (rawTarget.startsWith("http://") || rawTarget.startsWith("https://")) {
                 int slash = rawTarget.indexOf('/', rawTarget.indexOf("://") + 3);
@@ -366,13 +387,33 @@ public final class HttpServerCore {
                 return false;
             }
             requestCount.incrementAndGet();
-            if (config.visitObserver != null) {
-                try {
-                    config.visitObserver.onRequest(method, rawTarget,
-                            headers.get("user-agent"));
-                } catch (Throwable ignored) {
-                    // Counting must never break serving.
+            rawTargetForCount = rawTarget;
+            userAgentForCount = headers.get("user-agent");
+            // v3.7.0 visitor trust model: real IP only from the
+            // socket (LAN) or a signature-verified Worker marker;
+            // client X-Forwarded-For via a direct tunnel URL is
+            // ignored (see VisitorCore).
+            visitor = VisitorCore.resolve(remote, headers,
+                    config.visitorSecret);
+            // v3.7.0 callback rate limit: the shop's payment
+            // callback endpoint is a known path anyone can POST
+            // to; cap attempts per real visitor (shared bucket
+            // for unknown tunnel visitors, high cap for the
+            // app's own local callback) so flooding it cannot
+            // burn PHP workers. Signature checks still happen
+            // in the shop; this only bounds the rate.
+            if (VisitorCore.isPayCallbackPath(rawTarget)) {
+                long nowMs = System.currentTimeMillis();
+                int cap = VisitorCore.callbackMaxPerMinute(visitor);
+                if (callbackGate.blocked(visitor.gateKey, cap,
+                        nowMs)) {
+                    status = 429;
+                    sendHtml(out, 429, "请求太频繁了",
+                            "这个接口短时间内请求太多次，请等一分钟再试。",
+                            "HEAD".equals(method));
+                    out.flush(); return false;
                 }
+                callbackGate.hit(visitor.gateKey, nowMs);
             }
             // Keep-alive only when the request body will be fully
             // consumed by us (GET/HEAD, or PHP route below). Paths that
@@ -408,12 +449,17 @@ public final class HttpServerCore {
                 String auth = headers.get("authorization");
                 // Check the limit BEFORE the password, otherwise a locked-out
                 // guesser still gets 200 as soon as a guess is right.
-                // Tunnel visitors all arrive from loopback, hence the
-                // higher allowance there.
-                int maxFails = remote.startsWith("127.") || remote.contains("::1")
-                        ? 60 : 20;
+                // v3.7.0: bucket by real visitor (Worker-verified
+                // IP / LAN IP); unknown direct-tunnel visitors
+                // share one bucket with a higher allowance, and
+                // a forged X-Forwarded-For cannot mint a fresh
+                // bucket to keep guessing.
+                String gateKey = visitor != null
+                        ? visitor.gateKey : remote;
+                int maxFails = visitor != null
+                        ? visitor.authMaxFails : 20;
                 boolean limited = auth != null && authGate.blocked(
-                        remote, maxFails, System.currentTimeMillis());
+                        gateKey, maxFails, System.currentTimeMillis());
                 if (limited || !checkAuth(auth)) {
                     if (limited) {
                         status = 429;
@@ -422,7 +468,8 @@ public final class HttpServerCore {
                         out.flush(); return keepAliveTl.get();
                     }
                     if (auth != null) {
-                        authGate.fail(remote, System.currentTimeMillis());
+                        authGate.fail(gateKey,
+                                System.currentTimeMillis());
                     }
                     keepAliveTl.set(Boolean.FALSE);
                     status = 401;
@@ -486,6 +533,13 @@ public final class HttpServerCore {
                 head.append(method).append(' ').append(rawTarget)
                         .append(" HTTP/1.1\r\n");
                 for (Map.Entry<String, String> h : headers.entrySet()) {
+                    // v3.7.0: never forward client-claimed
+                    // visitor headers to the Java backend; the
+                    // proxy core re-adds sanitized ones from
+                    // po.remoteIp.
+                    if (VisitorCore.isSpoofableHeader(h.getKey())) {
+                        continue;
+                    }
                     head.append(h.getKey()).append(": ")
                             .append(h.getValue()).append("\r\n");
                 }
@@ -499,7 +553,8 @@ public final class HttpServerCore {
                 JavaProjectCore.ProxyOptions po =
                         new JavaProjectCore.ProxyOptions();
                 po.backendPort = backend;
-                po.remoteIp = remote;
+                po.remoteIp = visitor != null
+                        ? visitor.remoteAddr(remote) : remote;
                 String xfProto = headers.get("x-forwarded-proto");
                 po.scheme = xfProto != null && !xfProto.isEmpty()
                         ? xfProto : "http";
@@ -695,7 +750,8 @@ public final class HttpServerCore {
                 }
                 keepAliveTl.set(keepWanted); // body fully consumed
                 status = runPhp(out, phpRoute, method, rawTarget, queryString,
-                        headers, requestBody, remote, headOnly, responseBytes);
+                        headers, requestBody, remote, headOnly,
+                        responseBytes, visitor);
                 out.flush(); return keepAliveTl.get();
             }
             if (!method.equals("GET") && !method.equals("HEAD")) {
@@ -801,6 +857,21 @@ public final class HttpServerCore {
             if (running.get()) logger.log("处理请求出错 " + remote + " " + method + " "
                     + pathForLog + "：" + e.getMessage());
         } finally {
+            // v3.7.0: count after the response, with final
+            // status + visitor source (probe path excluded).
+            if (config.visitObserver != null
+                    && !method.equals("-")
+                    && !TunnelCore.isProbePath(rawTargetForCount)) {
+                try {
+                    config.visitObserver.onComplete(method,
+                            rawTargetForCount, userAgentForCount,
+                            status,
+                            visitor != null ? visitor.source
+                                    : VisitorCore.Source.TUNNEL);
+                } catch (Throwable ignored) {
+                    // Counting must never break serving.
+                }
+            }
             if (bodyBudgetHeld[0] > 0) bodyBudgetMb.release(bodyBudgetHeld[0]);
             if (!method.equals("-")) {
                 long ms = System.currentTimeMillis() - t0;
@@ -1269,7 +1340,8 @@ public final class HttpServerCore {
                        String rawTarget, String queryString,
                        Map<String, String> headers, byte[] requestBody,
                        String remote, boolean headOnly,
-                       long[] responseBytes) throws IOException {
+                       long[] responseBytes,
+                       VisitorCore.Visitor visitor) throws IOException {
         boolean acquired = false;
         try {
             acquired = phpSlots.tryAcquire(10, TimeUnit.SECONDS);
@@ -1306,27 +1378,34 @@ public final class HttpServerCore {
             env.put("SERVER_NAME", host.contains(":")
                     ? host.substring(0, host.indexOf(':')) : host);
             env.put("SERVER_PORT", String.valueOf(config.port));
-            // Forwarded headers are only trustworthy from the local
-            // tunnel process (loopback). LAN clients must not spoof
-            // their IP or scheme into PHP.
-            boolean fromTunnel = "127.0.0.1".equals(remote)
-                    || "::1".equals(remote);
-            String effectiveRemote = remote;
-            if (fromTunnel) {
-                String xff = headers.getOrDefault("x-forwarded-for", "");
-                if (!xff.isEmpty()) {
-                    String first = xff.split(",")[0].trim();
-                    if (first.matches("[0-9a-fA-F.:]{3,45}")) {
-                        effectiveRemote = first;
-                    }
-                }
-                if ("https".equalsIgnoreCase(
-                        headers.getOrDefault("x-forwarded-proto", ""))) {
-                    env.put("HTTPS", "on");
-                    env.put("REQUEST_SCHEME", "https");
-                }
+            // v3.7.0 visitor trust model (VisitorCore): REMOTE_ADDR
+            // is the real visitor only when known - LAN socket or
+            // signature-verified Worker marker. A direct-tunnel
+            // client's X-Forwarded-For is ignored, so it cannot
+            // spoof its IP into PHP (logs, IP bans, rate limits).
+            // Scheme still honours the tunnel process's own
+            // X-Forwarded-Proto from loopback.
+            boolean fromTunnel = VisitorCore.isLoopback(remote);
+            String effectiveRemote = visitor != null
+                    ? visitor.remoteAddr(remote) : remote;
+            if (fromTunnel && "https".equalsIgnoreCase(
+                    headers.getOrDefault("x-forwarded-proto", ""))) {
+                env.put("HTTPS", "on");
+                env.put("REQUEST_SCHEME", "https");
             }
             env.put("REMOTE_ADDR", effectiveRemote);
+            if (visitor != null
+                    && visitor.source == VisitorCore.Source.WORKER) {
+                // Sanitized forwarded headers, re-added by us:
+                // PHP code reading XFF sees the verified IP only.
+                env.put("HTTP_X_FORWARDED_FOR", visitor.ip);
+                env.put("HTTP_X_REAL_IP", visitor.ip);
+                String xfHost = headers.getOrDefault(
+                        "x-forwarded-host", "");
+                if (xfHost.matches("[A-Za-z0-9.\\-\\[\\]:]{1,255}")) {
+                    env.put("HTTP_X_FORWARDED_HOST", xfHost);
+                }
+            }
             env.put("CONTENT_TYPE", headers.getOrDefault("content-type", ""));
             env.put("CONTENT_LENGTH", String.valueOf(requestBody.length));
             for (Map.Entry<String, String> h : headers.entrySet()) {
@@ -1334,7 +1413,11 @@ public final class HttpServerCore {
                 // Never hand the site gate password (Authorization) or
                 // the httpoxy-prone Proxy header to PHP code.
                 if (key.equals("content-type") || key.equals("content-length")
-                        || key.equals("authorization") || key.equals("proxy")) {
+                        || key.equals("authorization") || key.equals("proxy")
+                        // v3.7.0: client-claimed visitor headers
+                        // never reach PHP; verified ones were
+                        // re-added above.
+                        || VisitorCore.isSpoofableHeader(key)) {
                     continue;
                 }
                 env.put("HTTP_" + key.toUpperCase(Locale.ROOT).replace('-', '_'),
