@@ -273,12 +273,16 @@ public final class PayQrCore {
 
     /** Exact stored size: longest side capped, aspect kept, >=1. */
     public static int[] scaledDimensions(int width, int height) {
+        return scaledDimensions(width, height, MAX_STORED_DIMENSION);
+    }
+    public static int[] scaledDimensions(int width, int height,
+                                         int maxDimension) {
         if (width <= 0 || height <= 0) return new int[]{0, 0};
         int longest = Math.max(width, height);
-        if (longest <= MAX_STORED_DIMENSION) {
+        if (longest <= maxDimension) {
             return new int[]{width, height};
         }
-        double scale = (double) MAX_STORED_DIMENSION / longest;
+        double scale = (double) maxDimension / longest;
         return new int[]{
                 Math.max(1, (int) Math.round(width * scale)),
                 Math.max(1, (int) Math.round(height * scale))};
