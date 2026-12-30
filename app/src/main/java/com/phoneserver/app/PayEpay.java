@@ -2,6 +2,7 @@ package com.phoneserver.app;
 
 import android.content.Context;
 
+import com.phoneserver.app.core.EpayAccessCore;
 import com.phoneserver.app.core.EpayCore;
 import com.phoneserver.app.core.HttpServerCore;
 import com.phoneserver.app.core.PayQrCore;
@@ -56,30 +57,33 @@ public final class PayEpay {
         return PayWatch.ensureSecret(ctx);
     }
 
-    /** Public API base the shop backend should be given. */
+    /**
+     * Public API base for external shop backends: fixed domain
+     * first, then the live tunnel. "" when no public address —
+     * never localhost dressed up as external material (v5.4.0).
+     */
+    public static String publicApiBase(Context ctx) {
+        return EpayAccessCore.publicApiBase(
+                FreeDomainSync.domain(ctx), ServerService.tunnelUrl());
+    }
+
+    /** API base for internal links; falls back to this phone. */
     public static String apiBase(Context ctx) {
-        String domain = FreeDomainSync.domain(ctx);
-        if (domain != null && !domain.trim().isEmpty()) {
-            return "https://" + domain.trim() + EpayCore.PATH_PREFIX;
-        }
-        String tunnel = ServerService.tunnelUrl();
-        if (tunnel != null && tunnel.startsWith("http")) {
-            String t = tunnel.endsWith("/")
-                    ? tunnel.substring(0, tunnel.length() - 1) : tunnel;
-            return t + EpayCore.PATH_PREFIX;
-        }
+        String pub = publicApiBase(ctx);
+        if (!pub.isEmpty()) return pub;
         return "http://127.0.0.1:" + AppState.port(ctx)
                 + EpayCore.PATH_PREFIX;
     }
 
+    /** Both channels' copyable material (real key included). */
     public static String allParamsText(Context ctx) {
-        return "名称：手机收款\n"
-                + "驱动：易支付(彩虹)\n"
-                + "API地址：" + apiBase(ctx) + "\n"
-                + "商户ID：" + pid(ctx) + "\n"
-                + "商户密钥：" + key(ctx) + "\n"
-                + "支付类型：alipay（微信填 wxpay，两个都要就建两个通道）\n"
-                + "排序：0\n状态：启用";
+        String api = publicApiBase(ctx);
+        if (api.isEmpty()) return EpayAccessCore.NO_PUBLIC;
+        return EpayAccessCore.materialsText(EpayCore.TYPE_WXPAY,
+                        api, pid(ctx), key(ctx), true)
+                + "\n\n"
+                + EpayAccessCore.materialsText(EpayCore.TYPE_ALIPAY,
+                        api, pid(ctx), key(ctx), true);
     }
 
     // ---- order store ----
@@ -272,6 +276,19 @@ public final class PayEpay {
             return json("{\"paid\":" + o.paid + ",\"return_url\":\""
                     + ret.replace("\\", "\\\\").replace("\"", "\\\"")
                     + "\"}");
+        }
+        if (sub.equals("/test-callback")) {
+            // v5.4.0 access test receiver: verifies the signed
+            // TRADE_SUCCESS format a shop would receive. It does
+            // not mark any order paid — real payment callbacks
+            // only fire after a real arrival notification.
+            if (!pid(ctx).equals(params.get("pid"))
+                    || !EpayCore.verify(params, key(ctx))
+                    || !"TRADE_SUCCESS".equals(
+                            params.get("trade_status"))) {
+                return text(400, "fail");
+            }
+            return text(200, "success");
         }
         if (sub.equals("/api.php")) {
             // Order query some drivers use: act=order&pid&key&out_trade_no
