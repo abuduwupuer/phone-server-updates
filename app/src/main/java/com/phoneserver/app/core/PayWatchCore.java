@@ -80,7 +80,10 @@ public final class PayWatchCore {
     // are never taken as the amount.
     private static final Pattern AMOUNT = Pattern.compile(
             "(?:[¥￥]|人民币)\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)"
-            + "|([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*元");
+            + "|([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*元"
+            // v5.1.1: some vivo/WeChat wordings carry no currency
+            // marker ("收款到账 0.01", "金额 0.01 已存入").
+            + "|(?:收款|到账|入账|金额)[:：\\s]*([0-9]+\\.[0-9]{1,2})(?![0-9])");
 
     /**
      * Parse one notification. Returns null when it is not a personal
@@ -108,7 +111,8 @@ public final class PayWatchCore {
         if (!incoming) return null;
         Matcher m = AMOUNT.matcher(all);
         if (!m.find()) return null;
-        String num = m.group(1) != null ? m.group(1) : m.group(2);
+        String num = m.group(1) != null ? m.group(1)
+                : m.group(2) != null ? m.group(2) : m.group(3);
         long cents = parseCents(num);
         if (cents <= 0) return null;
         return new Receipt(channel, cents);
