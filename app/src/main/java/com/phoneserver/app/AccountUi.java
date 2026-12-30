@@ -15,6 +15,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.phoneserver.app.core.AccountCore;
+import com.phoneserver.app.core.FingerprintCore;
 
 /**
  * v2.9.1 optional app-lock unlock page (v2.9.0 forced login was
@@ -96,8 +97,13 @@ public final class AccountUi {
         title.setPadding(0, dp(14), 0, 0);
         root.addView(title);
 
+        boolean fp = FingerprintCore.shouldPrompt(
+                AccountManager.appLockEnabled(activity),
+                AccountManager.fingerprintEnabled(activity),
+                BiometricLock.capability(activity));
         TextView sub = UiKit.label(activity,
-                "应用锁已开启，输密码解锁",
+                fp ? "按指纹解锁，或输应用锁密码"
+                        : "应用锁已开启，输密码解锁",
                 13.5f, false, UiKit.textMuted(activity));
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, dp(6), 0, 0);
@@ -171,11 +177,48 @@ public final class AccountUi {
         });
         formBox.addView(loginBtn);
 
+        if (FingerprintCore.shouldPrompt(
+                AccountManager.appLockEnabled(activity),
+                AccountManager.fingerprintEnabled(activity),
+                BiometricLock.capability(activity))) {
+            Button fpBtn = UiKit.bigButton(activity, "指纹解锁",
+                    UiKit.accent(activity));
+            fpBtn.setOnClickListener(v -> promptFingerprint());
+            formBox.addView(fpBtn);
+            // Open straight into the fingerprint sheet; the
+            // password field below stays as the fallback.
+            formBox.post(this::promptFingerprint);
+        }
         LinearLayout row = UiKit.row(activity);
         Button forgotBtn = UiKit.smallButton(activity, "忘记密码");
         forgotBtn.setOnClickListener(v -> showRecoveryDialog());
         row.addView(forgotBtn);
         formBox.addView(row);
+    }
+
+    private boolean fpPrompting;
+
+    private void promptFingerprint() {
+        if (fpPrompting || activity.isFinishing()) return;
+        fpPrompting = true;
+        BiometricLock.prompt(activity, "指纹解锁",
+                "按一下指纹打开手机服务器，不行就点「用密码」",
+                new BiometricLock.Callback() {
+                    @Override public void onSuccess() {
+                        fpPrompting = false;
+                        AccountManager.unlockWithBiometric(activity);
+                        done.onLoggedIn();
+                    }
+                    @Override public void onError(int code) {
+                        fpPrompting = false;
+                        String text = FingerprintCore.errorText(code);
+                        if (!text.isEmpty()) showError(text);
+                    }
+                    @Override public void onFailed() {
+                        showError("指纹没认出来，再按一次，"
+                                + "或输应用锁密码。");
+                    }
+                });
     }
 
     private void showRecoveryDialog() {
