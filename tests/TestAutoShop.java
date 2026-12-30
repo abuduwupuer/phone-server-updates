@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 
-/** v4.3.0 AI管家全自动开店 pure-logic tests. */
+/** v4.3.1 AI管家全自动开店 pure-logic tests. */
 public class TestAutoShop {
     static int passed, failed;
 
@@ -192,10 +192,10 @@ public class TestAutoShop {
         String manifest = new String(Files.readAllBytes(Paths.get(
                 "app/src/main/AndroidManifest.xml")),
                 StandardCharsets.UTF_8);
-        check("version 4.3.0/99",
-                manifest.contains("android:versionName=\"4.3.0\"")
+        check("version 5.0.0/101",
+                manifest.contains("android:versionName=\"5.0.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"99\""));
+                                "android:versionCode=\"101\""));
 
         System.out.println("TestAutoShop: " + passed + " passed, "
                 + failed + " failed");
