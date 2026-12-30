@@ -17,6 +17,7 @@ import android.widget.TextView;
 import com.phoneserver.app.core.AiDiagCore;
 import com.phoneserver.app.core.AiWorkspaceCore;
 import com.phoneserver.app.core.CapabilityCore;
+import com.phoneserver.app.core.UiPalette;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -63,14 +64,10 @@ public final class AiWorkspaceUi {
     private int dp(int v) { return UiKit.dp(activity, v); }
 
     public void build(LinearLayout root) {
-        LinearLayout head = UiKit.card(activity, root, "AI 工作空间");
+        LinearLayout head = UiKit.card(activity, root, "AI 管家");
         TextView intro = UiKit.label(activity,
-                "AI Butler 2.0：本地规则不联网就能用；自己的 AI 默认关，"
-                        + "开启后只发送白名单脱敏状态。管家可分析源码、"
-                        + "生成部署计划，经你授权后调用注册工具自动部署与运维；"
-                        + "不执行任意命令、不自动删数据、不发送密钥和密码。"
-                        + "AI 不可用时网站、外网照常。",
-                13.5f, false, UiKit.textMuted(activity));
+                "部署、检查、修复。危险操作先确认。",
+                UiPalette.TEXT_AUX, false, UiKit.textMuted(activity));
         intro.setSingleLine(false);
         intro.setPadding(0, dp(8), 0, 0);
         head.addView(intro);
@@ -106,7 +103,7 @@ public final class AiWorkspaceUi {
         new AiButler2Ui(activity, onAutoShop).build(root);
 
         // ---- quick diagnosis ----
-        LinearLayout quick = UiKit.card(activity, root, "快捷诊断");
+        LinearLayout quick = UiKit.card(activity, root, "快捷操作");
         for (int row = 0; row < 2; row++) {
             LinearLayout line = UiKit.row(activity);
             int from = row * 4;
@@ -138,9 +135,7 @@ public final class AiWorkspaceUi {
         aiRow.addView(reportBtn);
         quick.addView(aiRow);
         UiKit.help(activity, quick, "ai-workspace-quick",
-                "快捷诊断看的是真实状态：服务器、通道、数据库、"
-                        + "近24小时历史事件。"
-                        + "结果卡里有风险等级、依据和你自己操作的步骤。");
+                "按真实状态检查。");
 
         // ---- result cards ----
         LinearLayout resultCard = UiKit.card(activity, root,
@@ -155,10 +150,9 @@ public final class AiWorkspaceUi {
         chatBox = new LinearLayout(activity);
         chatBox.setOrientation(LinearLayout.VERTICAL);
         chatCard.addView(chatBox);
-        addBubble(false, "你好，我是 AI Butler 2.0。点上面的分析/部署计划，或快捷诊断；"
-                + "或直接问我：网站为什么打不开？外网为什么连不上？");
+        addBubble(false, "说需求，或点快捷操作。");
         questionInput = new EditText(activity);
-        questionInput.setHint("输入问题，比如：外网为什么打不开");
+        questionInput.setHint("输入需求");
         questionInput.setSingleLine(false);
         questionInput.setMinLines(1);
         questionInput.setMaxLines(3);
@@ -178,7 +172,7 @@ public final class AiWorkspaceUi {
         clearBtn.setSingleLine(false);
         clearBtn.setOnClickListener(v -> {
             chatBox.removeAllViews();
-            addBubble(false, "对话已清空。点快捷诊断或输入新问题。");
+            addBubble(false, "已清空。");
         });
         sendRow.addView(sendBtn);
         sendRow.addView(clearBtn);
@@ -186,7 +180,7 @@ public final class AiWorkspaceUi {
 
         // ---- history ----
         LinearLayout historyCard = UiKit.card(activity, root,
-                "历史诊断");
+                "历史");
         historyBox = new LinearLayout(activity);
         historyBox.setOrientation(LinearLayout.VERTICAL);
         historyCard.addView(historyBox);
@@ -199,7 +193,7 @@ public final class AiWorkspaceUi {
     private void showResultPlaceholder() {
         resultBox.removeAllViews();
         TextView tv = UiKit.label(activity,
-                "还没有诊断结果。点「全面体检」马上出结果卡。",
+                "暂无结果。",
                 14, false, UiKit.textMuted(activity));
         tv.setSingleLine(false);
         tv.setPadding(0, dp(8), 0, 0);
