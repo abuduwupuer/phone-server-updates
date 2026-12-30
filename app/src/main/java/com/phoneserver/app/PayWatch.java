@@ -14,6 +14,7 @@ import android.content.SharedPreferences;
 import android.provider.Settings;
 import android.text.TextUtils;
 
+import com.phoneserver.app.core.PayDiagCore;
 import com.phoneserver.app.core.PayOutboxCore;
 import com.phoneserver.app.core.PayQrCore;
 import com.phoneserver.app.core.PayWatchCore;
@@ -293,6 +294,144 @@ public final class PayWatch {
                 ? "微信" : "支付宝";
         return "监听服务已连接，最近听到" + who + "通知："
                 + (mins <= 0 ? "刚刚" : mins + " 分钟前") + "。";
+    }
+
+
+    // ---- v5.4.1 per-channel diagnosis records -----------------
+    // Only times / amounts / plain failure reasons are kept.
+    // Notification full text is never stored or uploaded.
+
+    public static void noteHeard(Context ctx, String pkg) {
+        noteHeard(pkg);
+        if (ctx == null) return;
+        String ch = PayWatchCore.PKG_ALIPAY.equals(pkg)
+                ? PayWatchCore.CHANNEL_ALIPAY
+                : PayWatchCore.CHANNEL_WECHAT;
+        AppState.prefs(ctx).edit()
+                .putLong("paydiag_heard_" + ch,
+                        System.currentTimeMillis()).apply();
+    }
+
+    public static void noteParsed(Context ctx,
+            PayWatchCore.Receipt receipt) {
+        if (ctx == null || receipt == null) return;
+        long now = System.currentTimeMillis();
+        AppState.prefs(ctx).edit()
+                .putLong("paydiag_parsed_" + receipt.channel, now)
+                .putLong("paydiag_cents_" + receipt.channel,
+                        receipt.amountCents)
+                .putLong("paydiag_heard_" + receipt.channel, now)
+                .remove("paydiag_fail_" + receipt.channel)
+                .apply();
+    }
+
+    public static void noteParseFail(Context ctx, String pkg,
+                                     String reason) {
+        if (ctx == null) return;
+        String ch = PayWatchCore.PKG_ALIPAY.equals(pkg)
+                ? PayWatchCore.CHANNEL_ALIPAY
+                : PayWatchCore.CHANNEL_WECHAT;
+        AppState.prefs(ctx).edit()
+                .putLong("paydiag_fail_at_" + ch,
+                        System.currentTimeMillis())
+                .putString("paydiag_fail_" + ch,
+                        reason == null ? "" : reason)
+                .apply();
+    }
+
+    public static boolean beginnerMode(Context ctx) {
+        return AppState.safeBoolean(ctx, "pay_beginner_mode", true);
+    }
+
+    public static void setBeginnerMode(Context ctx, boolean on) {
+        AppState.prefs(ctx).edit()
+                .putBoolean("pay_beginner_mode", on).apply();
+    }
+
+    private static boolean appInstalled(Context ctx, String pkg) {
+        try {
+            ctx.getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (Exception e) {
+            return ctx.getPackageManager()
+                    .getLaunchIntentForPackage(pkg) != null;
+        }
+    }
+
+    /** Snapshot of every link, from real recorded state only. */
+    public static PayDiagCore.Snapshot diagSnapshot(Context ctx) {
+        PayDiagCore.Snapshot s = new PayDiagCore.Snapshot();
+        s.enabled = enabled(ctx);
+        s.access = notificationAccessGranted(ctx);
+        s.connected = listenerConnected();
+        s.wechatInstalled = appInstalled(ctx, PayWatchCore.PKG_WECHAT);
+        s.alipayInstalled = appInstalled(ctx, PayWatchCore.PKG_ALIPAY);
+        s.wechatHeardAt = AppState.safeLong(ctx,
+                "paydiag_heard_wechat", 0);
+        s.alipayHeardAt = AppState.safeLong(ctx,
+                "paydiag_heard_alipay", 0);
+        s.wechatParsedAt = AppState.safeLong(ctx,
+                "paydiag_parsed_wechat", 0);
+        s.alipayParsedAt = AppState.safeLong(ctx,
+                "paydiag_parsed_alipay", 0);
+        s.wechatParsedCents = AppState.safeLong(ctx,
+                "paydiag_cents_wechat", 0);
+        s.alipayParsedCents = AppState.safeLong(ctx,
+                "paydiag_cents_alipay", 0);
+        s.wechatFailReason = AppState.safeString(ctx,
+                "paydiag_fail_wechat", "");
+        s.alipayFailReason = AppState.safeString(ctx,
+                "paydiag_fail_alipay", "");
+        s.wechatQr = hasQr(ctx, PayQrCore.CHANNEL_WECHAT);
+        s.alipayQr = hasQr(ctx, PayQrCore.CHANNEL_ALIPAY);
+        s.wechatQrReadable = s.wechatQr;
+        s.alipayQrReadable = s.alipayQr;
+        s.wechatQrSynced = qrSyncedToSite(ctx,
+                PayQrCore.CHANNEL_WECHAT);
+        s.alipayQrSynced = qrSyncedToSite(ctx,
+                PayQrCore.CHANNEL_ALIPAY);
+        SiteStore.Site site = boundSite(ctx);
+        s.boundSiteMissing = boundSiteMissing(ctx);
+        s.boundSiteName = site == null || boundSiteId(ctx).isEmpty()
+                ? "" : site.name;
+        s.serverRunning = ServerService.isRunning();
+        s.secretSet = !secret(ctx).isEmpty();
+        s.testPassedAt = testPassedAt(ctx);
+        PayOutboxCore.Stats st = payStats(ctx);
+        s.waiting = st.waiting;
+        s.manual = st.manual;
+        s.failed = st.failed;
+        s.done = st.doneKept;
+        s.duplicates = AppState.safeInt(ctx, "paydiag_duplicates", 0);
+        for (PayOutboxCore.Event e : outboxEvents(ctx)) {
+            long at = e.notifyTimeMs > 0 ? e.notifyTimeMs
+                    : e.createdAtMs;
+            if (at > s.lastArrivalAt) s.lastArrivalAt = at;
+            if (e.state == PayOutboxCore.State.DONE && e.confirmed
+                    && at > s.lastCallbackOkAt) {
+                s.lastCallbackOkAt = at;
+            }
+            // A parsed receipt already in the outbox proves the
+            // parse link even on installs from before v5.4.1.
+            if (PayWatchCore.CHANNEL_ALIPAY.equals(e.channel)) {
+                if (s.alipayParsedAt <= 0) {
+                    s.alipayParsedAt = at;
+                    s.alipayParsedCents = e.amountCents;
+                }
+                if (s.alipayHeardAt <= 0) s.alipayHeardAt = at;
+            } else {
+                if (s.wechatParsedAt <= 0) {
+                    s.wechatParsedAt = at;
+                    s.wechatParsedCents = e.amountCents;
+                }
+                if (s.wechatHeardAt <= 0) s.wechatHeardAt = at;
+            }
+        }
+        if (lastConfirmedAt(ctx) > s.lastCallbackOkAt) {
+            s.lastCallbackOkAt = lastConfirmedAt(ctx);
+            if (s.done <= 0) s.done = 1;
+        }
+        return s;
     }
 
     /** Epoch ms of the last successful test callback, 0 = never. */
@@ -957,6 +1096,9 @@ public final class PayWatch {
             }
         }
         if (duplicate) {
+            AppState.prefs(ctx).edit().putInt("paydiag_duplicates",
+                    AppState.safeInt(ctx, "paydiag_duplicates", 0) + 1)
+                    .apply();
             AppState.appendLog(ctx, "收款系统：同一条到账通知重复推送，"
                     + "已按同一笔处理（" + receipt.channelLabel()
                     + " ¥" + receipt.amountYuan() + "）");
