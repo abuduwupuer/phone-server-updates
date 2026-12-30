@@ -359,24 +359,27 @@ public final class PayEpay {
     // ---- pages ----
 
     private static String payPage(Context ctx, EpayCore.Order o) {
+        // v5.3.0 纯照片一体化: tapping 充值/付款 lands straight
+        // on the uploaded QR photo. No 打开支付宝 / 一键付款 /
+        // 快捷支付 buttons, no app-jump links - photo + amount
+        // only, then automatic confirmation.
         String label = PayQrCore.channelLabel(o.channel);
         String money = EpayCore.centsToMoney(o.payCents);
         return "<!doctype html><html lang=\"zh\"><head><meta charset="
                 + "\"utf-8\"><meta name=\"viewport\" content=\"width="
                 + "device-width,initial-scale=1\"><title>" + label
-                + "支付</title><style>body{font-family:sans-serif;"
-                + "text-align:center;padding:24px;background:#f5f7fb}"
-                + ".card{background:#fff;border-radius:16px;padding:24px;"
-                + "max-width:360px;margin:auto;box-shadow:0 4px 24px "
-                + "rgba(0,0,0,.08)}img{width:260px;max-width:90%}"
-                + ".money{font-size:34px;font-weight:700;color:#1677ff}"
-                + ".tip{color:#666;font-size:14px;line-height:1.7}"
+                + "扫码付款</title><style>body{font-family:sans-serif;"
+                + "text-align:center;padding:16px;background:#f5f7fb}"
+                + ".card{background:#fff;border-radius:16px;padding:20px;"
+                + "max-width:420px;margin:auto;box-shadow:0 4px 24px "
+                + "rgba(0,0,0,.08)}img{width:100%;max-width:380px}"
+                + ".money{font-size:36px;font-weight:700;color:#1677ff}"
+                + ".tip{color:#666;font-size:15px;line-height:1.7}"
                 + "</style></head><body><div class=\"card\">"
-                + "<div class=\"tip\">" + escape(o.name) + "</div>"
                 + "<div class=\"money\">¥" + money + "</div>"
                 + "<img src=\"" + EpayCore.PATH_PREFIX
-                + "/qr?channel=" + o.channel + "\" alt=\"收款码\">"
-                + "<div class=\"tip\">请用" + label + "扫码，付 <b>¥"
+                + "/qr?channel=" + o.channel + "\" alt=\"收款码照片\">"
+                + "<div class=\"tip\">用" + label + "扫上面的收款码，付 <b>¥"
                 + money + "</b>（金额带尾数，别改）<br>"
                 + "付完不用点什么，这里会自动确认。</div>"
                 + "<div class=\"tip\" id=\"st\">等待付款…</div></div>"
