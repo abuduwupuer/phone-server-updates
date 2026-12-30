@@ -1,17 +1,17 @@
 {
-  "versionCode": 110,
-  "versionName": "6.1.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
+  "versionCode": 111,
+  "versionName": "6.2.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.0/phone-server-debug.apk"
   ],
-  "sha256": "53614be4ec03d003ee2250f10b340bc08437f0029b2b22c46d6e5af9c27118e6",
-  "size": 127275779,
-  "notes": "全局UI精简：少文字、统一设计、AI管家简洁对话",
+  "sha256": "b820e85920ce4fd6299a8612259f78e00a7f24243bf46daa879198d6d6d6a756",
+  "size": 127279875,
+  "notes": "高级动态视觉：矢量服务器核心、外网延迟联动动画、四语言切换",
   "minVersionCode": 40
 }
