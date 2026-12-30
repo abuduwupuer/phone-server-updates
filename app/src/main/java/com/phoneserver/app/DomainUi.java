@@ -138,9 +138,11 @@ public final class DomainUi {
         customCard.addView(domainEdit);
         customCard.addView(UiKit.label(activity, "Cloudflare 隧道 Token", 14, false, UiKit.textMuted(activity)));
         tokenEdit = new EditText(activity);
-        tokenEdit.setHint("粘贴那串长长的 Token（留空表示不修改已保存的）");
+        tokenEdit.setHint("粘贴那串长长的 Token（点右眼显示已保存的，留空不改）");
         tokenEdit.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(activity, tokenEdit,
+                () -> SecureStore.get(activity, SecureStore.TUNNEL_TOKEN));
         customCard.addView(tokenEdit);
         savedTokenText = UiKit.hint(activity, "");
         customCard.addView(savedTokenText);
@@ -203,9 +205,11 @@ public final class DomainUi {
         syncCard.addView(freeDomainEdit);
         syncCard.addView(UiKit.label(activity, "Cloudflare API Token", 14, false, UiKit.textMuted(activity)));
         freeTokenEdit = new EditText(activity);
-        freeTokenEdit.setHint("粘贴 Cloudflare API Token（留空表示不修改已保存的）");
+        freeTokenEdit.setHint("粘贴 Cloudflare API Token（点右眼显示已保存的，留空不改）");
         freeTokenEdit.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(activity, freeTokenEdit,
+                () -> SecureStore.get(activity, FreeDomainSync.SECRET));
         syncCard.addView(freeTokenEdit);
         freeSyncStatus = UiKit.hint(activity, "");
         syncCard.addView(freeSyncStatus);
