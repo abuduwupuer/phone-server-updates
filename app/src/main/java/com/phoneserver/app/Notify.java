@@ -17,28 +17,23 @@ import android.os.Build;
  * Unified notifications (v2.6.4). Before this, the foreground-service
  * notification used the old green system upload icon, which did not
  * match the aurora launcher icon, and there were no event
- * notifications at all (payment confirmed, URL changed, backup done
- * were only visible inside the app log).
+ * notifications at all (URL changed, backup done were only
+ * visible inside the app log).
  *
  * Channels (user can mute each one in system settings, and each
  * event type also has an in-app switch preference, default on):
  *   server_status_v2  ongoing foreground-service status (LOW, silent)
- *   pay_event_v2      collection auto-confirmed (HIGH, heads-up)
- *   order_event_v2    new order (DEFAULT) - channel + switch ready;
- *                  the app has no new-order source yet, see PayWatch
  *   channel_event_v2  public URL changed / expiring / tunnel dropped
  *   system_event_v2   server failed, auto backup done, ...
  *
  * Switch preference keys (in AppState.prefs, all default true):
- *   notify_pay / notify_order / notify_channel / notify_system
+ *   notify_channel / notify_system
  * The settings UI only has to write those booleans; event() checks
  * them before posting.
  */
 public final class Notify {
 
     public static final String CHANNEL_SERVER = "server_status_v2";
-    public static final String CHANNEL_PAY = "pay_event_v2";
-    public static final String CHANNEL_ORDER = "order_event_v2";
     public static final String CHANNEL_CHANNEL = "channel_event_v2";
     public static final String CHANNEL_SYSTEM = "system_event_v2";
 
@@ -47,11 +42,6 @@ public final class Notify {
     /** Fixed ids so a newer event replaces the stale one of its kind. */
     public static final int ID_CHANNEL_EVENT = 2003;
     public static final int ID_SYSTEM_EVENT = 2005;
-    // Pay / order events get fresh ids (see freshId) so consecutive
-    // payments stack instead of overwriting each other.
-
-    public static final String KEY_NOTIFY_PAY = "notify_pay";
-    public static final String KEY_NOTIFY_ORDER = "notify_order";
     public static final String KEY_NOTIFY_CHANNEL = "notify_channel";
     public static final String KEY_NOTIFY_SYSTEM = "notify_system";
 
@@ -74,11 +64,14 @@ public final class Notify {
      * are not touched.
      */
     private static final String[] LEGACY_CHANNELS_V1 = {
-            "server_status", "pay_event", "order_event",
-            "channel_event", "system_event"};
+            "server_status", "channel_event", "system_event"};
     private static final String[] CHANNELS_V2 = {
-            CHANNEL_SERVER, CHANNEL_PAY, CHANNEL_ORDER,
-            CHANNEL_CHANNEL, CHANNEL_SYSTEM};
+            CHANNEL_SERVER, CHANNEL_CHANNEL, CHANNEL_SYSTEM};
+    /** Channels of the removed built-in collection system (v6.0.0):
+        deleted from system settings on first ensureChannels. */
+    private static final String[] REMOVED_CHANNELS = {
+            "pay_event", "order_event",
+            "pay_event_v2", "order_event_v2"};
 
     private Notify() { }
 
@@ -100,8 +93,6 @@ public final class Notify {
 
     /** Switch key governing a channel, or null (always allowed). */
     public static String switchKeyFor(String channelId) {
-        if (CHANNEL_PAY.equals(channelId)) return KEY_NOTIFY_PAY;
-        if (CHANNEL_ORDER.equals(channelId)) return KEY_NOTIFY_ORDER;
         if (CHANNEL_CHANNEL.equals(channelId)) return KEY_NOTIFY_CHANNEL;
         if (CHANNEL_SYSTEM.equals(channelId)) return KEY_NOTIFY_SYSTEM;
         return null; // server_status_v2 is the foreground-service notice
@@ -118,15 +109,14 @@ public final class Notify {
             nm.deleteNotificationChannel(LEGACY_CHANNEL);
         } catch (Exception ignored) { }
         migrateLegacyChannels(nm);
+        for (String removed : REMOVED_CHANNELS) {
+            try {
+                nm.deleteNotificationChannel(removed);
+            } catch (Exception ignored) { }
+        }
         create(nm, CHANNEL_SERVER, "服务器运行状态",
                 NotificationManager.IMPORTANCE_LOW,
-                "服务器运行时常驻显示站点、网址、访问数和收款情况");
-        create(nm, CHANNEL_PAY, "收款到账",
-                NotificationManager.IMPORTANCE_HIGH,
-                "微信/支付宝到账并自动发卡或充值成功时提醒");
-        create(nm, CHANNEL_ORDER, "新订单",
-                NotificationManager.IMPORTANCE_DEFAULT,
-                "网站有新订单时提醒");
+                "服务器运行时常驻显示站点、网址和访问数");
         create(nm, CHANNEL_CHANNEL, "网址变化",
                 NotificationManager.IMPORTANCE_DEFAULT,
                 "外网网址换新、即将到期或通道断开时提醒，记得把新网址发给别人");
@@ -347,7 +337,7 @@ public final class Notify {
                 smallIcon(ctx), title, pi).build();
     }
 
-    /** Fresh notification id for stacking events (pay / order). */
+    /** Fresh notification id for stacking one-off events. */
     public static int freshId() {
         int id = (int) (System.currentTimeMillis() & 0x3fffffff);
         return id <= ID_SYSTEM_EVENT ? id + 10000 : id;
@@ -389,15 +379,6 @@ public final class Notify {
     }
 
     // Convenience wrappers with the fixed ids / switches applied.
-
-    public static boolean pay(Context ctx, String title, String text) {
-        return event(ctx, CHANNEL_PAY, freshId(), title, text, null);
-    }
-
-    public static boolean order(Context ctx, String title, String text,
-                                String url) {
-        return event(ctx, CHANNEL_ORDER, freshId(), title, text, url);
-    }
 
     public static boolean channel(Context ctx, String title, String text,
                                   String url) {
