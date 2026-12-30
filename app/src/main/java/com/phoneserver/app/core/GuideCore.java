@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * v2.6.6 beginner shop-opening guide: one question per screen,
+ * v2.6.6 beginner site-opening guide: one question per screen,
  * professional copy, each step either auto-detected as done or
  * completed by one clear action, then straight to the next step.
  *
@@ -23,7 +23,7 @@ public final class GuideCore {
     public enum Step {
         SOURCE("第 1 步 · 网站源码",
                 "你有源码吗？",
-                "有就上传源码 zip，APP 自动配好。没有就用内置的发卡商城模板，一键装好。",
+                "有就上传源码 zip，APP 自动配好。没有就用内置的空白模板，一键装好。",
                 "有，上传源码 zip", "没有，用现成模板"),
         DOMAIN("第 2 步 · 网址名字",
                 "你有自己的网址名字吗？",
@@ -39,39 +39,31 @@ public final class GuideCore {
                 "去设置", ""),
         SETUP_NOTIFICATION("第 5 步 · 通知",
                 "允许发通知",
-                "有人付款、网址变化、服务器异常时，你能收到提醒。",
+                "网址变化、服务器异常时，你能收到提醒。",
                 "去设置", ""),
-        SETUP_PAY_LISTENER("第 6 步 · 收款确认",
-                "允许读取到账通知",
-                "客人付款后，APP 读到微信 / 支付宝到账通知，订单自动确认发货。",
-                "去开启", ""),
-        SETUP_AUTOSTART("第 7 步 · 自启动",
+        SETUP_AUTOSTART("第 6 步 · 自启动",
                 "允许开机后自己启动",
                 "手机重启后服务器自动起来，网站不用你手动开。",
                 "去设置", ""),
-        SETUP_WAKE("第 8 步 · 保持联网",
+        SETUP_WAKE("第 7 步 · 保持联网",
                 "让 Wi-Fi 一直连着",
                 "锁屏不断网，别人随时能打开网站。",
                 "去设置", ""),
-        PUBLIC("第 9 步 · 对外打开",
+        PUBLIC("第 8 步 · 对外打开",
                 "让别人也能打开",
                 "生成一个网址发给别人，不用连同一个 Wi-Fi 也能打开。",
                 "生成网址", "复制网址"),
-        ADMIN("第 10 步 · 网站后台",
+        ADMIN("第 9 步 · 网站后台",
                 "进入网站后台",
                 "后台里加商品、看订单。填一次账号密码，以后自动登录。",
                 "进入网站后台", "填后台账号"),
-        PAY_QR("第 11 步 · 收款",
-                "你有收款码吗？",
-                "有支付商户就去后台支付设置里配。没有就上传微信 / 支付宝个人收款码，自动同步到商城，客人扫码付款后自动发卡。",
-                "上传个人收款码", "有商户，去后台配"),
-        BACKUP("第 12 步 · 备份",
+        BACKUP("第 10 步 · 备份",
                 "导出一份备份",
                 "把整站备份存到手机或发给自己。以后换手机、重装，导入就全部回来。",
                 "导出整站备份", ""),
         DONE("完成",
-                "开店准备完成",
-                "下面是当前状态。以后在工作台点「新手开店向导」可以随时再走一遍。",
+                "网站准备完成",
+                "下面是当前状态。以后在工作台点「新手向导」可以随时再走一遍。",
                 "完成，回到首页", "再走一遍");
 
         public final String kicker;
@@ -95,8 +87,6 @@ public final class GuideCore {
                 case SETUP_BATTERY: return SetupCore.Item.BATTERY;
                 case SETUP_NOTIFICATION:
                     return SetupCore.Item.NOTIFICATION;
-                case SETUP_PAY_LISTENER:
-                    return SetupCore.Item.PAY_LISTENER;
                 case SETUP_AUTOSTART: return SetupCore.Item.AUTOSTART;
                 case SETUP_WAKE: return SetupCore.Item.WAKE_WIFI;
                 default: return null;
@@ -108,8 +98,8 @@ public final class GuideCore {
 
     /** 3-second opening screen lines (professional, no jokes). */
     public static final String[] INTRO_LINES = {
-            "新手开店向导",
-            "共 12 步，每步只做一件事",
+            "新手向导",
+            "共 10 步，每步只做一件事",
             "已完成的会自动跳过，中途退出下次接着走",
     };
 
@@ -121,8 +111,6 @@ public final class GuideCore {
         public boolean[] setupDone;
         public boolean publicOn;
         public boolean adminReady;
-        public boolean hasQr;
-        public boolean payEnabled;
         public boolean hasBackup;
     }
 
@@ -135,7 +123,6 @@ public final class GuideCore {
             case START: return f.running;
             case PUBLIC: return f.publicOn;
             case ADMIN: return f.adminReady;
-            case PAY_QR: return f.hasQr && f.payEnabled;
             case BACKUP: return f.hasBackup;
             case DONE: return false;
             default:
@@ -202,7 +189,7 @@ public final class GuideCore {
             finished = false;
         }
 
-        /** Settled count over the 12 work steps (DONE excluded). */
+        /** Settled count over the 10 work steps (DONE excluded). */
         public int settledCount(Facts f) {
             int n = 0;
             for (Step s : STEPS) {
@@ -274,11 +261,6 @@ public final class GuideCore {
                 ? publicUrl : "还没生成，工作台点「让别人也能打开」"));
         out.add("后台：" + (f != null && f.adminReady
                 ? "已填账号，可自动登录" : "还没填账号"));
-        out.add("收款：" + (f != null && f.hasQr
-                ? (f.payEnabled
-                        ? "收款码已上传，自动确认已开"
-                        : "收款码已上传，自动确认还没开")
-                : "还没上传收款码"));
         out.add("备份：" + (f != null && f.hasBackup
                 ? "已有自动备份" : "还没有备份，建议导出一份"));
         return out;
@@ -297,11 +279,11 @@ public final class GuideCore {
         }
         Facts f = new Facts();
         out.addAll(summaryLines(f, "", ""));
-        f.hasSite = f.running = f.adminReady = f.hasQr = true;
-        f.payEnabled = f.hasBackup = true;
+        f.hasSite = f.running = f.adminReady = true;
+        f.hasBackup = true;
         out.addAll(summaryLines(f, "https://example.com", "示例"));
         out.add(new State().progressText(f));
-        out.add("新手开店向导");
+        out.add("新手向导");
         out.add("上一步");
         out.add("跳过这步");
         out.add("先退出，下次接着走");
