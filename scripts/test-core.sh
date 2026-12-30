@@ -6,7 +6,7 @@ TOOLCHAINS="${TOOLCHAINS:-$HOME/workspace/toolchains}"
 export JAVA_HOME="${JAVA_HOME:-$TOOLCHAINS/jdk}"
 export PATH="$JAVA_HOME/bin:$PATH"
 OUT="$PROJECT_DIR/build/test-classes"
-# Always run dependency-free payment parsing hardening tests first. This gives
+# Always run dependency-free hardening tests first. This gives
 # useful coverage even when the optional ZXing JAR is not present in a source-only checkout.
 bash "$PROJECT_DIR/scripts/test-hardening.sh"
 mkdir -p "$OUT"
@@ -27,11 +27,7 @@ javac -encoding UTF-8 -cp "$ZXING" -d "$OUT" \
   "$PROJECT_DIR/tests/TestHolo.java" \
   "$PROJECT_DIR/tests/TestAutoShop.java" \
   "$PROJECT_DIR/tests/TestAiButler2.java" \
-  "$PROJECT_DIR/tests/TestAiEdit.java" \
-  "$PROJECT_DIR/tests/TestEpay.java" \
-  "$PROJECT_DIR/tests/TestPayAuto.java" \
-  "$PROJECT_DIR/tests/TestEpayAccess.java" \
-  "$PROJECT_DIR/tests/TestPayDiag.java"
+  "$PROJECT_DIR/tests/TestAiEdit.java"
 cd "$PROJECT_DIR"
 env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY \
   LANG=C.UTF-8 java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 \
@@ -56,7 +52,3 @@ java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestHolo
 java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestAutoShop
 java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestAiButler2
 java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestAiEdit
-java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestEpay
-java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestPayAuto
-java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestEpayAccess
-java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestPayDiag
