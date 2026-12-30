@@ -1,17 +1,17 @@
 {
-  "versionCode": 108,
-  "versionName": "5.4.1",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
+  "versionCode": 109,
+  "versionName": "6.0.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk"
   ],
-  "sha256": "1804249be1905400e11c4a79fa862d897035e4d9eb3c197fef66898b599a654e",
-  "size": 127705940,
-  "notes": "收款强化：新手模式、智能诊断、自动修复。状态分绿色/黄色/红色，没收到真实到账不再显示收款正常；四张状态卡、一键检测14项、微信/支付宝到账测试、故障修复步骤、收款流水停在哪一步。覆盖安装，不要卸载。",
+  "sha256": "a7df694addae77d1ef546f1aebda6cd4842af328c353962fae407f90f42f7085",
+  "size": 127275779,
+  "notes": "纯服务器版：彻底移除内置收款系统（收款中心、到账监听、易支付网关、收款码、订单自动确认全部删除），导航改为工作台/网站/服务器/AI管家/我的。网站、PHP、数据库、域名外网、AI管家、备份搬家保留。旧收款配置升级时先备份再清理，网站和数据库数据不动。覆盖安装，不要卸载。",
   "minVersionCode": 40
 }
