@@ -14,8 +14,8 @@ import javax.crypto.spec.PBEKeySpec;
  * The account lives only on this phone. There is no server and no
  * domain behind it: registering never sends anything anywhere, and
  * the password is stored only as a salted PBKDF2 hash. The account
- * locks the app UI only; a running website, notifications and the
- * payment listener keep working while logged out.
+ * locks the app UI only; a running website and notifications
+ * keep working while logged out.
  */
 public final class AccountCore {
 
