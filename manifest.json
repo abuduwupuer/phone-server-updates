@@ -1,17 +1,17 @@
 {
-  "versionCode": 99,
-  "versionName": "4.3.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
+  "versionCode": 100,
+  "versionName": "4.3.1",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk"
   ],
-  "sha256": "eb6147f84b403ed1bd19b29b7e0c3236a271ccccac21fbcb69821af5339887b3",
+  "sha256": "b6bfc420cc4b971dc10f8cb35b5b1c8c3c56d2a8867933e1620c2b645a0508c5",
   "size": 127644500,
-  "notes": "PHP 默认版本改为 8.3（8.0 以上）：新站自动用 PHP 8.3，不再被自动降到 7.4；原来卡在 7.3/7.4 的站点升级后自动切到 8.3 一次，之后手动切回旧版会保留。运行环境里 8.3 标为默认。覆盖安装不要卸载，数据保留。",
-  "minVersionCode": 40
+  "notes": "修商城外网链接写死本机地址，底部导航样式恢复，隧道断开自动恢复",
+  "minVersionCode": 0
 }
