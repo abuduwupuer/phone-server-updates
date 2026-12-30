@@ -384,10 +384,12 @@ public final class CapabilityUi {
         boolean hasPass = SecureStore.has(activity,
                 SecureStore.WEBDAV_PASSWORD);
         EditText pass = input(box, hasPass
-                ? "应用密码已保存（不显示，留空=不改）"
-                : "应用密码（加密保存，不显示）");
+                ? "应用密码已保存（点右眼显示，留空=不改）"
+                : "应用密码（加密保存）");
         pass.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(activity, pass,
+                () -> SecureStore.get(activity, SecureStore.WEBDAV_PASSWORD));
         new AlertDialog.Builder(activity)
                 .setTitle("配置 WebDAV 异地备份")
                 .setView(box)
