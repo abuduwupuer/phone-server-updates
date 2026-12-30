@@ -1,4 +1,4 @@
-Phone Server 电脑版 v2.0（Windows 独立版，单文件）
+Phone Server 电脑版 v2.1（Windows 独立版，单文件）
 
 双击 PhoneServer-Windows.exe，浏览器自动打开管理界面（127.0.0.1:18080）。
 第一次启动 Windows 防火墙弹窗时点「允许访问」，局域网和外网通道才通。
