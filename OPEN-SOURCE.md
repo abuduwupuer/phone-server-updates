@@ -9,9 +9,9 @@
 | 安卓手机 | `phone-server-debug.apk` | 手机版安装包，装到安卓手机上用 |
 | Windows 64 位电脑 | `PhoneServer-Windows.exe` | 电脑版程序，双击运行，不用安装 |
 | 看手机版源码 | `phone-server-source-v4.2.7.zip` | Android 源码包 |
-| 看电脑版源码 | `phone-server-windows-source-v2.4.0.zip` 或仓库 `windows/` 目录 | Go 源码 |
+| 看电脑版源码 | `phone-server-windows-source-v2.5.0.zip` 或仓库 `windows/` 目录 | Go 源码 |
 
-电脑版最新版 exe 和源码在 [windows-v2.4.0](https://github.com/abuduwupuer/phone-server-updates/releases/tag/windows-v2.4.0) 预发布里。四个文件都在 [open-source-2026-12-30](https://github.com/abuduwupuer/phone-server-updates/releases/tag/open-source-2026-12-30) 预发布里。手机版最新正式版 APK 也在 [Releases](https://github.com/abuduwupuer/phone-server-updates/releases) 的最新版本（如 v4.2.7）里；那里的 `manifest.json` 是 APP 自动更新清单，普通用户不用下载。
+电脑版最新版 exe 和源码在 [windows-v2.5.0](https://github.com/abuduwupuer/phone-server-updates/releases/tag/windows-v2.5.0) 预发布里。四个文件都在 [open-source-2026-12-30](https://github.com/abuduwupuer/phone-server-updates/releases/tag/open-source-2026-12-30) 预发布里。手机版最新正式版 APK 也在 [Releases](https://github.com/abuduwupuer/phone-server-updates/releases) 的最新版本（如 v4.2.7）里；那里的 `manifest.json` 是 APP 自动更新清单，普通用户不用下载。
 
 ## 手机版（Android）v4.2.7
 
@@ -29,7 +29,7 @@
 
 源码说明：源码包排除签名文件、密钥、令牌、模板数据库与大型预置二进制，不能单独复现官方 APK；官方 APK 以 Release 文件为准。
 
-## 电脑版（Windows）v2.4.0
+## 电脑版（Windows）v2.5.0
 
 网站跑在 Windows 电脑里，单文件程序，适合有电脑的人。
 
