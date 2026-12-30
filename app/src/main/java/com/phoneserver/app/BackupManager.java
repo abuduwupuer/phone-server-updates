@@ -466,10 +466,8 @@ public final class BackupManager {
         }
         File tmp = new File(ctx.getCacheDir(),
                 prefix + "-" + System.nanoTime() + ".tmp");
-        try (java.io.InputStream in =
-                     ctx.getContentResolver().openInputStream(uri);
+        try (java.io.InputStream in = openPicked(ctx, uri);
              OutputStream out = new FileOutputStream(tmp)) {
-            if (in == null) throw new IOException("读不到这个文件。");
             byte[] buf = new byte[262144];
             int n;
             long total = 0;
@@ -495,6 +493,47 @@ public final class BackupManager {
             throw e;
         }
         return tmp;
+    }
+
+    /**
+     * Open a picked document. Some file managers (vivo/WeChat
+     * providers) fail openInputStream for large zips or report
+     * octet-stream; fall back to a file descriptor, which reads
+     * the same bytes. Failure names the provider error so one
+     * screenshot locates the step.
+     */
+    static java.io.InputStream openPicked(Context ctx,
+                                          android.net.Uri uri)
+            throws IOException {
+        Exception first = null;
+        try {
+            java.io.InputStream in =
+                    ctx.getContentResolver().openInputStream(uri);
+            if (in != null) return in;
+        } catch (Exception e) {
+            first = e;
+        }
+        try {
+            android.os.ParcelFileDescriptor pfd = ctx
+                    .getContentResolver()
+                    .openFileDescriptor(uri, "r");
+            if (pfd != null) {
+                return new android.os.ParcelFileDescriptor
+                        .AutoCloseInputStream(pfd);
+            }
+        } catch (Exception e) {
+            if (first == null) first = e;
+        }
+        throw new IOException("读不到这个文件（文件管理器没把"
+                + "内容给过来"
+                + (first != null
+                        ? "：" + first.getClass().getSimpleName()
+                                + (first.getMessage() != null
+                                        ? " " + first.getMessage()
+                                        : "")
+                        : "")
+                + "）。把文件先存到手机「下载」文件夹，"
+                + "再从「下载」里选一次。");
     }
 
     public static String readTextFile(File f, long maxBytes) throws Exception {
