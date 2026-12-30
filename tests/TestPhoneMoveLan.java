@@ -170,10 +170,10 @@ public class TestPhoneMoveLan {
         String manifest = new String(Files.readAllBytes(new File(
                 "app/src/main/AndroidManifest.xml").toPath()),
                 "UTF-8");
-        check("version 6.2.1/112",
-                manifest.contains("android:versionName=\"6.2.1\"")
+        check("version 6.3.0/113",
+                manifest.contains("android:versionName=\"6.3.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"112\""));
+                                "android:versionCode=\"113\""));
         check("camera permission declared",
                 manifest.contains("android.permission.CAMERA"));
         check("scan activity declared",
