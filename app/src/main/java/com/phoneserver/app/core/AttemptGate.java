@@ -5,7 +5,7 @@ import java.util.Map;
 
 /**
  * Small thread-safe gates: a per-key failure limiter for logins, and an
- * in-flight + recently-done dedupe for payment notifications.
+ * in-flight + recently-done dedupe for repeated events.
  */
 public final class AttemptGate {
 
