@@ -1,17 +1,17 @@
 {
-  "versionCode": 94,
-  "versionName": "4.2.5",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
+  "versionCode": 95,
+  "versionName": "4.2.6",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk"
   ],
-  "sha256": "ff45bef6262a90351c14b6c62ad0b7a555e2ada64b829381952a8959e2629227",
+  "sha256": "9b7e4c0f5de5fc8243f4f3d3b8f8ab3fa9b4eb28716130c62f48f502ca38b553",
   "size": 127624020,
-  "notes": "新增扫码搬家：两台手机连同一个Wi-Fi，旧手机在「我的→换手机搬家」点「我是旧手机，生成二维码」，新手机点「我是新手机，扫码接收」扫码就直接传全部网站、数据库、收款码、域名令牌和全部密钥（加密传输），不用选文件，断了自动重试续传。覆盖安装不要卸载，数据保留。",
+  "notes": "新增指纹锁（可选，默认关）：先在「我的→应用锁」开启应用锁，再点「开启指纹解锁」按指纹确认，之后打开APP自动弹指纹验证，按指纹就进；指纹不行点「用密码」输应用锁密码兜底。手机没录入指纹会提示去系统设置录入。覆盖安装不要卸载，数据保留。",
   "minVersionCode": 40
 }
