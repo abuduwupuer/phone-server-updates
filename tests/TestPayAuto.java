@@ -13,10 +13,10 @@ public class TestPayAuto {
     public static void main(String[] args) throws Exception {
         String manifest = Files.readString(Path.of(
                 "app/src/main/AndroidManifest.xml"));
-        check("version 5.3.0/105",
-                manifest.contains("android:versionName=\"5.3.0\"")
+        check("version 5.3.1/106",
+                manifest.contains("android:versionName=\"5.3.1\"")
                         && manifest.contains(
-                                "android:versionCode=\"105\""));
+                                "android:versionCode=\"106\""));
 
         PayAutoCore.Spec ali = PayAutoCore.specFor("alipay");
         check("alipay spec", ali != null
@@ -57,16 +57,21 @@ public class TestPayAuto {
                         .contains("收款码照片"));
 
         // Wiring: upload triggers auto setup; pay page is pure
-        // photo with no app-jump buttons.
+        // picked buyer style (green/blue header).
         String watch = Files.readString(Path.of(
                 "app/src/main/java/com/phoneserver/app/PayWatch.java"));
         check("upload triggers PayAuto",
                 watch.contains("PayAuto.runAsync(ctx)"));
         String epay = Files.readString(Path.of(
                 "app/src/main/java/com/phoneserver/app/PayEpay.java"));
-        check("pay page pure photo", epay.contains("收款码照片")
-                && !epay.contains("alipays://")
-                && !epay.contains("weixin://"));
+        check("pay page picked style", epay.contains("收款码照片")
+                && epay.contains("扫码支付")
+                && epay.contains("保存二维码")
+                && epay.contains("检测支付状态")
+                && epay.contains("weixin://dl/scan")
+                && epay.contains("alipays://")
+                && epay.contains("#07b957")
+                && epay.contains("#1677ff"));
         String center = Files.readString(Path.of(
                 "app/src/main/java/com/phoneserver/app/PayCenterUi.java"));
         check("pay center integrated card",
