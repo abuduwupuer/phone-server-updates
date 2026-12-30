@@ -1,17 +1,17 @@
 {
-  "versionCode": 102,
-  "versionName": "5.1.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
+  "versionCode": 103,
+  "versionName": "5.1.1",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.1/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.1/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.1/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.1/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.1/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.1/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.1/phone-server-debug.apk"
   ],
-  "sha256": "f65ab3712a3e60c9c832de154da9a8d3630e5dcd441e6fdddbadd94ab4310eeb",
-  "size": 127673172,
-  "notes": "V5.1 AI管家编辑源码：说需求AI改功能/设计/收款代码，先预览确认，应用前整站备份逐文件留底，应用后测首页500自动回滚，可手动回滚。覆盖安装，不要卸载。",
+  "sha256": "4cab300bcc639003f5b8ccac2a8b3bfb40cd7dd1503f94711f5dad4043435d6e",
+  "size": 127677268,
+  "notes": "收款加速：到账回调快速重试、漏听通知补扫、收款码小图同步弹出更快。覆盖安装，不要卸载。",
   "minVersionCode": 40
 }
