@@ -1,17 +1,17 @@
 {
-  "versionCode": 96,
-  "versionName": "4.2.7",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
+  "versionCode": 97,
+  "versionName": "4.2.8",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.8/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.8/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.8/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.8/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.8/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.8/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.8/phone-server-debug.apk"
   ],
-  "sha256": "e8f545fb0431926cca976a21f726884f880bc7842060c0b65fe64a3a4c144dfc",
-  "size": 127628116,
-  "notes": "解锁界面换新图标并优化排版：顶部换成新APP图标（云+服务器+手机+微信支付宝盾牌，与桌面图标一致），不再是旧机柜图；指纹解锁为第一主按钮，下面是密码框和密码解锁按钮，忘记密码为小按钮，错误提示更清楚、文字不截断。覆盖安装不要卸载，数据保留。",
+  "sha256": "7acd4b46063cb9f82d0547f3d1805ce78bd8d08e58fc5c1288950ba15e30adbd",
+  "size": 127632212,
+  "notes": "工作台全息轨道动画升级：中央图标周围三条椭圆全息轨道带发光粒子持续运转（不同方向不同速度，蓝青紫渐变光效，图标轻微呼吸）；启动时能量唤醒加速，停止时平滑减速收束成低亮度静态轮廓，启动失败显示红橙异常不假装运行；深色浅色都适配，可在设置关动画。覆盖安装不要卸载，数据保留。",
   "minVersionCode": 40
 }
