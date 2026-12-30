@@ -422,7 +422,7 @@ public final class SiteIconCore {
     /** "png"/"jpg"/"gif"/"webp"/"ico"/"svg"/"" from magic bytes,
         falling back to the file name for svg/ico. */
     public static String sniffFormat(byte[] head, String fileName) {
-        String ext = PayQrCore.sniffExt(head);
+        String ext = ImageCore.sniffExt(head);
         if (!ext.isEmpty()) return ext;
         if (head != null && head.length >= 4
                 && head[0] == 0 && head[1] == 0
