@@ -1,7 +1,5 @@
 import com.phoneserver.app.core.FreeDomainCore;
 import com.phoneserver.app.core.HttpServerCore;
-import com.phoneserver.app.core.PayOutboxCore;
-import com.phoneserver.app.core.PayWatchCore;
 import com.phoneserver.app.core.TunnelCore;
 
 import java.io.ByteArrayInputStream;
@@ -14,9 +12,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * v3.5.0 (V4.0 stage-1 P0 reliability): persistent payment
- * outbox, tunnel identity probe, fixed-domain latest-target
- * sync queue + reconcile helpers.
+ * v3.5.0 (V4.0 stage-1 P0 reliability): tunnel identity
+ * probe, fixed-domain latest-target sync queue + reconcile
+ * helpers. v6.0.0: pure server edition.
  */
 public final class TestReliability {
     private static int passed;
@@ -27,17 +25,11 @@ public final class TestReliability {
     }
 
     public static void main(String[] args) throws Exception {
-        outboxIdentity();
-        outboxStates();
-        outboxCodec();
-        classify();
-        signV2();
         probeLogic();
         probeEndpoint();
         syncQueue();
         reconcileHelpers();
         wiring();
-        manualWorkbench();
         quotaLedger();
         adaptiveHealth();
         stage23Wiring();
@@ -47,174 +39,10 @@ public final class TestReliability {
         System.out.println("TestReliability: " + passed + " checks passed");
     }
 
-    private static void outboxIdentity() {
-        String a = PayOutboxCore.eventId("wechat", 1005, 1700000000000L,
-                "0|com.tencent.mm|1|null|1000");
-        String again = PayOutboxCore.eventId("wechat", 1005,
-                1700000000000L, "0|com.tencent.mm|1|null|1000");
-        check(a.equals(again), "same notification re-post = same event");
-        String secondPayment = PayOutboxCore.eventId("wechat", 1005,
-                1700000030000L, "0|com.tencent.mm|2|null|1000");
-        check(!a.equals(secondPayment),
-                "second same-amount payment 30s later is a new event");
-        String otherChannel = PayOutboxCore.eventId("alipay", 1005,
-                1700000000000L, "0|com.tencent.mm|1|null|1000");
-        check(!a.equals(otherChannel), "channel separates events");
-        check(a.length() == 32 && a.matches("[0-9a-f]+"),
-                "event id is nonce-safe hex");
-    }
 
-    private static void outboxStates() {
-        long now = 1700000000000L;
-        PayOutboxCore.Event e = PayOutboxCore.newEvent("wechat", 1005,
-                now, "key1", now);
-        check(e.state == PayOutboxCore.State.PENDING
-                && PayOutboxCore.isDue(e, now), "new event due now");
-        PayOutboxCore.markSending(e, now);
-        check(!PayOutboxCore.isDue(e, now + 1000),
-                "sending not immediately due");
-        check(PayOutboxCore.isDue(e,
-                        now + PayOutboxCore.SENDING_STALE_MS + 1),
-                "crashed sending reclaimed after stale window");
-        PayOutboxCore.applyOutcome(e, PayOutboxCore.Outcome.RETRYABLE,
-                "连不上商城", now);
-        check(e.state == PayOutboxCore.State.PENDING && e.attempts == 1
-                && e.nextRetryAtMs == now + 1000,
-                "retryable backs off 1s first (v5.1.1 fast retry)");
-        check(PayOutboxCore.backoffMs(2) == 2000
-                && PayOutboxCore.backoffMs(6) == 13000
-                && PayOutboxCore.backoffMs(100) == 300_000L
-                && PayOutboxCore.MAX_ATTEMPTS >= 24,
-                "v5.1.1 fast early backoff, 5min cap");
-        PayOutboxCore.defer(e, "网站还没启动", now, 60000);
-        check(e.attempts == 1
-                && e.state == PayOutboxCore.State.PENDING,
-                "defer does not burn attempts");
-        for (int i = e.attempts; i < PayOutboxCore.MAX_ATTEMPTS; i++) {
-            PayOutboxCore.applyOutcome(e,
-                    PayOutboxCore.Outcome.RETRYABLE, "x", now);
-        }
-        check(e.state == PayOutboxCore.State.FAILED && e.terminal(),
-                "budget exhausted -> FAILED manual entry, not dropped");
-        PayOutboxCore.requeue(e, now);
-        check(e.state == PayOutboxCore.State.PENDING && e.attempts == 0
-                && PayOutboxCore.isDue(e, now),
-                "manual requeue makes it due again");
-        PayOutboxCore.applyOutcome(e, PayOutboxCore.Outcome.MANUAL,
-                "没匹配到订单", now);
-        check(e.state == PayOutboxCore.State.MANUAL,
-                "unmatched -> MANUAL");
-        PayOutboxCore.Event ok = PayOutboxCore.newEvent("alipay", 200,
-                now, "key2", now);
-        PayOutboxCore.applyOutcome(ok, PayOutboxCore.Outcome.CONFIRMED,
-                "已自动确认发卡", now);
-        check(ok.state == PayOutboxCore.State.DONE && ok.confirmed,
-                "confirmed -> DONE");
-        List<PayOutboxCore.Event> list = new ArrayList<>();
-        list.add(e);
-        list.add(ok);
-        check(PayOutboxCore.nextDueAtMs(list, now) == -1,
-                "no waiting events -> no wake");
-    }
 
-    private static void outboxCodec() {
-        long now = 1700000000000L;
-        PayOutboxCore.Event e = PayOutboxCore.newEvent("wechat", 1005,
-                now, "key|with|pipes", now);
-        e.attempts = 3;
-        e.message = "连不上商城（网站没启动？）|含竖线";
-        e.lastError = "错误\n换行";
-        e.orderNo = "ORD-1";
-        e.kind = "order";
-        e.warned = true;
-        List<PayOutboxCore.Event> in = new ArrayList<>();
-        in.add(e);
-        List<PayOutboxCore.Event> out = PayOutboxCore.decode(
-                PayOutboxCore.encode(in) + "garbage line\nv1|bad\n");
-        check(out.size() == 1, "codec skips bad lines");
-        PayOutboxCore.Event d = out.get(0);
-        check(d.id.equals(e.id) && d.amountCents == 1005
-                && d.attempts == 3 && d.warned
-                && d.message.equals(e.message)
-                && d.lastError.equals(e.lastError)
-                && d.orderNo.equals("ORD-1"),
-                "codec roundtrip incl. Chinese/pipes/newlines");
-        // Prune keeps every non-terminal event.
-        List<PayOutboxCore.Event> many = new ArrayList<>();
-        for (int i = 0; i < PayOutboxCore.MAX_TERMINAL_KEPT + 5; i++) {
-            PayOutboxCore.Event t = PayOutboxCore.newEvent("wechat",
-                    100 + i, now + i, "k" + i, now + i);
-            t.state = PayOutboxCore.State.DONE;
-            many.add(t);
-        }
-        PayOutboxCore.Event waiting = PayOutboxCore.newEvent("wechat",
-                999, now, "waiting", now);
-        many.add(0, waiting);
-        List<PayOutboxCore.Event> pruned = PayOutboxCore.prune(many);
-        check(pruned.size() == PayOutboxCore.MAX_TERMINAL_KEPT + 1
-                && pruned.contains(waiting),
-                "prune bounds terminal, never drops waiting money");
-    }
 
-    private static void classify() {
-        check(PayOutboxCore.classify(
-                        "{\"ok\":true,\"matched\":true,\"order_no\":\"A\"}")
-                == PayOutboxCore.Outcome.CONFIRMED, "matched confirmed");
-        check(PayOutboxCore.classify(
-                        "{\"ok\":true,\"duplicate\":true,\"matched\":true}")
-                == PayOutboxCore.Outcome.CONFIRMED,
-                "duplicate matched confirmed (crash resend)");
-        check(PayOutboxCore.classify(
-                        "{\"ok\":true,\"duplicate\":true,\"matched\":false}")
-                == PayOutboxCore.Outcome.MANUAL,
-                "duplicate unmatched manual");
-        check(PayOutboxCore.classify("{\"ok\":true,\"matched\":false}")
-                == PayOutboxCore.Outcome.MANUAL, "unmatched manual");
-        check(PayOutboxCore.classify(
-                        "{\"ok\":false,\"error\":\"deliver_failed\"}")
-                == PayOutboxCore.Outcome.MANUAL, "deliver failed manual");
-        check(PayOutboxCore.classify(
-                        "{\"ok\":false,\"error\":\"bad_sign\"}")
-                == PayOutboxCore.Outcome.RETRYABLE, "bad sign retryable");
-        check(PayOutboxCore.classify(
-                        "{\"ok\":false,\"error\":\"vmq_disabled\"}")
-                == PayOutboxCore.Outcome.RETRYABLE, "disabled retryable");
-        check(PayOutboxCore.classify("") == PayOutboxCore.Outcome.RETRYABLE
-                && PayOutboxCore.classify(null)
-                        == PayOutboxCore.Outcome.RETRYABLE
-                && PayOutboxCore.classify("<html>502</html>")
-                        == PayOutboxCore.Outcome.RETRYABLE,
-                "unknown/empty retryable, never dropped");
-    }
 
-    private static void signV2() {
-        // Known vector, computed independently (HMAC-SHA256).
-        String sign = PayWatchCore.signV2("vmq_secret", "wechat", 1005,
-                1700000000L, "abc123", true, "abc123");
-        check(sign.equals("856682e6fd67323be59ee63fa7bfee596ef83328ed10"
-                        + "afa5dd2d5be77f05e58d"),
-                "v2 sign known vector: " + sign);
-        String real = PayWatchCore.signV2("vmq_secret", "wechat", 1005,
-                1700000000L, "abc123", false, "abc123");
-        check(!sign.equals(real),
-                "test flag is covered by the signature");
-        String body = PayWatchCore.callbackBodyV2("vmq_secret",
-                "wechat", 1005, 1700000000L, "abc123", false, "abc123");
-        check(body.contains("test=0") && body.contains("event_id=abc123")
-                && body.contains("nonce=abc123")
-                && body.contains("sign=" + real),
-                "v2 body carries signed test=0 + event id");
-        String testBody = PayWatchCore.callbackBodyV2("vmq_secret",
-                "wechat", 1, 1700000000L, "n1", true, "n1");
-        check(testBody.contains("test=1"), "v2 test body test=1");
-        // Legacy form unchanged for already-installed shops.
-        String legacy = PayWatchCore.callbackBody("vmq_secret",
-                "wechat", 1005, 1700000000L, "abc123", false);
-        check(legacy.contains("sign=" + PayWatchCore.sign("vmq_secret",
-                        "wechat", 1005, 1700000000L, "abc123"))
-                && !legacy.contains("test="),
-                "legacy body unchanged");
-    }
 
     private static void probeLogic() {
         check(TunnelCore.isProbeAlive(200,
@@ -359,32 +187,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"5.4.1\"")
-                && manifest.contains("android:versionCode=\"108\""),
-                "version 5.4.1/108");
-        String payWatch = read(
-                "app/src/main/java/com/phoneserver/app/PayWatch.java");
-        check(payWatch.contains("pay_outbox.txt")
-                && payWatch.contains("enqueueReceipt")
-                && payWatch.contains("kickOutbox")
-                && payWatch.contains("retryFailedOutbox")
-                && !payWatch.contains("AttemptGate.Dedupe"),
-                "outbox wired, 90s amount dedupe gone");
-        String service = read(
-                "app/src/main/java/com/phoneserver/app/PayWatchService.java");
-        check(service.contains("enqueueReceipt")
-                && service.contains("getPostTime")
-                && service.contains("getKey")
-                && service.contains("FLAG_GROUP_SUMMARY"),
-                "listener enqueues with notification identity");
-        check(read("app/src/main/java/com/phoneserver/app/BootReceiver.java")
-                        .contains("kickOutbox")
-                && read("app/src/main/java/com/phoneserver/app/"
-                        + "PhoneServerApplication.java")
-                        .contains("kickOutbox")
-                && read("app/src/main/java/com/phoneserver/app/"
-                        + "ServerService.java").contains("kickOutbox"),
-                "boot/app-start/server-start flush outbox");
+        check(manifest.contains("android:versionName=\"6.0.0\"")
+                && manifest.contains("android:versionCode=\"109\""),
+                "version 6.0.0/109");
         String server = read(
                 "app/src/main/java/com/phoneserver/app/ServerService.java");
         check(server.contains("TunnelCore.isProbeAlive")
@@ -409,112 +214,6 @@ public final class TestReliability {
         return Files.readString(Path.of(path), StandardCharsets.UTF_8);
     }
 
-    // ---- v3.6.0 stage 2: manual workbench ----
-    private static void manualWorkbench() {
-        long now = 1700000000000L;
-        // Reason / candidates parsing from shop responses.
-        check("ambiguous".equals(PayOutboxCore.reasonOf(
-                        "{\"matched\":false,\"reason\":\"ambiguous\","
-                        + "\"candidates\":[\"A1\",\"B2\"]}")),
-                "ambiguous reason parsed");
-        check("A1,B2".equals(PayOutboxCore.candidatesOf(
-                        "{\"candidates\":[\"A1\", \"B2\"]}")),
-                "candidates parsed");
-        check("late".equals(PayOutboxCore.reasonOf(
-                        "{\"matched\":false,\"reason\":\"late\"}")),
-                "late reason parsed");
-        check("unmatched".equals(PayOutboxCore.reasonOf(
-                        "{\"matched\":false,\"reason\":\"unmatched\"}")),
-                "unmatched reason parsed");
-        check(PayOutboxCore.classify(
-                        "{\"matched\":false,\"reason\":\"ambiguous\"}")
-                        == PayOutboxCore.Outcome.MANUAL
-                && PayOutboxCore.classify(
-                        "{\"matched\":false,\"reason\":\"late\"}")
-                        == PayOutboxCore.Outcome.MANUAL,
-                "ambiguous/late go manual, never auto-deliver");
-        // MANUAL resend: fresh nonce; FAILED resend: same nonce.
-        PayOutboxCore.Event m = PayOutboxCore.newEvent("wechat",
-                1005, now, "k1", now);
-        PayOutboxCore.applyOutcome(m, PayOutboxCore.Outcome.MANUAL,
-                "歧义", now);
-        m.reason = "ambiguous"; m.candidates = "A1,B2";
-        String oldNonce = m.nonce();
-        PayOutboxCore.resend(m, now + 1000);
-        check(m.state == PayOutboxCore.State.PENDING
-                && !m.nonce().equals(oldNonce)
-                && m.nonce().equals(m.id + "r1")
-                && m.audit.contains("人工重发"),
-                "manual resend fresh nonce + audit");
-        PayOutboxCore.Event f = PayOutboxCore.newEvent("wechat",
-                1005, now, "k2", now);
-        f.state = PayOutboxCore.State.FAILED; f.reason = "failed";
-        String fNonce = f.nonce();
-        PayOutboxCore.resend(f, now);
-        check(f.nonce().equals(fNonce) && f.resendCount == 0,
-                "failed resend keeps nonce (unknown delivery)");
-        // Resolve confirm / reject are terminal + audited.
-        PayOutboxCore.Event c = PayOutboxCore.newEvent("alipay",
-                2005, now, "k3", now);
-        c.state = PayOutboxCore.State.MANUAL; c.reason = "late";
-        PayOutboxCore.resolveConfirmed(c, "ORD9", now);
-        check(c.state == PayOutboxCore.State.RESOLVED && c.terminal()
-                && c.confirmed && "ORD9".equals(c.orderNo)
-                && c.audit.contains("ORD9"),
-                "manual confirm resolves + audit");
-        PayOutboxCore.Event r = PayOutboxCore.newEvent("alipay",
-                2005, now, "k4", now);
-        r.state = PayOutboxCore.State.MANUAL;
-        PayOutboxCore.resolveRejected(r, now);
-        check(r.state == PayOutboxCore.State.RESOLVED
-                && !r.confirmed && "rejected".equals(r.reason),
-                "manual reject resolves, no confirm");
-        // v2 codec roundtrip + v1 backward compat.
-        m.reason = "ambiguous"; m.candidates = "A1,B2";
-        java.util.List<PayOutboxCore.Event> in =
-                new java.util.ArrayList<>();
-        in.add(m); in.add(c);
-        java.util.List<PayOutboxCore.Event> out =
-                PayOutboxCore.decode(PayOutboxCore.encode(in));
-        check(out.size() == 2
-                && "ambiguous".equals(out.get(0).reason)
-                && "A1,B2".equals(out.get(0).candidates)
-                && out.get(0).resendCount == 1
-                && out.get(0).audit.equals(m.audit)
-                && out.get(1).state == PayOutboxCore.State.RESOLVED,
-                "v2 codec roundtrip workbench fields");
-        String v1 = "v1|abc123|wechat|1005|" + now + "|" + now
-                + "|0|" + now + "|MANUAL|0|1|0|order||"
-                + java.util.Base64.getUrlEncoder().withoutPadding()
-                        .encodeToString("没匹配".getBytes(
-                                java.nio.charset.StandardCharsets.UTF_8))
-                + "|\n";
-        java.util.List<PayOutboxCore.Event> old =
-                PayOutboxCore.decode(v1);
-        check(old.size() == 1
-                && old.get(0).state == PayOutboxCore.State.MANUAL
-                && old.get(0).resendCount == 0
-                && old.get(0).nonce().equals("abc123"),
-                "v1 outbox lines from 3.5.0 still decode");
-        // v3 manual signature covers action + order.
-        String body = PayWatchCore.manualBody("vmq_secret",
-                "wechat", 1005, 1700000000L, "nonce1", "ev1",
-                "manual_confirm", "ORD9");
-        check(body.contains("action=manual_confirm")
-                && body.contains("order_no=ORD9")
-                && body.contains("sign=" + PayWatchCore.signV3(
-                        "vmq_secret", "wechat", 1005, 1700000000L,
-                        "nonce1", false, "ev1", "manual_confirm",
-                        "ORD9")),
-                "v3 manual body signed");
-        check(!PayWatchCore.signV3("vmq_secret", "wechat", 1005,
-                        1700000000L, "nonce1", false, "ev1",
-                        "manual_confirm", "ORD9")
-                .equals(PayWatchCore.signV3("vmq_secret", "wechat",
-                        1005, 1700000000L, "nonce1", false, "ev1",
-                        "manual_confirm", "OTHER")),
-                "picked order inside signature");
-    }
 
     // ---- v3.6.0 stage 3: quota ledger ----
     private static void quotaLedger() {
@@ -606,21 +305,6 @@ public final class TestReliability {
     }
 
     private static void stage23Wiring() throws Exception {
-        String payWatch = read(
-                "app/src/main/java/com/phoneserver/app/PayWatch.java");
-        check(payWatch.contains("boundSiteMissing")
-                && payWatch.contains("manualAction")
-                && payWatch.contains("resendEvent")
-                && !payWatch.contains(
-                        "if (site == null) site = store.loadSite"),
-                "bound site deleted: no silent fallback, workbench wired");
-        String ui = read(
-                "app/src/main/java/com/phoneserver/app/PayWatchUi.java");
-        check(ui.contains("待人工处理")
-                && ui.contains("选订单确认")
-                && ui.contains("驳回")
-                && ui.contains("重发"),
-                "workbench UI present");
         String server = read(
                 "app/src/main/java/com/phoneserver/app/ServerService.java");
         check(server.contains("tunnelmoleLedgerWaitMs")
@@ -629,22 +313,6 @@ public final class TestReliability {
                 && server.contains("namedRetryable")
                 && server.contains("tunnel-custom-first-probe"),
                 "ledger + aligned retry + adaptive health + named loop");
-        // Template qrpay.php inside the zip.
-        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(
-                "app/src/main/assets/templates/faka-app-ready.zip")) {
-            String php = new String(zip.getInputStream(
-                    zip.getEntry("includes/qrpay.php")).readAllBytes(),
-                    java.nio.charset.StandardCharsets.UTF_8);
-            check(php.contains("VMQ_QUARANTINE_MINUTES")
-                    && php.contains("'reason' => 'ambiguous'")
-                    && php.contains("'reason' => 'late'")
-                    && php.contains("handleManualAction")
-                    && php.contains("manual_confirm")
-                    && php.contains("amount_mismatch"),
-                    "template quarantine/ambiguous/late/manual");
-        }
-        check(read("docs/PAYMENT-MANUAL.md").contains("隔离期"),
-                "manual-handling doc present");
     }
 
     // ---- v3.7.0 stage 4: security ----
@@ -798,24 +466,6 @@ public final class TestReliability {
                 + "\r\n\r\n");
         check(other.startsWith("HTTP/1.1 401"),
                 "other real visitor not locked out");
-        // Callback rate limit: unknown tunnel bucket caps at 60.
-        HttpServerCore.Config c2 = new HttpServerCore.Config();
-        c2.rootDir = root;
-        HttpServerCore srv2 = new HttpServerCore(c2, line -> { });
-        String last = "";
-        for (int i = 0; i < 61; i++) {
-            last = send(srv2, "POST /api/vmq_notify.php HTTP/1.1\r\n"
-                    + "Host: abc.trycloudflare.com\r\n"
-                    + "Content-Length: 0\r\n\r\n");
-        }
-        check(last.startsWith("HTTP/1.1 429"),
-                "callback flood capped per visitor bucket");
-        String localCb = send(srv2,
-                "POST /api/vmq_notify.php HTTP/1.1\r\n"
-                        + "Host: 127.0.0.1:8080\r\n"
-                        + "Content-Length: 0\r\n\r\n");
-        check(!localCb.startsWith("HTTP/1.1 429"),
-                "app own local callback not capped by tunnel flood");
 
         // Backup checksum: export carries checksums, inspect
         // verifies, tampered copy refused, legacy still ok.
@@ -935,11 +585,8 @@ public final class TestReliability {
                         .shouldCount(req[0], req[1], req[2], 404),
                 "engine log 404 not counted");
         // Metric names + measured-at.
-        check(com.phoneserver.app.core.DashboardCore.LABEL_PAY
-                        .contains("自动确认")
-                && com.phoneserver.app.core.DashboardCore
-                        .LABEL_MEMORY.contains("整机")
-                && com.phoneserver.app.core.DashboardCore
+        check(com.phoneserver.app.core.DashboardCore
+                        .LABEL_MEMORY.contains("整机") && com.phoneserver.app.core.DashboardCore
                         .LABEL_VISITS.contains("外部访问"),
                 "metric names match caliber");
         long now = 1700000000000L;
@@ -967,57 +614,11 @@ public final class TestReliability {
                 "history capped");
         String disp = com.phoneserver.app.core.HistoryCore.display(
                 com.phoneserver.app.core.HistoryCore.format(now,
-                        com.phoneserver.app.core.HistoryCore.PAY,
-                        "微信到账 ¥10.00"));
-        check(disp.contains("收款") && disp.contains("¥10.00"),
+                        com.phoneserver.app.core.HistoryCore.VISIT,
+                        "外部访问 GET / -> 200"));
+        check(disp.contains("外部访问"),
                 "history display line");
-        check(com.phoneserver.app.core.HistoryCore.format(now,
-                        "pay", "a|b\nc").split("\\|").length == 3,
-                "history detail cannot forge fields");
-        // Pay channel split + legacy decode.
-        com.phoneserver.app.core.PayQrCore.Today today =
-                com.phoneserver.app.core.PayQrCore.decodeToday(
-                        "2026-12-29|2|1205");
-        check(today.count == 2 && !today.channelSplitComplete(),
-                "legacy today decodes, split incomplete flagged");
-        today = com.phoneserver.app.core.PayQrCore.add(today,
-                "2026-12-29", 1000, "wechat");
-        today = com.phoneserver.app.core.PayQrCore.add(
-                com.phoneserver.app.core.PayQrCore.decodeToday(
-                        "2026-12-29|0|0"), "2026-12-29", 1000,
-                "wechat");
-        today = com.phoneserver.app.core.PayQrCore.add(today,
-                "2026-12-29", 500, "alipay");
-        check(today.count == 2 && today.wechatCount == 1
-                && today.alipayCents == 500
-                && today.channelSplitComplete()
-                && com.phoneserver.app.core.PayQrCore.decodeToday(
-                        com.phoneserver.app.core.PayQrCore
-                                .encodeToday(today)).alipayCount == 1,
-                "channel split roundtrip");
-        // Pay stats from outbox states.
-        List<PayOutboxCore.Event> events = new ArrayList<>();
-        PayOutboxCore.Event e1 = PayOutboxCore.newEvent(
-                "wechat", 1000, now, "k1", now);
-        e1.state = PayOutboxCore.State.MANUAL;
-        PayOutboxCore.Event e2 = PayOutboxCore.newEvent(
-                "alipay", 2000, now, "k2", now);
-        e2.state = PayOutboxCore.State.FAILED;
-        PayOutboxCore.Event e3 = PayOutboxCore.newEvent(
-                "wechat", 3000, now, "k3", now);
-        events.add(e1); events.add(e2); events.add(e3);
-        PayOutboxCore.Stats st = PayOutboxCore.stats(events);
-        check(st.manual == 1 && st.failed == 1 && st.waiting == 1
-                && st.anomaly() == 2 && st.anomalyCents() == 3000,
-                "pay stats counts");
-        String statsText = PayOutboxCore.statsText(today, st);
-        check(statsText.contains("今日自动确认：2 笔")
-                && statsText.contains("其中微信 1 笔")
-                && statsText.contains("待匹配")
-                && statsText.contains("回调失败")
-                && statsText.contains("异常待处理合计：2 笔"),
-                "pay stats text real numbers");
-        // Wiring: history + anomaly + stats UI.
+        // Wiring: history + anomaly UI.
         String server = read("app/src/main/java/com/phoneserver"
                 + "/app/ServerService.java");
         check(server.contains("startAnomalyMonitor")
@@ -1037,12 +638,6 @@ public final class TestReliability {
                 && main.contains("todayExternal")
                 && main.contains("整机内存占用"),
                 "history view + external headline wired");
-        String payUi = read("app/src/main/java/com/phoneserver"
-                + "/app/PayWatchUi.java");
-        check(payUi.contains("收款统计")
-                && payUi.contains("statsText")
-                && payUi.contains("监听状态"),
-                "pay centre statistics wired");
     }
 
     // ---- v4.0.0 AI butler: read-only diagnosis ----
@@ -1059,18 +654,14 @@ public final class TestReliability {
         s.tunnelVisitorScreen = true;
         s.dbKind = "mysql";
         s.mariaRunning = false;
-        s.payEnabled = true;
-        s.payNotificationAccess = false;
-        s.payManual = 2;
-        s.payFailed = 1;
         s.historyAnomaly24h = 3;
         s.recentLogs.add("打开 https://secret-shop.example.com/admin"
                 + " 失败 IP 203.0.113.9 token=abc123secretvalue"
                 + " 订单 2026122900012345 金额 ¥88.50"
                 + " 路径 /data/user/0/com.example/files/db.sqlite"
                 + " 邮箱 owner@example.com 电话 13800138000");
-        s.recentEvents.add("[12-29 10:00] 收款 微信到账 ¥10.00"
-                + " https://pay.example.com/notify?key=deadbeefcafe");
+        s.recentEvents.add("[12-29 10:00] 通道失败 外网打不开"
+                + " https://example.com/notify?key=deadbeefcafe");
 
         String clean = com.phoneserver.app.core.AiDiagCore
                 .sanitize(s.recentLogs.get(0));
@@ -1088,35 +679,19 @@ public final class TestReliability {
                 .buildPrompt(s, com.phoneserver.app.core.AiDiagCore
                         .CAT_ALL);
         check(prompt.contains("只读") && prompt.contains("绝不声称")
-                && prompt.contains("待人工")
                 && !prompt.contains("secret-shop")
                 && !prompt.contains("example.com")
-                && !prompt.contains("¥10.00")
-                && !prompt.contains("deadbeefcafe"),
+                                && !prompt.contains("deadbeefcafe"),
                 "prompt whitelist + sanitized, no identifiers/secrets");
 
         String local = com.phoneserver.app.core.AiDiagCore
                 .localReport(s, com.phoneserver.app.core.AiDiagCore
                         .CAT_ALL);
-        check(local.contains("外网通道连不上")
-                && local.contains("固定域名落到了警告页通道")
-                && local.contains("MariaDB 没运行")
-                && local.contains("没给通知使用权")
-                && local.contains("待人工处理")
-                && local.contains("你来操作")
-                && local.contains("只读诊断"),
-                "local rules hit tunnel/domain/db/pay from real state");
-        String payOnly = com.phoneserver.app.core.AiDiagCore
-                .localReport(s, com.phoneserver.app.core.AiDiagCore
-                        .CAT_PAYMENT);
-        check(payOnly.contains("收款") && !payOnly.contains("MariaDB 没运行"),
-                "category filter keeps payment diagnosis focused");
+        check(local.contains("外网通道连不上") && local.contains("固定域名落到了警告页通道") && local.contains("MariaDB 没运行") && local.contains("你来操作") && local.contains("只读诊断"), "local report findings");
         com.phoneserver.app.core.AiDiagCore.Snapshot ok =
                 new com.phoneserver.app.core.AiDiagCore.Snapshot();
         ok.hasSite = true; ok.serverRunning = true;
         ok.tunnelState = "ON"; ok.dbKind = "sqlite";
-        ok.payEnabled = true; ok.payNotificationAccess = true;
-        ok.payListenerConnected = true;
         check(com.phoneserver.app.core.AiDiagCore.localReport(ok,
                         com.phoneserver.app.core.AiDiagCore.CAT_ALL)
                         .contains("正常"),
@@ -1164,15 +739,7 @@ public final class TestReliability {
                 && ui.contains("setInstanceFollowRedirects(false)")
                 && ui.contains("READ_ONLY_WHITELIST"),
                 "butler default off, keystore key, local-first, no redirect leak");
-        check(!ui.contains("ServerService.start")
-                && !ui.contains("ServerService.stop")
-                && !ui.contains("ServerService.restart")
-                && !ui.contains("tunnelOn") && !ui.contains("tunnelOff")
-                && !ui.contains("PayWatch.secret")
-                && !ui.contains("manualAction")
-                && !ui.contains("regenerateSecret")
-                && !ui.contains("FreeDomainSync.domain")
-                && !ui.contains("AppState.password"),
+        check(!ui.contains("ServerService.start") && !ui.contains("ServerService.stop") && !ui.contains("ServerService.restart") && !ui.contains("tunnelOn") && !ui.contains("tunnelOff") && !ui.contains("manualAction") && !ui.contains("regenerateSecret") && !ui.contains("FreeDomainSync.domain") && !ui.contains("AppState.password"),
                 "butler executes nothing and reads no other secret");
         String secure = read("app/src/main/java/com/phoneserver/app"
                 + "/SecureStore.java");
@@ -1180,15 +747,9 @@ public final class TestReliability {
                 "ai key name in keystore store");
         String main = read("app/src/main/java/com/phoneserver/app"
                 + "/MainActivity.java");
-        check(main.contains("AI 智能管家")
-                && main.contains("PANEL_AI_WORKSPACE")
-                && read("app/src/main/java/com/phoneserver/app"
+        check(main.contains("AI 智能管家") && main.contains("PANEL_AI_WORKSPACE") && read("app/src/main/java/com/phoneserver/app"
                         + "/AiWorkspaceUi.java")
-                        .contains("AI 工作空间")
-                && main.contains("\"收款中心\"")
-                && main.contains("\"监控记录\"")
-                && main.contains("服务器工作台"),
-                "workbench/pay/monitor/butler entries wired");
+                        .contains("AI 工作空间") && main.contains("AI管家") && main.contains("服务器工作台"), "ai workspace + workbench wiring");
         check(com.phoneserver.app.core.UiPalette.DARK_BG_TOP
                         == 0xFF0B1220
                 && com.phoneserver.app.core.UiPalette.DARK_ACCENT
