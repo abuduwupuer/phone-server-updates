@@ -2951,8 +2951,11 @@ public class MainActivity extends Activity {
 
     /**
      * 「后台设置」: admin entrance (auto-detected, editable), admin
-     * account and password (encrypted on this phone, password never
-     * shown back), auto-login switch, and a clear button.
+     * account and password (encrypted on this phone; v4.2.3 the
+     * password field has a show/hide eye — hidden by default and
+     * left empty so saving keeps the saved password, tapping 显示
+     * decrypts the saved password into the field as plain text),
+     * auto-login switch, and a clear button.
      * afterSave runs after a successful save (may be null).
      */
     private void showAdminSettings(SiteStore.Site site,
@@ -2999,11 +3002,77 @@ public class MainActivity extends Activity {
         boolean hasPass = !SecureStore.get(this,
                 SecureStore.adminPassKey(site.id)).isEmpty();
         passInput.setHint(hasPass
-                ? "已保存（不显示），留空不改" : "后台登录用的密码");
+                ? "已保存，留空不改" : "后台登录用的密码");
+        // v4.2.3: hidden by default; the eye button beside the
+        // field toggles plain text. The field still starts empty
+        // when a password is saved, so 保存 with it left empty
+        // keeps the saved password (留空不改, unchanged).
         passInput.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         passInput.setSingleLine(true);
-        box.addView(passInput);
+        LinearLayout passRow = new LinearLayout(this);
+        passRow.setOrientation(LinearLayout.HORIZONTAL);
+        passRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams passLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        passLp.topMargin = dp(8);
+        passLp.bottomMargin = dp(12);
+        passInput.setLayoutParams(passLp);
+        passRow.addView(passInput);
+        Button passEye = UiKit.smallButton(this, "显示");
+        // setText directly: UiKit.clean strips a leading emoji.
+        passEye.setText("👁 显示");
+        passEye.setContentDescription("显示密码");
+        passEye.setMinWidth(dp(84));
+        LinearLayout.LayoutParams eyeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        eyeLp.leftMargin = dp(8);
+        eyeLp.topMargin = dp(8);
+        eyeLp.bottomMargin = dp(12);
+        passEye.setLayoutParams(eyeLp);
+        passRow.addView(passEye);
+        box.addView(passRow);
+        boolean[] passShown = {false};
+        // True while the field holds the decrypted saved password
+        // exactly as filled by 显示; hiding then clears it back to
+        // empty so 留空不改 still applies. An edited password is
+        // kept (masked) so 保存 stores the edit, encrypted.
+        boolean[] passFromSaved = {false};
+        passEye.setOnClickListener(v -> {
+            android.graphics.Typeface face = passInput.getTypeface();
+            if (!passShown[0]) {
+                if (passInput.getText().toString().isEmpty()) {
+                    String saved = SecureStore.get(this,
+                            SecureStore.adminPassKey(site.id));
+                    if (!saved.isEmpty()) {
+                        passInput.setText(saved);
+                        passFromSaved[0] = true;
+                    }
+                }
+                passInput.setInputType(InputType.TYPE_CLASS_TEXT
+                        | InputType
+                                .TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+                passShown[0] = true;
+                passEye.setText("🙈 隐藏");
+                passEye.setContentDescription("隐藏密码");
+            } else {
+                passInput.setInputType(InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                passShown[0] = false;
+                passEye.setText("👁 显示");
+                passEye.setContentDescription("显示密码");
+                if (passFromSaved[0] && passInput.getText().toString()
+                        .equals(SecureStore.get(this,
+                                SecureStore.adminPassKey(site.id)))) {
+                    passInput.setText("");
+                    passInput.setHint("已保存，留空不改");
+                    passFromSaved[0] = false;
+                }
+            }
+            if (face != null) passInput.setTypeface(face);
+            passInput.setSelection(passInput.getText().length());
+        });
 
         LinearLayout switchRow = new LinearLayout(this);
         switchRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -3086,6 +3155,13 @@ public class MainActivity extends Activity {
                         userInput.setText("");
                         passInput.setText("");
                         passInput.setHint("后台登录用的密码");
+                        passShown[0] = false;
+                        passFromSaved[0] = false;
+                        passInput.setInputType(InputType.TYPE_CLASS_TEXT
+                                | InputType
+                                        .TYPE_TEXT_VARIATION_PASSWORD);
+                        passEye.setText("👁 显示");
+                        passEye.setContentDescription("显示密码");
                         UiKit.toast(this, "账号密码已清除，"
                                 + "以后打开后台要自己填。");
                     });
