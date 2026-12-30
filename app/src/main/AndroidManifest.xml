@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.phoneserver.app"
-    android:versionCode="108"
-    android:versionName="5.4.1">
+    android:versionCode="109"
+    android:versionName="6.0.0">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- v4.2.6 指纹锁: optional fingerprint unlock for app lock -->
@@ -25,14 +25,6 @@
          first time allows this app under 安装未知应用. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- v2.10.1: Android 11+ package visibility. Without this,
-         getLaunchIntentForPackage(微信/支付宝) returns null even
-         when installed, and the payment checklist would wrongly
-         say "这台手机没装微信". -->
-    <queries>
-        <package android:name="com.tencent.mm" />
-        <package android:name="com.eg.android.AlipayGphone" />
-    </queries>
 
     <application
         android:name=".PhoneServerApplication"
@@ -101,17 +93,6 @@
         </service>
 
 
-        <!-- v2.5.8: V免签收款监听. Only reads WeChat/Alipay
-             collection notifications while the user switch is on. -->
-        <service
-            android:name=".PayWatchService"
-            android:label="收款监听"
-            android:exported="true"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
 
         <!-- v2.6.0: read-only sharing of exported backup files. -->
         <provider
