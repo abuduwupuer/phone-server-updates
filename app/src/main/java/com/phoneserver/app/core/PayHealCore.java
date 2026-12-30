@@ -209,7 +209,7 @@ public final class PayHealCore {
                     + "收了钱它才知道。";
         }
         if (connected) {
-            return "收款正常，顾客付款后会自动确认，不用你管。";
+            return "监听已连接，但还没有收到真实到账测试，暂时不能说收款正常。请测一笔小额到账。";
         }
         if (exhausted) {
             return "收款连接断了，自动修复没成功。"
