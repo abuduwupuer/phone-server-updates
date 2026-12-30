@@ -262,8 +262,8 @@ public class TestV41Stage2 {
                 "app/src/main/AndroidManifest.xml");
         check(manifest.contains("StatusWidgetProvider")
                 && manifest.contains("@xml/shortcuts")
-                && manifest.contains("android:versionName=\"6.2.1\"")
-                && manifest.contains("android:versionCode=\"112\""),
+                && manifest.contains("android:versionName=\"6.3.0\"")
+                && manifest.contains("android:versionCode=\"113\""),
                 "manifest widget+shortcuts, version kept");
         String main = read("app/src/main/java/com/phoneserver/"
                 + "app/MainActivity.java");
@@ -274,7 +274,7 @@ public class TestV41Stage2 {
                         + ".showNotifications")
                 && main.contains("轻量动画"),
                 "main entries ai/capability/search/notify/anim");
-        check(main.contains("Phone Server 手机服务器")
+        check(main.contains("VEYR Server")
                 && main.contains("brandName.setSingleLine(true)"),
                 "brand one compact line, never vertical squeeze");
         check(main.contains("LABEL_HEAD_SPEED, true, 1f") && main.contains("LABEL_HEAD_VISITS, false, 1f") && main.contains("cell.setMinimumHeight(dp(48))") && main.contains("nameView.setSingleLine(true)"), "dashboard head cells");
