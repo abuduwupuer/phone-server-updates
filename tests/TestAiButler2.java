@@ -8,8 +8,8 @@ public class TestAiButler2 {
     static void check(String n, boolean ok){ System.out.println((ok?"PASS ":"FAIL ")+n); if(!ok)fail++; }
     public static void main(String[] args) throws Exception {
         String manifest=new String(Files.readAllBytes(Paths.get("app/src/main/AndroidManifest.xml")),"UTF-8");
-        check("version 5.4.1/108", manifest.contains("android:versionName=\"5.4.1\"")
-            && manifest.contains("android:versionCode=\"108\""));
+        check("version 6.0.0/109", manifest.contains("android:versionName=\"6.0.0\"")
+            && manifest.contains("android:versionCode=\"109\""));
         // source analysis frameworks
         AiButler2Core.Analysis laravel=AiButler2Core.analyze(
             Arrays.asList("artisan","public/index.php","composer.json",".env.example","database/schema.sql","storage/logs/x"),
@@ -21,7 +21,7 @@ public class TestAiButler2 {
             Arrays.asList("wp-config.php","index.php","wp-content/themes/a/style.css"), null);
         check("wordpress", wp.framework.equals("WordPress"));
         AiButler2Core.Analysis shop=AiButler2Core.analyze(
-            Arrays.asList("index.php","includes/qrpay.php","data/shop.sqlite","install.php"),
+            Arrays.asList("index.php","includes/db.php","data/shop.sqlite","install.php"),
             Collections.singletonMap("x","notify_url callback mysql"));
         check("native+callback+installer", shop.framework.contains("PHP") && shop.callback && shop.installer);
         AiButler2Core.Analysis empty=AiButler2Core.analyze(Collections.emptyList(), null);
@@ -38,16 +38,13 @@ public class TestAiButler2 {
         check("high blocked", AiButler2Core.decision("db.drop",2,true)==AiButler2Core.Decision.BLOCKED
             && AiButler2Core.decision("shell.exec",2,true)==AiButler2Core.Decision.BLOCKED);
         // plan / diagnosis honesty
-        List<String> plan=AiButler2Core.deploymentPlan(laravel,false,false);
-        check("plan no fake domain/pay", plan.toString().contains("不伪造域名")
-            && plan.toString().contains("不假装已接入"));
+        List<String> plan=AiButler2Core.deploymentPlan(laravel,false);
+        check( "plan no fake domain",plan.toString().contains("不伪造域名"));
         check("domain diagnosis", AiButler2Core.domainDiagnosis(false,true,false).contains("不会伪造"));
-        check("pay static not merchant", AiButler2Core.paymentDiagnosis(true,true,true).contains("不是商户接口"));
         // ops + budget + config
         AiDiagCore.Snapshot s=new AiDiagCore.Snapshot();
         s.hasSite=true; s.serverRunning=true; s.tunnelState="ON"; s.storageFreeMb=5000;
         check("ops normal", AiButler2Core.opsFindings(s).get(0).startsWith("巡检正常"));
-        s.payManual=2; check("ops manual", AiButler2Core.opsFindings(s).toString().contains("待人工"));
         check("budget", AiButler2Core.budgetExceeded(5,5) && !AiButler2Core.budgetExceeded(5,0));
         check("config error", !AiButler2Core.configError("http://example.com/v1","m").isEmpty()
             && AiButler2Core.configError("https://api.example.com/v1","m").isEmpty());
