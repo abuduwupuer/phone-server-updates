@@ -12,18 +12,17 @@ import java.util.Locale;
  * Before this, "what happened" lived in three places that each
  * forgot differently: the scrolling server log (rotated at
  * 512KB, mixed with debug lines), in-memory tunnel state (gone
- * on process death) and the payment records (30 lines). There
- * was no durable answer to "when did the tunnel die last
- * night / did anyone visit / when did money arrive".
+ * on process death). There was no durable answer to "when
+ * did the tunnel die last night / did anyone visit".
  *
  * Now the events that matter are appended to one small
  * history file, one line each:
  *   epochMs|type|detail
- * Types: visit / pay / channel / probe / backup / maria /
+ * Types: visit / channel / probe / backup / maria /
  * anomaly. The file is capped (newest {@link #MAX_LINES}
  * lines kept); visit lines are only written for counted page
  * visits, probe lines only for failures/recoveries, so a busy
- * shop still keeps days of history. Details are single-line
+ * site still keeps days of history. Details are single-line
  * and length-capped; secrets are redacted by the Android
  * layer before anything reaches disk (same as the server log).
  */
@@ -35,7 +34,6 @@ public final class HistoryCore {
     public static final int MAX_DETAIL = 220;
 
     public static final String VISIT = "visit";
-    public static final String PAY = "pay";
     public static final String CHANNEL = "channel";
     public static final String PROBE = "probe";
     public static final String BACKUP = "backup";
@@ -46,7 +44,6 @@ public final class HistoryCore {
         if (type == null) return "事件";
         switch (type) {
             case VISIT: return "访问";
-            case PAY: return "收款";
             case CHANNEL: return "通道";
             case PROBE: return "探活";
             case BACKUP: return "备份";
