@@ -1,17 +1,17 @@
 {
-  "versionCode": 90,
-  "versionName": "4.2.1",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.1/phone-server-debug.apk",
+  "versionCode": 91,
+  "versionName": "4.2.2",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.2/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.1/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.1/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.1/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.1/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.1/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.1/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.2/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.2/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.2/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.2/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.2/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.2/phone-server-debug.apk"
   ],
-  "sha256": "ba1150f7c3faec2dbf1155c5b7b131bd13bb53b22ed020463339b6db2ddeb7fa",
+  "sha256": "7f12c5b8b4e59df14c7f0aa4bdd191cc915167d5547b9e284380977a82243369",
   "size": 127607636,
-  "notes": "换新图标：用你给的图片做桌面图标、通知图标和工作台默认图，全尺寸适配。覆盖安装不要卸载。桌面图标没变可能是系统缓存，重启手机再看。",
+  "notes": "换手机搬家重做：旧代码删干净重新做，全部搬到位含域名令牌、收款码密钥、后台自动登录，设密码整包加密，大包流式打包带进度校验，导入自动恢复收款和固定域名。旧搬家包仍可导入。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
