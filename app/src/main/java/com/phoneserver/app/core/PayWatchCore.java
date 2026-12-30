@@ -73,6 +73,8 @@ public final class PayWatchCore {
     // these AND a parseable amount.
     private static final String[] INCLUDE = {
             "收款", "收钱", "到账", "入账", "已收款", "成功收款",
+            "收到付款", "付款到账", "钱已到账", "已到账", "收款到账",
+            "到账提醒", "收款提醒", "入账提醒", "余额到账", "存入余额",
     };
 
     // Amount with an explicit currency marker: ¥0.01 / ￥10 / 0.01元 /
@@ -83,7 +85,8 @@ public final class PayWatchCore {
             + "|([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*元"
             // v5.1.1: some vivo/WeChat wordings carry no currency
             // marker ("收款到账 0.01", "金额 0.01 已存入").
-            + "|(?:收款|到账|入账|金额)[:：\\s]*([0-9]+\\.[0-9]{1,2})(?![0-9])");
+            + "|(?:收款|到账|入账|金额)[:：\\s]*([0-9]+\\.[0-9]{1,2})(?![0-9])"
+            + "|(?:收款|到账|入账)[:：\\s]*([0-9]+)(?![0-9.])");
 
     /**
      * Parse one notification. Returns null when it is not a personal
@@ -112,10 +115,66 @@ public final class PayWatchCore {
         Matcher m = AMOUNT.matcher(all);
         if (!m.find()) return null;
         String num = m.group(1) != null ? m.group(1)
-                : m.group(2) != null ? m.group(2) : m.group(3);
+                : m.group(2) != null ? m.group(2)
+                : m.group(3) != null ? m.group(3) : m.group(4);
         long cents = parseCents(num);
         if (cents <= 0) return null;
         return new Receipt(channel, cents);
+    }
+
+
+    /** Why a notification was / was not taken as a receipt (v5.4.1). */
+    public static final class Diagnosis {
+        public final String code;    // ok/not_pay_app/empty/excluded/no_incoming/no_amount
+        public final String reason;  // plain Chinese, no notification text
+        public final Receipt receipt;
+        Diagnosis(String code, String reason, Receipt receipt) {
+            this.code = code; this.reason = reason; this.receipt = receipt;
+        }
+        public boolean ok() { return receipt != null; }
+        /** Ordinary chat/marketing: heard, but not a parse failure. */
+        public boolean ordinary() { return "no_incoming".equals(code); }
+    }
+
+    public static Diagnosis diagnose(String pkg, String title, String text) {
+        String channel;
+        if (PKG_WECHAT.equals(pkg)) channel = CHANNEL_WECHAT;
+        else if (PKG_ALIPAY.equals(pkg)) channel = CHANNEL_ALIPAY;
+        else return new Diagnosis("not_pay_app", "不是微信或支付宝的通知", null);
+        String all = ((title == null ? "" : title) + " "
+                + (text == null ? "" : text)).trim();
+        if (all.isEmpty()) {
+            return new Diagnosis("empty", "通知里没有文字，读不到金额", null);
+        }
+        for (String bad : EXCLUDE) {
+            if (all.contains(bad)) {
+                return new Diagnosis("excluded",
+                        "这是支出/退款/红包/转账一类通知，不是收款到账，已忽略", null);
+            }
+        }
+        boolean incoming = false;
+        for (String good : INCLUDE) {
+            if (all.contains(good)) { incoming = true; break; }
+        }
+        if (!incoming) {
+            return new Diagnosis("no_incoming",
+                    "普通消息，不是到账通知", null);
+        }
+        Matcher m = AMOUNT.matcher(all);
+        if (!m.find()) {
+            return new Diagnosis("no_amount",
+                    "像是到账通知，但没读出金额，请检查到账通知是否完整显示", null);
+        }
+        String num = m.group(1) != null ? m.group(1)
+                : m.group(2) != null ? m.group(2)
+                : m.group(3) != null ? m.group(3) : m.group(4);
+        long cents = parseCents(num);
+        if (cents <= 0) {
+            return new Diagnosis("no_amount",
+                    "像是到账通知，但金额读不出来", null);
+        }
+        return new Diagnosis("ok", "已识别到账金额",
+                new Receipt(channel, cents));
     }
 
     /** "1,234.5" -> 123450. Exact string math, no float. */
