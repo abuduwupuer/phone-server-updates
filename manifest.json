@@ -1,17 +1,17 @@
 {
-  "versionCode": 112,
-  "versionName": "6.2.1",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.1/phone-server-debug.apk",
+  "versionCode": 113,
+  "versionName": "6.3.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.1/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.1/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.1/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.1/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.1/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.2.1/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk"
   ],
-  "sha256": "5875bcce5613aaff4d66cb9bef004fa89a3c5f918ee584325cd131ee6c836371",
-  "size": 127283971,
-  "notes": "所有已保存密钥令牌密码加显示/隐藏眼睛：域名Token、数据库密码、AI密钥等点右眼显示",
+  "sha256": "64b9eac8d5276fc8e4bc9d037bbb662ea712aacc1b71a62e3fc9d320de5b3e79",
+  "size": 128246686,
+  "notes": "VEYR 品牌升级：新图标、启动页、品牌名",
   "minVersionCode": 40
 }
