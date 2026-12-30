@@ -20,7 +20,7 @@ import java.util.Locale;
  *
  * This class is pure Java so the script generation, the loopback
  * check and the field-name matching are unit-tested on desktop.
- * The 发卡商城 login form (admin/login.php: text name=username,
+ * A common site login form (admin/login.php: text name=username,
  * password name=password, hidden CSRF field, submit button) is
  * the reference shape.
  */
