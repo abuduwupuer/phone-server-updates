@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v2.5.7 aurora layers; v2.10.9: NO monochrome layer.
+<!-- v4.2.1 user artwork layers; v2.10.9: NO monochrome layer.
      vivo OriginOS rendered the themed monochrome layer on its
      own green tile in the notification shade (user screenshots
      2026-12-25/26), ignoring the full-color small icon. -->
