@@ -63,6 +63,24 @@ public final class HttpServerCore {
      *  final status and visitor source, so counting can require
      *  a page that actually opened (2xx/3xx) and split external
      *  visitors from the owner's own local preview. */
+    /** v5.2.0: built-in 易支付 gateway hook. Returns null to
+     *  fall through to normal site handling. */
+    public interface EpayHandler {
+        EpayResponse handle(String method, String path, String query,
+                byte[] body, Map<String, String> headers);
+    }
+
+    public static final class EpayResponse {
+        public final int status;
+        public final String contentType;
+        public final byte[] body;
+        public EpayResponse(int status, String contentType, byte[] body) {
+            this.status = status;
+            this.contentType = contentType;
+            this.body = body == null ? new byte[0] : body;
+        }
+    }
+
     public interface RequestObserver {
         void onRequest(String method, String path, String userAgent);
 
@@ -134,6 +152,8 @@ public final class HttpServerCore {
             Cloudflare Worker; verifies the real-visitor marker
             (see VisitorCore). Empty = no Worker marker trusted. */
         public String visitorSecret = "";
+        /** v5.2.0 易支付 gateway; null = not installed. */
+        public EpayHandler epayHandler;
     }
 
     private final Config config;
@@ -443,6 +463,42 @@ public final class HttpServerCore {
                 out.flush(); return keepAliveTl.get();
             }
             boolean headOnly = method.equals("HEAD");
+
+            // v5.2.0: built-in 易支付 gateway under /__epay/.
+            // Before the site access password on purpose: buyers
+            // must reach the QR page, and order creation is
+            // protected by the merchant MD5 signature instead.
+            if (config.epayHandler != null) {
+                String epayPath = rawTarget;
+                String epayQuery = "";
+                int eq = epayPath.indexOf('?');
+                if (eq >= 0) {
+                    epayQuery = epayPath.substring(eq + 1);
+                    epayPath = epayPath.substring(0, eq);
+                }
+                if (epayPath.equals(EpayCore.PATH_PREFIX)
+                        || epayPath.startsWith(
+                                EpayCore.PATH_PREFIX + "/")) {
+                    byte[] epayBody = hasBody
+                            ? readBody(in, headers, 65536)
+                            : new byte[0];
+                    EpayResponse resp = epayBody == null ? null
+                            : config.epayHandler.handle(method,
+                                    epayPath, epayQuery, epayBody,
+                                    headers);
+                    if (resp != null) {
+                        status = resp.status;
+                        pathForLog = epayPath;
+                        writeHead(out, resp.status, resp.contentType,
+                                resp.body.length, headOnly,
+                                "Cache-Control: no-store");
+                        if (!headOnly) out.write(resp.body);
+                        responseBytes[0] = resp.body.length;
+                        out.flush();
+                        return false;
+                    }
+                }
+            }
 
             // Optional Basic auth.
             if (config.password != null && !config.password.isEmpty()) {
