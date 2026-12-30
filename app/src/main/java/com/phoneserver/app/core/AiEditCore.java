@@ -54,8 +54,8 @@ public final class AiEditCore {
         + "\\bexec\\s*\\(|\\bsystem\\s*\\(|base64_decode\\s*\\(\\s*\\$|"
         + "DROP\\s+TABLE|TRUNCATE\\s+TABLE|DELETE\\s+FROM|"
         + "\\bunlink\\s*\\(|rm\\s+-rf");
-    private static final Pattern PAY_RELATED = Pattern.compile(
-        "(?i)pay|qrpay|wechat|alipay|收款|支付|订单|order|callback|notify");
+    private static final Pattern SENSITIVE_RELATED = Pattern.compile(
+        "(?i)订单|order|callback|notify");
 
     /** Path the AI may edit, relative to the site root. "" = ok. */
     public static String pathError(String raw) {
@@ -86,33 +86,30 @@ public final class AiEditCore {
         return content != null && SECRET_ASSIGN.matcher(content).find();
     }
 
-    public static boolean isPayRelated(String path, String content) {
-        return PAY_RELATED.matcher(path == null ? "" : path).find()
+    public static boolean isSensitiveRelated(String path, String content) {
+        return SENSITIVE_RELATED.matcher(path == null ? "" : path).find()
             || (content != null && content.length() < 200_000
-                && PAY_RELATED.matcher(content).find());
+                && SENSITIVE_RELATED.matcher(content).find());
     }
 
     /** Score candidate files for the prompt: name/keyword hits win,
-     *  entry/style/payment files get a boost. */
+     *  entry/style files get a boost. */
     public static int scoreFile(String path, String requirement) {
         String low = path.toLowerCase(Locale.ROOT);
         int score = 0;
         if (low.endsWith("index.php") || low.endsWith("index.html")) score += 30;
         if (low.endsWith(".css")) score += 18;
-        if (low.contains("pay") || low.contains("qr")) score += 16;
         if (low.contains("header") || low.contains("footer")
                 || low.contains("template") || low.contains("theme")) score += 12;
         if (low.endsWith(".php")) score += 8;
         String req = requirement == null ? "" : requirement.toLowerCase(Locale.ROOT);
-        for (String kw : new String[]{"收款", "支付", "二维码", "pay", "qr",
+        for (String kw : new String[]{
                 "颜色", "样式", "界面", "首页", "标题", "按钮", "商品",
                 "订单", "登录", "注册", "css", "手机", "导航"}) {
             if (req.contains(kw)) {
                 if (kw.equals("css") || kw.equals("颜色") || kw.equals("样式")
                         || kw.equals("界面")) { if (low.endsWith(".css")) score += 25; }
                 else if (low.contains(kw)) score += 25;
-                else if ((kw.equals("收款") || kw.equals("支付")
-                        || kw.equals("二维码")) && low.contains("pay")) score += 25;
                 else if (kw.equals("首页") && low.contains("index")) score += 25;
             }
         }
@@ -154,7 +151,7 @@ public final class AiEditCore {
          .append(requirement == null ? "" : requirement.trim()).append("\n\n");
         s.append("规则：\n")
          .append("1. 只改实现需求必需的文件，最多 ").append(MAX_FILES)
-         .append(" 个；保持原有功能、收款逻辑和数据结构不被破坏。\n")
+         .append(" 个；保持原有功能和数据结构不被破坏。\n")
          .append("2. 不要写死任何密码、密钥、令牌；不要加 eval/shell 执行、删表删数据代码。\n")
          .append("3. 严格按下面格式输出，不要用 markdown 代码块包裹文件内容：\n")
          .append("SUMMARY: 一句话说明改了什么\n")
@@ -186,7 +183,7 @@ public final class AiEditCore {
             sb.append("\"model\":\"").append(jsonEscape(m)).append("\",");
         sb.append("\"temperature\":0.2,\"max_tokens\":8000,\"messages\":[")
           .append("{\"role\":\"system\",\"content\":\"")
-          .append(jsonEscape("网站源码编辑助手：按用户要求改功能/设计/收款相关代码，"
+          .append(jsonEscape("网站源码编辑助手：按用户要求改功能/设计相关代码，"
               + "严格按指定标记格式输出完整文件，不索要密钥，不写死密钥。"))
           .append("\"},{\"role\":\"user\",\"content\":\"")
           .append(jsonEscape(prompt == null ? "" : prompt))
@@ -326,8 +323,8 @@ public final class AiEditCore {
             if (looksSecret(content)
                     && (old == null || !looksSecret(old)))
                 e.warnings.add("新内容里像写了密码/密钥，不要把真密钥写进源码");
-            if (isPayRelated(path, content))
-                e.warnings.add("涉及收款/订单相关代码，应用后请真付一笔小额测试");
+            if (isSensitiveRelated(path, content))
+                e.warnings.add("涉及订单/回调相关代码，应用后请仔细测试相关流程");
             if (path.toLowerCase(Locale.ROOT).endsWith(".php")
                     && !content.contains("<?php")
                     && !content.toLowerCase(Locale.ROOT).contains("<html")
