@@ -7,6 +7,8 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Properties;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -189,6 +191,195 @@ public class TestPhoneMove {
                         && lc.payQrFiles == 1,
                 lc.format + "/" + lc.legacy);
 
+        // v4.2.4 regression: REAL legacy packs (format 2/3,
+        // v4.1.6-v4.2.1) carry checksums.sha256 written by
+        // BackupCore.checksumsText, whose first two lines are
+        // "# ..." comments. v4.2.2 parsed the comments as file
+        // entries, so every such pack failed import with
+        // "少了文件". The user's 155 MB pack is one of these.
+        for (int fmt : new int[]{1, 2, 3}) {
+            File lp = new File(dir, "legacy-fmt" + fmt + ".zip");
+            Map<String, String> sums = new LinkedHashMap<>();
+            try (ZipOutputStream z = new ZipOutputStream(
+                    new FileOutputStream(lp))) {
+                Properties man = new Properties();
+                man.setProperty("format", String.valueOf(fmt));
+                man.setProperty("createdAt", "1766620800000");
+                man.setProperty("appVersion", "4.1.9");
+                man.setProperty("siteCount", "1");
+                man.setProperty("site.0.id", "shop1");
+                man.setProperty("site.0.name", "旧商城");
+                sums.put("move-manifest.properties",
+                        addPropsHash(z, "move-manifest.properties",
+                                man));
+                Properties set = new Properties();
+                set.setProperty("currentSiteId", "shop1");
+                sums.put("settings.properties",
+                        addPropsHash(z, "settings.properties", set));
+                if (fmt >= 3) {
+                    Properties sec = new Properties();
+                    sec.setProperty("cloudflare_api_token",
+                            "old-tok");
+                    sums.put("secrets.properties",
+                            addPropsHash(z, "secrets.properties",
+                                    sec));
+                    sums.put("appdata/pay_outbox.txt",
+                            addBytesHash(z, "appdata/pay_outbox.txt",
+                                    "pending".getBytes(
+                                            StandardCharsets.UTF_8)));
+                }
+                z.putNextEntry(new ZipEntry("sites/shop1.zip"));
+                Files.copy(siteZip.toPath(), z);
+                z.closeEntry();
+                sums.put("sites/shop1.zip", BackupCore.sha256Hex(
+                        Files.readAllBytes(siteZip.toPath())));
+                sums.put("payqr/wechat.png",
+                        addBytesHash(z, "payqr/wechat.png",
+                                new byte[]{9, 9}));
+                sums.put("phone-server-move.txt",
+                        addBytesHash(z, "phone-server-move.txt",
+                                "note".getBytes(
+                                        StandardCharsets.UTF_8)));
+                if (fmt >= 2) {
+                    // Exact old writer output, comments included.
+                    addBytesHash(z, "checksums.sha256",
+                            BackupCore.checksumsText(sums)
+                                    .getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            PhoneMoveCore.Contents fc = PhoneMoveCore.inspect(lp,
+                    false, PhoneMoveCore.MAX_UNCOMPRESSED, null);
+            check("legacy format " + fmt + " with real checksums",
+                    fc.legacy && fc.format == fmt
+                            && (fmt < 2 || fc.checksumVerified)
+                            && fc.siteIds.equals(
+                                    java.util.List.of("shop1"))
+                            && (fmt < 3 || fc.hasSecrets),
+                    fc.format + "/" + fc.checksumVerified);
+            check("sniff legacy format " + fmt,
+                    PhoneMoveCore.KIND_MOVE_ZIP.equals(
+                            PhoneMoveCore.sniff(lp))
+                            && PhoneMoveCore.KIND_MOVE_ZIP.equals(
+                                    PhoneMoveCore.sniffStream(
+                                            new java.io
+                                                    .FileInputStream(
+                                                            lp))),
+                    PhoneMoveCore.sniff(lp));
+            if (fmt == 3) {
+                // Same pack, legacy PSMOVE1 encryption.
+                File encLegacy = new File(dir, "legacy-fmt3.psmove");
+                encryptLegacy(lp, encLegacy, "old-pass-419");
+                check("legacy encrypted sniff",
+                        PhoneMoveCore.isEncrypted(encLegacy)
+                                && PhoneMoveCore.KIND_MOVE_ENCRYPTED
+                                        .equals(PhoneMoveCore.sniff(
+                                                encLegacy))
+                                && PhoneMoveCore.KIND_MOVE_ENCRYPTED
+                                        .equals(PhoneMoveCore
+                                                .sniffStream(
+                                                        new java.io
+                                                                .FileInputStream(
+                                                                        encLegacy))),
+                        "sniff-enc");
+                File opened = new File(dir, "legacy-fmt3-open.zip");
+                PhoneMoveCore.openToZip(encLegacy, "old-pass-419",
+                        opened, null);
+                PhoneMoveCore.Contents ec = PhoneMoveCore.inspect(
+                        opened, true,
+                        PhoneMoveCore.MAX_UNCOMPRESSED, null);
+                check("legacy encrypted pack imports",
+                        ec.format == 3 && ec.checksumVerified
+                                && ec.hasSecrets,
+                        ec.format + "/" + ec.checksumVerified);
+            }
+        }
+
+        // Wrong-entry guidance: what the user actually picked.
+        File srcZip = new File(dir, "source.zip");
+        try (ZipOutputStream z = new ZipOutputStream(
+                new FileOutputStream(srcZip))) {
+            z.putNextEntry(new ZipEntry("index.php"));
+            z.write("<?php".getBytes(StandardCharsets.UTF_8));
+            z.closeEntry();
+        }
+        File bakZip = new File(dir, "site-backup.zip");
+        try (ZipOutputStream z = new ZipOutputStream(
+                new FileOutputStream(bakZip))) {
+            z.putNextEntry(new ZipEntry("meta.properties"));
+            z.write("name=x".getBytes(StandardCharsets.UTF_8));
+            z.closeEntry();
+            z.putNextEntry(new ZipEntry("files/index.php"));
+            z.write("<?php".getBytes(StandardCharsets.UTF_8));
+            z.closeEntry();
+        }
+        check("sniff source/backup/not-zip",
+                PhoneMoveCore.KIND_ZIP.equals(
+                        PhoneMoveCore.sniff(srcZip))
+                        && PhoneMoveCore.KIND_SITE_BACKUP.equals(
+                                PhoneMoveCore.sniff(bakZip))
+                        && PhoneMoveCore.KIND_NOT_ZIP.equals(
+                                PhoneMoveCore.sniff(qr))
+                        && PhoneMoveCore.kindRouteText(
+                                PhoneMoveCore.KIND_MOVE_ZIP)
+                                .contains("从旧手机导入"),
+                PhoneMoveCore.sniff(bakZip));
+        String srcMsg = "", bakMsg = "";
+        try {
+            PhoneMoveCore.inspect(srcZip, false,
+                    PhoneMoveCore.MAX_UNCOMPRESSED, null);
+        } catch (java.io.IOException e) { srcMsg = e.getMessage(); }
+        try {
+            PhoneMoveCore.inspect(bakZip, false,
+                    PhoneMoveCore.MAX_UNCOMPRESSED, null);
+        } catch (java.io.IOException e) { bakMsg = e.getMessage(); }
+        check("not-move-pack messages route correctly",
+                srcMsg.contains("上传源码")
+                        && bakMsg.contains("备份 / 恢复"),
+                srcMsg + " | " + bakMsg);
+
+        // >100 MB pack streams end to end (user's pack is 155 MB).
+        File hugeSite = new File(dir, "huge.zip");
+        byte[] chunk = new byte[1024 * 1024];
+        java.util.Random hrng = new java.util.Random(42);
+        try (ZipOutputStream z = new ZipOutputStream(
+                new FileOutputStream(hugeSite))) {
+            z.setLevel(0);
+            z.putNextEntry(new ZipEntry("files/blob.bin"));
+            for (int i = 0; i < 105; i++) {
+                hrng.nextBytes(chunk);
+                z.write(chunk);
+            }
+            z.closeEntry();
+        }
+        File hugePack = new File(dir,
+                "move-pack-20261230-1000.zip");
+        long hugeSiteLen = hugeSite.length();
+        try (OutputStream os = new FileOutputStream(hugePack)) {
+            PhoneMoveCore.write(os, bundle(hugeSite, qr, outbox),
+                    "", null);
+        }
+        hugeSite.delete();
+        long hugePackLen = hugePack.length();
+        boolean hugeSniff = PhoneMoveCore.KIND_MOVE_ZIP.equals(
+                PhoneMoveCore.sniff(hugePack));
+        File hugeOpen = new File(dir, "huge-open.zip");
+        PhoneMoveCore.openToZip(hugePack, "", hugeOpen, null);
+        hugePack.delete();
+        PhoneMoveCore.Contents hc = PhoneMoveCore.inspect(hugeOpen,
+                false, PhoneMoveCore.MAX_UNCOMPRESSED, null);
+        File hugeInner = new File(dir, "huge-inner.zip");
+        PhoneMoveCore.extractSite(hugeOpen, hc, "shop1", hugeInner,
+                null, new long[1], hc.totalBytes);
+        check("105MB pack roundtrip",
+                hugePackLen > 100L * 1024 * 1024
+                        && hc.checksumVerified
+                        && hugeInner.length() == hugeSiteLen
+                        && hugeSniff,
+                hugePackLen + "/" + hugeInner.length() + "/" + hugeSiteLen
+                        + "/" + hc.checksumVerified + "/" + hugeSniff);
+        hugeOpen.delete();
+        hugeInner.delete();
+
         // Big site streams (12 MB incompressible), plain+encrypted.
         File bigSite = new File(dir, "big.zip");
         byte[] rnd = new byte[1024 * 1024];
@@ -261,15 +452,18 @@ public class TestPhoneMove {
                         && main.contains("buildPhoneMoveCard")
                         && main.contains("plainWarning")
                         && main.contains("我知道风险，继续打包")
+                        && main.contains("pickedInfo")
+                        && main.contains("sniffStream")
+                        && core.contains("startsWith(\"#\")")
                         && !main.contains("Migration")
                         && !core.contains("readAllBytes"),
                 "wiring");
         String manifest = Files.readString(Path.of(
                 "app/src/main/AndroidManifest.xml"));
-        check("version 4.2.3/92",
-                manifest.contains("android:versionName=\"4.2.3\"")
+        check("version 4.2.4/93",
+                manifest.contains("android:versionName=\"4.2.4\"")
                         && manifest.contains(
-                                "android:versionCode=\"92\""),
+                                "android:versionCode=\"93\""),
                 "version");
         check("copy plain language",
                 PhoneMoveCore.intro().contains("搬家包")
@@ -282,6 +476,51 @@ public class TestPhoneMove {
         System.out.println("\n结果: " + passed + " passed, "
                 + failed + " failed");
         if (failed > 0) System.exit(1);
+    }
+
+    static String addBytesHash(ZipOutputStream z, String name,
+                               byte[] body) throws Exception {
+        z.putNextEntry(new ZipEntry(name));
+        z.write(body);
+        z.closeEntry();
+        return BackupCore.sha256Hex(body);
+    }
+
+    static String addPropsHash(ZipOutputStream z, String name,
+                               Properties p) throws Exception {
+        java.io.ByteArrayOutputStream mb =
+                new java.io.ByteArrayOutputStream();
+        try (java.io.Writer w = new java.io.OutputStreamWriter(mb,
+                StandardCharsets.UTF_8)) {
+            p.store(w, "legacy");
+        }
+        return addBytesHash(z, name, mb.toByteArray());
+    }
+
+    /** PSMOVE1 encryption exactly as pre-v4.2.2 versions wrote. */
+    static void encryptLegacy(File zip, File out, String password)
+            throws Exception {
+        byte[] salt = new byte[16], iv = new byte[12];
+        new java.security.SecureRandom().nextBytes(salt);
+        new java.security.SecureRandom().nextBytes(iv);
+        javax.crypto.spec.PBEKeySpec spec =
+                new javax.crypto.spec.PBEKeySpec(
+                        password.toCharArray(), salt, 120_000, 256);
+        byte[] raw = javax.crypto.SecretKeyFactory
+                .getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(spec).getEncoded();
+        javax.crypto.Cipher cipher = javax.crypto.Cipher
+                .getInstance("AES/GCM/NoPadding");
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,
+                new javax.crypto.spec.SecretKeySpec(raw, "AES"),
+                new javax.crypto.spec.GCMParameterSpec(128, iv));
+        try (OutputStream os = new FileOutputStream(out)) {
+            os.write("PSMOVE1\n".getBytes(StandardCharsets.UTF_8));
+            os.write(salt);
+            os.write(iv);
+            os.write(cipher.doFinal(
+                    Files.readAllBytes(zip.toPath())));
+        }
     }
 
     static void addProps(ZipOutputStream z, String name,
