@@ -10,33 +10,32 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * v4.2.9 「AI管家全自动开店」pure logic.
+ * 「AI管家全自动上线」pure logic (v6.0.0 pure-server build).
  *
- * The user uploads source + a collection QR code once; the
- * butler then does every step an app can do alone, in order:
- * deploy the site, detect the PHP version the source needs
- * and set it, start the site, open the public address, sync
- * the fixed address when one is already configured (never
- * pretend one exists when it does not), run the payment
- * setup checks (bind shop / secret / QR sync automatically;
- * system switches only the user can flip are guided once),
- * and finish with a notification + a shareable address.
+ * The user uploads source code once; the butler then does
+ * every step an app can do alone, in order: deploy the site,
+ * detect the PHP version the source needs and set it, start
+ * the site, open the public address, sync the fixed address
+ * when one is already configured (never pretend one exists
+ * when it does not), and finish with a notification + a
+ * shareable address. There is no payment/collection step:
+ * a site's own payment settings live in the site's backend.
  *
  * This class owns decisions and copy only. Android work
  * (file picking, starting services, tunnels, settings jumps)
- * lives in MainActivity / PayHeal / FreeDomainSync.
+ * lives in MainActivity / FreeDomainSync.
  * Copy avoids EasyCore.BANNED_EASY_TERMS (tests scan allCopy).
  */
 public final class AutoShopCore {
 
     private AutoShopCore() { }
 
-    public static final String ENTRY_LABEL = "一键全自动开店";
-    public static final String TITLE = "AI管家全自动开店";
+    public static final String ENTRY_LABEL = "一键自动上线网站";
+    public static final String TITLE = "AI管家自动上线";
     public static final String INTRO =
-            "你只要上传源码和收款码，剩下的管家自己做：放好网站、"
+            "你只要上传源码，剩下的管家自己做：放好网站、"
             + "选对 PHP 版本、启动、生成别人能打开的网址、"
-            + "配好固定网址（配过的话）、开通收款检查。"
+            + "配好固定网址（配过的话）。"
             + "只有手机系统不让 APP 自己开的开关，才会请你点一次。";
 
     /** Ordered steps of one auto-shop run. */
@@ -46,8 +45,7 @@ public final class AutoShopCore {
         START("启动网站", "把网站开起来"),
         PUBLIC("生成别人能打开的网址", "不用连同一个 Wi-Fi 也能打开"),
         DOMAIN("固定网址", "配过固定网址就自动同步；没配就先用免费网址"),
-        PAY("收款开通检查", "绑商城、密钥、收款码自动弄好，系统开关引导你开"),
-        DONE("开店完成", "把网址发给顾客就能营业");
+        DONE("上线完成", "把网址发给别人就能访问");
 
         public final String title;
         public final String hint;
@@ -150,7 +148,7 @@ public final class AutoShopCore {
             return pickForNeed(feature,
                     "源码用了 PHP " + feature + " 才有的写法");
         }
-        // v4.3.0: default PHP 8.3; old-code hints do not downgrade.
+        // v4.3.1: default PHP 8.3; old-code hints do not downgrade.
         if (usesRemovedInPhp8) {
             return new PhpPick(PhpVersionCore.DEFAULT_ID,
                     "默认用 PHP " + PhpVersionCore.DEFAULT_ID
@@ -305,7 +303,7 @@ public final class AutoShopCore {
                 ? scanCodeFeatureNeed(siteRoot) : null;
         boolean removed = constraint == null
                 && EasyCore.siteUsesRemovedInPhp8(siteRoot);
-        // v4.3.0: default 8.3, no silent downgrade to 7.4.
+        // v4.3.1: default 8.3, no silent downgrade to 7.4.
         // Reuse detectPhp ordering: error > composer > feature.
         if (feature != null && phpNeedFromError(errorText) == null) {
             return pickForNeed(feature,
@@ -351,77 +349,18 @@ public final class AutoShopCore {
     public static String domainDetail(boolean configured, String domain,
                                       boolean syncOk, String syncMsg) {
         if (!configured) {
-            return "还没配固定网址，先用免费生成的网址营业；"
+            return "还没配固定网址，先用免费生成的网址；"
                     + "想网址不变，点下面「配固定网址」填一次就行。";
         }
         String d = domain == null ? "" : domain.trim();
         if (syncOk) {
-            return "固定网址 " + d + " 已同步，顾客打开它就是你的店。";
+            return "固定网址 " + d + " 已同步，别人打开它就是你的网站。";
         }
         return "固定网址 " + d + " 这次没同步上"
                 + (syncMsg == null || syncMsg.trim().isEmpty()
                         ? "" : "（" + syncMsg.trim() + "）")
-                + "。先用免费网址营业，稍后管家会自动再同步；"
+                + "。先用免费网址，稍后管家会自动再同步；"
                 + "一直不行就去固定网址设置里看原因。";
-    }
-
-    // ---- payment setup decision ----------------------------------
-
-    /**
-     * Split the missing payment items into what the app fixes
-     * alone vs. what only the user can flip. Input: done/skipped
-     * arrays in PaySetupCore.Item order (after auto-setup ran).
-     */
-    public static final class PayPlan {
-        public final List<PaySetupCore.Item> autoFixed =
-                new ArrayList<>();
-        public final List<PaySetupCore.Item> needUser =
-                new ArrayList<>();
-        public boolean allSettled() { return needUser.isEmpty(); }
-    }
-
-    /** Items the app can settle without the user touching settings. */
-    public static boolean payItemAuto(PaySetupCore.Item item) {
-        switch (item) {
-            case LISTENER_ON:
-            case BIND_SITE:
-            case SERVER_RUNNING:
-            case PUBLIC_URL:
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    public static PayPlan payPlan(boolean[] done, boolean[] skipped) {
-        PayPlan plan = new PayPlan();
-        for (PaySetupCore.Item item : PaySetupCore.Item.values()) {
-            if (PaySetupCore.isSettled(done, skipped, item)) continue;
-            // QR upload is the user's one input, not a settings
-            // switch: missing QR means "upload it", guided once.
-            if (payItemAuto(item)) plan.autoFixed.add(item);
-            else plan.needUser.add(item);
-        }
-        return plan;
-    }
-
-    public static String payDetail(boolean hasQr, PayPlan plan) {
-        if (!hasQr) {
-            return "还没上传收款码：点下面「上传收款码」传一张微信或"
-                    + "支付宝的，绑商城、密钥、同步管家自动弄好。";
-        }
-        if (plan == null || plan.allSettled()) {
-            return "收款检查全部通过。最后真付一笔小额测试单，"
-                    + "看到自动确认才算真的通了。";
-        }
-        StringBuilder sb = new StringBuilder(
-                "绑商城、密钥、收款码已自动弄好，还差你点一次的：");
-        for (int i = 0; i < plan.needUser.size(); i++) {
-            if (i > 0) sb.append("、");
-            sb.append(plan.needUser.get(i).title);
-        }
-        sb.append("。点下面按钮逐项开，开完回来不用再点别的。");
-        return sb.toString();
     }
 
     // ---- finish / failure copy -----------------------------------
@@ -440,13 +379,13 @@ public final class AutoShopCore {
 
     public static String shareText(String siteName, String address) {
         String name = siteName == null || siteName.trim().isEmpty()
-                ? "我的店" : siteName.trim();
-        return name + "开好了，打开就能下单：" + address;
+                ? "我的网站" : siteName.trim();
+        return name + "放好了，打开就能访问：" + address;
     }
 
     public static String finishTitle(boolean fullyReady) {
-        return fullyReady ? "开店完成，可以营业了"
-                : "店开好了，还差你点一次";
+        return fullyReady ? "上线完成，可以访问了"
+                : "网站放好了，还差你点一次";
     }
 
     public static String finishBody(String siteName, String address,
@@ -454,32 +393,32 @@ public final class AutoShopCore {
                                     List<String> needUserLines) {
         StringBuilder sb = new StringBuilder();
         String name = siteName == null || siteName.trim().isEmpty()
-                ? "你的店" : "「" + siteName.trim() + "」";
-        sb.append(name).append("已经开起来了。\n\n顾客网址：\n")
+                ? "你的网站" : "「" + siteName.trim() + "」";
+        sb.append(name).append("已经开起来了。\n\n网站网址：\n")
                 .append(address).append("\n\n");
         if (!domainConfigured) {
             sb.append("这是免费生成的网址，重启手机或换网络后可能"
-                    + "会变，变了要重新发给顾客。想一直不变，"
+                    + "会变，变了要重新发给别人。想一直不变，"
                     + "去配固定网址（填一次就行）。\n\n");
         }
         if (needUserLines != null && !needUserLines.isEmpty()) {
-            sb.append("还差你点一次的（不影响先打开店）：\n");
+            sb.append("还差你点一次的（不影响先打开网站）：\n");
             for (String line : needUserLines) {
                 sb.append("· ").append(line).append("\n");
             }
             sb.append("\n");
         }
-        sb.append("手机要一直开机、联网，店才开着。"
-                + "最后真付一笔小额测试单，看到自动确认才算收款通了。");
+        sb.append("手机要一直开机、联网，网站才开着。"
+                + "打开网址确认页面正常，就能发给别人了。");
         return sb.toString();
     }
 
     public static String notifyTitle(boolean fullyReady) {
-        return fullyReady ? "开店完成" : "店开好了，还差一步";
+        return fullyReady ? "上线完成" : "网站放好了，还差一步";
     }
 
     public static String notifyBody(String address) {
-        return "顾客网址：" + address + "，点开可以复制发给顾客。";
+        return "网站网址：" + address + "，点开可以复制发给别人。";
     }
 
     /** Failure line: what failed, why, and the exact next step. */
@@ -510,14 +449,11 @@ public final class AutoShopCore {
         sb.append(domainDetail(true, "example.com", true, ""));
         sb.append(domainDetail(true, "example.com", false, "示例"));
         sb.append(domainDetail(false, "", false, ""));
-        sb.append(payDetail(false, null));
-        sb.append(payDetail(true, payPlan(new boolean[0],
-                new boolean[0])));
-        sb.append(finishBody("示例店", "https://example.com", false,
+        sb.append(finishBody("示例网站", "https://example.com", false,
                 java.util.Collections.singletonList("示例")));
-        sb.append(finishBody("示例店", "https://example.com", true,
+        sb.append(finishBody("示例网站", "https://example.com", true,
                 null));
-        sb.append(shareText("示例店", "https://example.com"));
+        sb.append(shareText("示例网站", "https://example.com"));
         sb.append(notifyBody("https://example.com"));
         sb.append(failureText(Step.PUBLIC, "示例原因", "示例下一步"));
         sb.append(detectPhp(">=8.0", null, null, false).reason);
