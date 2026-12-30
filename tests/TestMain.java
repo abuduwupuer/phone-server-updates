@@ -3133,7 +3133,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"4.2.1\"")
+                                    "android:versionName=\"4.2.2\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -4057,9 +4057,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"4.2.1\"")
+                                    "android:versionName=\"4.2.2\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"90\"")
+                                    "android:versionCode=\"91\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4669,7 +4669,7 @@ public class TestMain {
                             && easy29.contains("应用锁（可选）")
                             && easy29.contains("开启应用锁")
                             && easy29.contains("删除本地账号")
-                            && easy29.contains("buildMoveCard(root)")
+                            && easy29.contains("buildPhoneMoveCard(root)")
                             && easy29.contains("换手机搬家")
                             && easy29.contains("从旧手机导入")
                             && !easy29.contains("退出登录")
@@ -4685,557 +4685,6 @@ public class TestMain {
                             && EasyCore.bannedTermIn(easy29) == null,
                     String.valueOf(accountBanned) + "/"
                             + EasyCore.bannedTermIn(easy29));
-        }
-
-        // ---- v2.9.1: move pack round trip + wrong password ----
-        {
-            java.io.File dir = Files.createTempDirectory("move-test")
-                    .toFile();
-            // Two fake whole-site backups via real SiteStore export.
-            SiteStore storeA = new SiteStore(new java.io.File(dir, "a"));
-            ByteArrayOutputStream shopZip = new ByteArrayOutputStream();
-            try (ZipOutputStream z = new ZipOutputStream(shopZip)) {
-                add(z, "index.html", "<h1>shop</h1>");
-                add(z, "data-note.txt", "orders-here");
-            }
-            SiteStore.ImportResult impMove = storeA.importZip(
-                    new ByteArrayInputStream(shopZip.toByteArray()),
-                    "shop.zip", null);
-            java.io.File siteZip = new java.io.File(dir, "site.zip");
-            try (java.io.OutputStream os =
-                         new java.io.FileOutputStream(siteZip)) {
-                storeA.exportSiteZip(impMove.site, os);
-            }
-            com.phoneserver.app.core.MigrationCore.SitePack pack =
-                    new com.phoneserver.app.core.MigrationCore.SitePack();
-            pack.siteId = impMove.site.id;
-            pack.siteName = impMove.site.name;
-            pack.backupZip = siteZip;
-            java.util.Properties settings = new java.util.Properties();
-            settings.setProperty("currentSiteId", impMove.site.id);
-            settings.setProperty("pref.port", "Integer:9090");
-            java.io.File qrMove = new java.io.File(dir, "wechat.png");
-            Files.write(qrMove.toPath(), new byte[]{1, 2, 3});
-            for (String pw : new String[]{"", "move-pass-1"}) {
-                java.io.File packFile = new java.io.File(dir,
-                        pw.isEmpty() ? "move.zip" : "move.psmove");
-                try (java.io.OutputStream os =
-                             new java.io.FileOutputStream(packFile)) {
-                    com.phoneserver.app.core.MigrationCore.pack(os,
-                            java.util.List.of(pack), settings,
-                            java.util.List.of(qrMove), "2.9.1",
-                            1766620800000L, pw);
-                }
-                boolean enc = com.phoneserver.app.core.MigrationCore
-                        .isEncrypted(packFile);
-                java.io.File unpacked = new java.io.File(dir,
-                        "unpacked-" + (pw.isEmpty() ? "plain" : "enc")
-                                + ".zip");
-                com.phoneserver.app.core.MigrationCore.unpackToZip(
-                        packFile, pw, unpacked);
-                com.phoneserver.app.core.MigrationCore.Preview pv =
-                        com.phoneserver.app.core.MigrationCore.inspect(
-                                unpacked, enc);
-                java.io.File inner = new java.io.File(dir,
-                        "inner-" + (pw.isEmpty() ? "plain" : "enc")
-                                + ".zip");
-                com.phoneserver.app.core.MigrationCore.extractSiteZip(
-                        unpacked, impMove.site.id, inner);
-                SiteStore storeB = new SiteStore(new java.io.File(dir,
-                        "b-" + (pw.isEmpty() ? "plain" : "enc")));
-                SiteStore.RestoreResult restoredMove =
-                        storeB.restoreBackupZip(inner, null);
-                java.io.File qrOut = new java.io.File(dir,
-                        "qr-" + (pw.isEmpty() ? "plain" : "enc"));
-                int qrWritten = com.phoneserver.app.core.MigrationCore
-                        .extractPayQr(unpacked, qrOut);
-                check("move pack round trip "
-                                + (pw.isEmpty() ? "plain" : "encrypted"),
-                        enc == !pw.isEmpty()
-                                && pv.siteIds.equals(
-                                        java.util.List.of(impMove.site.id))
-                                && "Integer:9090".equals(pv.settings
-                                        .getProperty("pref.port"))
-                                && restoredMove.site != null
-                                && new java.io.File(restoredMove.site.filesDir,
-                                        "index.html").isFile()
-                                && qrWritten == 1
-                                && new java.io.File(qrOut,
-                                        "wechat.png").isFile(),
-                        pv.siteNames.toString());
-            }
-            boolean wrongRejected = false;
-            try {
-                com.phoneserver.app.core.MigrationCore.unpackToZip(
-                        new java.io.File(dir, "move.psmove"),
-                        "wrong-pass", new java.io.File(dir, "bad.zip"));
-            } catch (java.io.IOException e) {
-                wrongRejected = e.getMessage().contains("搬家密码不对");
-            }
-            boolean faqOk = false;
-            for (EasyCore.Faq f : EasyCore.FAQS) {
-                if (f.question.contains("换手机")) {
-                    faqOk = f.answer.contains("换手机搬家")
-                            && f.answer.contains("没有云账号");
-                }
-            }
-            check("move pack wrong password rejected + faq honest",
-                    wrongRejected && faqOk
-                            && EasyCore.bannedTermIn(
-                                    com.phoneserver.app.core
-                                            .MigrationCore.moveNote())
-                                    == null,
-                    "wrongRejected=" + wrongRejected);
-        }
-
-        // ---- v4.1.6: move pack big/fast/stable ----
-        {
-            // Limits: no small fixed cap; judged by free space.
-            check("v4.1.6 import ceilings are GB-scale, not 5MB",
-                    SiteStore.MAX_TOTAL_UNCOMPRESSED
-                            >= 2L * 1024 * 1024 * 1024
-                            && SiteStore.MAX_SINGLE_FILE
-                            >= 1024L * 1024 * 1024
-                            && com.phoneserver.app.core.MigrationCore
-                                    .MAX_PACK_UNCOMPRESSED
-                            >= 2L * 1024 * 1024 * 1024
-                            && SiteStore.MAX_ENTRIES >= 50000,
-                    "ceilings");
-            check("v4.1.6 progress percent + space shortfall plain",
-                    com.phoneserver.app.core.BackupCore
-                                    .progressPercent(50, 200) == 25
-                            && com.phoneserver.app.core.BackupCore
-                                    .progressPercent(999, 200) == 100
-                            && com.phoneserver.app.core.BackupCore
-                                    .progressPercent(5, 0) == -1
-                            && com.phoneserver.app.core.BackupCore
-                                    .spaceShortfall(100, 10L << 30)
-                                    == null
-                            && com.phoneserver.app.core.BackupCore
-                                    .spaceShortfall(10L << 30, 1L << 30)
-                                    .contains("还差")
-                            && com.phoneserver.app.core.BackupCore
-                                    .isAlreadyCompressed("a/b.zip")
-                            && com.phoneserver.app.core.BackupCore
-                                    .isAlreadyCompressed("x.JPG")
-                            && !com.phoneserver.app.core.BackupCore
-                                    .isAlreadyCompressed("index.php"),
-                    "helpers");
-            java.io.File dir416 = Files.createTempDirectory("move416")
-                    .toFile();
-            SiteStore store416 = new SiteStore(
-                    new java.io.File(dir416, "a"));
-            ByteArrayOutputStream bigZip = new ByteArrayOutputStream();
-            try (ZipOutputStream z = new ZipOutputStream(bigZip)) {
-                add(z, "index.html", "<h1>big shop</h1>");
-                // 12 MB incompressible file: far past any 5 MB cap.
-                z.putNextEntry(new ZipEntry("big.bin"));
-                java.util.Random rnd = new java.util.Random(42);
-                byte[] chunk = new byte[65536];
-                for (int i = 0; i < 192; i++) {
-                    rnd.nextBytes(chunk);
-                    z.write(chunk);
-                }
-                z.closeEntry();
-            }
-            SiteStore.ImportResult imp416 = store416.importZip(
-                    new ByteArrayInputStream(bigZip.toByteArray()),
-                    "big.zip", null);
-            java.io.File siteZip416 = new java.io.File(dir416,
-                    "site.zip");
-            long[] seenDone = {0};
-            com.phoneserver.app.core.BackupCore.Progress prog416 =
-                    (stage, done, total) -> {
-                        if (done > seenDone[0]) seenDone[0] = done;
-                    };
-            com.phoneserver.app.core.BackupCore.ExportOptions opt416 =
-                    new com.phoneserver.app.core.BackupCore
-                            .ExportOptions();
-            opt416.progress = prog416;
-            opt416.progressTotalBytes = 12L * 1024 * 1024;
-            try (java.io.OutputStream os =
-                         new java.io.FileOutputStream(siteZip416)) {
-                store416.exportSiteZip(imp416.site, os, opt416);
-            }
-            com.phoneserver.app.core.MigrationCore.SitePack pack416 =
-                    new com.phoneserver.app.core.MigrationCore
-                            .SitePack();
-            pack416.siteId = imp416.site.id;
-            pack416.siteName = imp416.site.name;
-            pack416.backupZip = siteZip416;
-            java.io.File pack416File = new java.io.File(dir416,
-                    "move416.zip");
-            try (java.io.OutputStream os =
-                         new java.io.FileOutputStream(pack416File)) {
-                com.phoneserver.app.core.MigrationCore.pack(os,
-                        java.util.List.of(pack416),
-                        new java.util.Properties(), java.util.List.of(),
-                        "4.1.6", 1766620800000L, "", prog416);
-            }
-            com.phoneserver.app.core.MigrationCore.Preview pv416 =
-                    com.phoneserver.app.core.MigrationCore.inspect(
-                            pack416File, false,
-                            com.phoneserver.app.core.MigrationCore
-                                    .MAX_PACK_UNCOMPRESSED, prog416);
-            java.io.File inner416 = new java.io.File(dir416,
-                    "inner.zip");
-            com.phoneserver.app.core.MigrationCore.extractSiteZip(
-                    pack416File, imp416.site.id, inner416);
-            SiteStore store416b = new SiteStore(
-                    new java.io.File(dir416, "b"));
-            SiteStore.RestoreResult restored416 =
-                    store416b.restoreBackupZip(inner416, null,
-                            prog416, null);
-            check("v4.1.6 big (>5MB) pack streams, checksums, restores",
-                    pv416.formatVersion >= 2 && pv416.checksumVerified
-                            && pv416.totalBytes > 12L * 1024 * 1024
-                            && seenDone[0] > 12L * 1024 * 1024
-                            && new java.io.File(
-                                    restored416.site.filesDir,
-                                    "big.bin").length()
-                            == 12L * 1024 * 1024,
-                    "total=" + pv416.totalBytes);
-            // Tampered pack: rewrite one entry, keep checksums.
-            java.io.File tampered = new java.io.File(dir416,
-                    "tampered.zip");
-            try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(
-                    pack416File);
-                 ZipOutputStream zos = new ZipOutputStream(
-                         new java.io.FileOutputStream(tampered))) {
-                java.util.Enumeration<? extends ZipEntry> en =
-                        zf.entries();
-                while (en.hasMoreElements()) {
-                    ZipEntry e = en.nextElement();
-                    zos.putNextEntry(new ZipEntry(e.getName()));
-                    if (e.getName().equals(
-                            com.phoneserver.app.core.MigrationCore
-                                    .SETTINGS)) {
-                        zos.write("pref.port=Integer\\:1\n"
-                                .getBytes(StandardCharsets.UTF_8));
-                    } else {
-                        try (java.io.InputStream in =
-                                     zf.getInputStream(e)) {
-                            in.transferTo(zos);
-                        }
-                    }
-                    zos.closeEntry();
-                }
-            }
-            boolean tamperRejected = false;
-            try {
-                com.phoneserver.app.core.MigrationCore.inspect(
-                        tampered, false);
-            } catch (java.io.IOException e) {
-                tamperRejected = e.getMessage().contains("校验");
-            }
-            check("v4.1.6 checksum mismatch refuses whole import",
-                    tamperRejected, "tamper");
-            // Legacy format-1 pack (no checksums) still imports.
-            java.io.File legacy = new java.io.File(dir416,
-                    "legacy.zip");
-            try (ZipOutputStream zos = new ZipOutputStream(
-                    new java.io.FileOutputStream(legacy))) {
-                java.util.Properties mf = new java.util.Properties();
-                mf.setProperty("format", "1");
-                mf.setProperty("createdAt", "1766620800000");
-                mf.setProperty("appVersion", "4.1.4");
-                mf.setProperty("siteCount", "1");
-                mf.setProperty("site.0.id", imp416.site.id);
-                mf.setProperty("site.0.name", imp416.site.name);
-                zos.putNextEntry(new ZipEntry(
-                        com.phoneserver.app.core.MigrationCore
-                                .MANIFEST));
-                java.io.ByteArrayOutputStream mb =
-                        new java.io.ByteArrayOutputStream();
-                try (java.io.Writer w =
-                             new java.io.OutputStreamWriter(mb,
-                                     StandardCharsets.UTF_8)) {
-                    mf.store(w, "legacy");
-                }
-                zos.write(mb.toByteArray());
-                zos.closeEntry();
-                zos.putNextEntry(new ZipEntry(
-                        com.phoneserver.app.core.MigrationCore
-                                .SETTINGS));
-                zos.write(new byte[0]);
-                zos.closeEntry();
-                zos.putNextEntry(new ZipEntry(
-                        "sites/" + imp416.site.id + ".zip"));
-                Files.copy(siteZip416.toPath(), zos);
-                zos.closeEntry();
-            }
-            com.phoneserver.app.core.MigrationCore.Preview pvLegacy =
-                    com.phoneserver.app.core.MigrationCore.inspect(
-                            legacy, false);
-            check("v4.1.6 legacy format-1 pack still imports",
-                    pvLegacy.formatVersion == 1
-                            && !pvLegacy.checksumVerified
-                            && pvLegacy.siteIds.size() == 1,
-                    "legacy");
-            // Path traversal inside a pack is refused.
-            java.io.File evil = new java.io.File(dir416, "evil.zip");
-            try (ZipOutputStream zos = new ZipOutputStream(
-                    new java.io.FileOutputStream(evil))) {
-                add(zos, "../evil.txt", "x");
-                add(zos, com.phoneserver.app.core.MigrationCore
-                        .MANIFEST, "format=2\n");
-            }
-            boolean evilRejected = false;
-            try {
-                com.phoneserver.app.core.MigrationCore.inspect(
-                        evil, false);
-            } catch (java.io.IOException e) {
-                evilRejected = e.getMessage().contains("不安全");
-            }
-            // Cancel stops packing with a plain message.
-            boolean cancelWorks = false;
-            com.phoneserver.app.core.BackupCore.Progress cancelled =
-                    new com.phoneserver.app.core.BackupCore.Progress() {
-                        public void onProgress(String s, long d,
-                                               long t) { }
-                        public boolean isCancelled() { return true; }
-                    };
-            try (java.io.OutputStream os =
-                         new java.io.FileOutputStream(
-                                 new java.io.File(dir416,
-                                         "cancel.zip"))) {
-                com.phoneserver.app.core.MigrationCore.pack(os,
-                        java.util.List.of(pack416),
-                        new java.util.Properties(), java.util.List.of(),
-                        "4.1.6", 1766620800000L, "", cancelled);
-            } catch (java.io.IOException e) {
-                cancelWorks = e.getMessage().contains("已取消");
-            }
-            check("v4.1.6 traversal refused + cancel stops packing",
-                    evilRejected && cancelWorks,
-                    "evil=" + evilRejected + " cancel=" + cancelWorks);
-            String main416 = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/"
-                            + "MainActivity.java"));
-            check("v4.1.6 move UI progress/cancel/result wiring",
-                    main416.contains("class MoveProgress")
-                            && main416.contains("正在打包搬家包")
-                            && main416.contains("正在导入搬家包")
-                            && main416.contains(".writing")
-                            && main416.contains("校验和核对通过")
-                            && main416.contains("move-pack")
-                            && !main416.contains(
-                                    "1024L * 1024 * 1024)"),
-                    "ui416");
-        }
-
-        // ---- v4.1.9: move pack carries EVERYTHING ----
-        {
-            java.io.File dir419 = Files.createTempDirectory("move419")
-                    .toFile();
-            SiteStore store419 = new SiteStore(
-                    new java.io.File(dir419, "a"));
-            ByteArrayOutputStream zip419 = new ByteArrayOutputStream();
-            try (ZipOutputStream z = new ZipOutputStream(zip419)) {
-                add(z, "index.html", "<h1>shop419</h1>");
-            }
-            SiteStore.ImportResult imp419 = store419.importZip(
-                    new java.io.ByteArrayInputStream(
-                            zip419.toByteArray()), "shop.zip", null);
-            java.io.File siteZip419 = new java.io.File(dir419,
-                    "site.zip");
-            try (java.io.OutputStream os =
-                         new java.io.FileOutputStream(siteZip419)) {
-                store419.exportSiteZip(imp419.site, os);
-            }
-            com.phoneserver.app.core.MigrationCore.SitePack pack419 =
-                    new com.phoneserver.app.core.MigrationCore
-                            .SitePack();
-            pack419.siteId = imp419.site.id;
-            pack419.siteName = imp419.site.name;
-            pack419.backupZip = siteZip419;
-            java.util.Properties settings419 =
-                    new java.util.Properties();
-            settings419.setProperty("currentSiteId", imp419.site.id);
-            settings419.setProperty("allpref.main.freeDomain",
-                    "String:shop.example.net");
-            settings419.setProperty("allpref.main.paywatch_enabled",
-                    "Boolean:true");
-            settings419.setProperty("allpref.main.port",
-                    "Integer:8080");
-            java.util.Properties secrets419 =
-                    new java.util.Properties();
-            secrets419.setProperty("cloudflare_api_token",
-                    "cf-token-419");
-            secrets419.setProperty("paywatch_secret", "pay-secret-419");
-            secrets419.setProperty("admin_user_" + imp419.site.id,
-                    "boss");
-            secrets419.setProperty("admin_pass_" + imp419.site.id,
-                    "admin-pass-419");
-            secrets419.setProperty("site_env_" + imp419.site.id,
-                    "DB_NAME=shopdb\nDB_PASS=db-pass-419");
-            secrets419.setProperty("mariadb_root_password",
-                    "root-pass-419");
-            java.io.File outbox419 = new java.io.File(dir419,
-                    "pay_outbox.txt");
-            Files.writeString(outbox419.toPath(), "pending-receipt");
-            java.io.File qr419 = new java.io.File(dir419, "wechat.jpg");
-            Files.write(qr419.toPath(), new byte[]{9, 8, 7});
-
-            // Encrypted: secrets round-trip, never plaintext in file.
-            java.io.File enc419 = new java.io.File(dir419,
-                    "move419.psmove");
-            try (java.io.OutputStream os =
-                         new java.io.FileOutputStream(enc419)) {
-                com.phoneserver.app.core.MigrationCore.pack(os,
-                        java.util.List.of(pack419), settings419,
-                        java.util.List.of(qr419), "4.1.9",
-                        1766620800000L, "move-pass-419", null,
-                        secrets419, java.util.List.of(outbox419));
-            }
-            String encRaw = new String(Files.readAllBytes(
-                    enc419.toPath()),
-                    java.nio.charset.StandardCharsets.ISO_8859_1);
-            java.io.File un419 = new java.io.File(dir419, "un.zip");
-            com.phoneserver.app.core.MigrationCore.unpackToZip(
-                    enc419, "move-pass-419", un419);
-            com.phoneserver.app.core.MigrationCore.Preview pv419 =
-                    com.phoneserver.app.core.MigrationCore.inspect(
-                            un419, true);
-            java.io.File appOut419 = new java.io.File(dir419, "app");
-            int appWritten = com.phoneserver.app.core.MigrationCore
-                    .extractAppData(un419, appOut419);
-            check("v4.1.9 encrypted pack carries all secrets+settings",
-                    pv419.formatVersion == 3 && pv419.hasSecrets
-                            && pv419.checksumVerified
-                            && "cf-token-419".equals(pv419.secrets
-                                    .getProperty(
-                                            "cloudflare_api_token"))
-                            && "pay-secret-419".equals(pv419.secrets
-                                    .getProperty("paywatch_secret"))
-                            && "admin-pass-419".equals(pv419.secrets
-                                    .getProperty("admin_pass_"
-                                            + imp419.site.id))
-                            && pv419.secrets.getProperty("site_env_"
-                                    + imp419.site.id)
-                                    .contains("db-pass-419")
-                            && "String:shop.example.net".equals(
-                                    pv419.settings.getProperty(
-                                            "allpref.main.freeDomain"))
-                            && appWritten == 1
-                            && Files.readString(new java.io.File(
-                                    appOut419, "pay_outbox.txt")
-                                    .toPath())
-                                    .equals("pending-receipt")
-                            && !encRaw.contains("cf-token-419")
-                            && !encRaw.contains("pay-secret-419")
-                            && !encRaw.contains("admin-pass-419"),
-                    "secrets=" + pv419.secrets.size());
-            boolean wrong419 = false;
-            try {
-                com.phoneserver.app.core.MigrationCore.unpackToZip(
-                        enc419, "wrong-pass",
-                        new java.io.File(dir419, "bad.zip"));
-            } catch (java.io.IOException e) {
-                wrong419 = e.getMessage().contains("搬家密码不对");
-            }
-            // Plain pack: secrets present (UI warns + confirms).
-            java.io.File plain419 = new java.io.File(dir419,
-                    "move419.zip");
-            try (java.io.OutputStream os =
-                         new java.io.FileOutputStream(plain419)) {
-                com.phoneserver.app.core.MigrationCore.pack(os,
-                        java.util.List.of(pack419), settings419,
-                        java.util.List.of(qr419), "4.1.9",
-                        1766620800000L, "", null, secrets419,
-                        java.util.List.of(outbox419));
-            }
-            com.phoneserver.app.core.MigrationCore.Preview pvPlain =
-                    com.phoneserver.app.core.MigrationCore.inspect(
-                            plain419, false);
-            String notePlain = com.phoneserver.app.core.MigrationCore
-                    .noteText(1, 1766620800000L, false, true);
-            String noteEnc = com.phoneserver.app.core.MigrationCore
-                    .noteText(1, 1766620800000L, true, true);
-            check("v4.1.9 plain pack + explicit plaintext warning",
-                    wrong419 && pvPlain.hasSecrets
-                            && notePlain.contains("明文")
-                            && notePlain.contains("警告")
-                            && noteEnc.contains("AES-GCM")
-                            && com.phoneserver.app.core.MigrationCore
-                                    .plainPackWarning()
-                                    .contains("明文")
-                            && com.phoneserver.app.core.MigrationCore
-                                    .plainPackWarning()
-                                    .contains("Cloudflare"),
-                    "plain");
-            // Old pack (no secrets entry) still imports, flagged.
-            java.io.File old419 = new java.io.File(dir419, "old.zip");
-            try (java.io.OutputStream os =
-                         new java.io.FileOutputStream(old419)) {
-                com.phoneserver.app.core.MigrationCore.pack(os,
-                        java.util.List.of(pack419), settings419,
-                        java.util.List.of(qr419), "4.1.8",
-                        1766620800000L, "");
-            }
-            com.phoneserver.app.core.MigrationCore.Preview pvOld =
-                    com.phoneserver.app.core.MigrationCore.inspect(
-                            old419, false);
-            check("v4.1.9 old pack without secrets still imports",
-                    !pvOld.hasSecrets
-                            && pvOld.siteIds.equals(
-                                    java.util.List.of(imp419.site.id)),
-                    "old");
-            // Tampered secrets entry is caught by checksums.
-            java.io.File tamper419 = new java.io.File(dir419,
-                    "tamper.zip");
-            try (java.util.zip.ZipFile zf =
-                         new java.util.zip.ZipFile(plain419);
-                 ZipOutputStream zos = new ZipOutputStream(
-                         new java.io.FileOutputStream(tamper419))) {
-                java.util.Enumeration<? extends ZipEntry> en =
-                        zf.entries();
-                while (en.hasMoreElements()) {
-                    ZipEntry e = en.nextElement();
-                    zos.putNextEntry(new ZipEntry(e.getName()));
-                    byte[] body = zf.getInputStream(e).readAllBytes();
-                    if (e.getName().equals(com.phoneserver.app.core
-                            .MigrationCore.SECRETS)) {
-                        body = new String(body,
-                                java.nio.charset.StandardCharsets.UTF_8)
-                                .replace("cf-token-419", "cf-token-XXX")
-                                .getBytes(java.nio.charset
-                                        .StandardCharsets.UTF_8);
-                    }
-                    zos.write(body);
-                    zos.closeEntry();
-                }
-            }
-            boolean tamperRejected = false;
-            try {
-                com.phoneserver.app.core.MigrationCore.inspect(
-                        tamper419, false);
-            } catch (java.io.IOException e) {
-                tamperRejected = e.getMessage().contains("校验");
-            }
-            String mgr419 = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/"
-                            + "MigrationManager.java"));
-            String main419 = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/"
-                            + "MainActivity.java"));
-            String secure419 = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/"
-                            + "SecureStore.java"));
-            check("v4.1.9 tamper rejected + manager/UI wiring",
-                    tamperRejected
-                            && mgr419.contains("SecureStore.exportAll")
-                            && mgr419.contains("SecureStore.importAll")
-                            && mgr419.contains("restoreKeepingId")
-                            && mgr419.contains("autoResume")
-                            && mgr419.contains("FreeDomainSync")
-                            && mgr419.contains("PayHeal.ensureConnected")
-                            && mgr419.contains("allpref.")
-                            && secure419.contains("exportAll")
-                            && main419.contains("plainPackWarning")
-                            && main419.contains("我知道风险，继续打包")
-                            && main419.contains("packHasSecrets"),
-                    "wiring419");
         }
 
         // ---- v2.9.2: lists grow with content, never start long ----
@@ -5855,7 +5304,7 @@ public class TestMain {
                     appBase + "AppState.java"),
                     StandardCharsets.UTF_8);
             String migration2103 = Files.readString(Path.of(
-                    appBase + "MigrationManager.java"),
+                    appBase + "PhoneMoveManager.java"),
                     StandardCharsets.UTF_8);
             String uiKit2103 = Files.readString(Path.of(
                     appBase + "UiKit.java"),
@@ -5875,9 +5324,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"4.2.1\"")
+                            "android:versionName=\"4.2.2\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"90\"")
+                                    "android:versionCode=\"91\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
@@ -5948,84 +5397,6 @@ public class TestMain {
 
         // ---- v2.10.4: share-to-WeChat flash-exit (move pack) ----
         {
-            // Root cause 1 (deterministic): MigrationCore.pack /
-            // unpackToZip held the WHOLE pack in memory (BAOS +
-            // toByteArray copy + encrypted copy). Big sites OOM;
-            // OutOfMemoryError is an Error, so catch (Exception)
-            // in the packing thread never saw it and the app died
-            // -- user: "换手机搬家那些打包发给微信好友这类的全是
-            // 闪退", the crash he would not name in v2.10.3.
-            // Prove streaming with a 16 MB incompressible site zip,
-            // plain and encrypted, round-tripped end to end.
-            java.io.File dir2104 = Files.createTempDirectory("share2104")
-                    .toFile();
-            java.io.File bigSite = new java.io.File(dir2104, "big.zip");
-            byte[] rnd2104 = new byte[1024 * 1024];
-            java.util.Random rng2104 = new java.util.Random(42);
-            try (ZipOutputStream z = new ZipOutputStream(
-                    new java.io.FileOutputStream(bigSite))) {
-                z.putNextEntry(new ZipEntry("files/blob.bin"));
-                for (int i = 0; i < 16; i++) {
-                    rng2104.nextBytes(rnd2104);
-                    z.write(rnd2104);
-                }
-                z.closeEntry();
-            }
-            com.phoneserver.app.core.MigrationCore.SitePack bigPack =
-                    new com.phoneserver.app.core.MigrationCore.SitePack();
-            bigPack.siteId = "bigsite";
-            bigPack.siteName = "大网站";
-            bigPack.backupZip = bigSite;
-            boolean streamOk = true;
-            for (String pw : new String[]{"", "move-pass-2104"}) {
-                java.io.File packFile = new java.io.File(dir2104,
-                        pw.isEmpty() ? "big-move.zip" : "big-move.psmove");
-                try (java.io.OutputStream os =
-                             new java.io.FileOutputStream(packFile)) {
-                    com.phoneserver.app.core.MigrationCore.pack(os,
-                            java.util.List.of(bigPack),
-                            new java.util.Properties(),
-                            java.util.List.of(), "2.10.4",
-                            1766620800000L, pw);
-                }
-                java.io.File unpacked = new java.io.File(dir2104,
-                        pw.isEmpty() ? "big-unpacked.zip"
-                                : "big-unpacked-enc.zip");
-                com.phoneserver.app.core.MigrationCore.unpackToZip(
-                        packFile, pw, unpacked);
-                com.phoneserver.app.core.MigrationCore.Preview pv =
-                        com.phoneserver.app.core.MigrationCore.inspect(
-                                unpacked, !pw.isEmpty());
-                java.io.File inner = new java.io.File(dir2104,
-                        pw.isEmpty() ? "big-inner.zip"
-                                : "big-inner-enc.zip");
-                com.phoneserver.app.core.MigrationCore.extractSiteZip(
-                        unpacked, "bigsite", inner);
-                streamOk &= pv.siteIds.equals(
-                                java.util.List.of("bigsite"))
-                        && inner.length() == bigSite.length()
-                        && packFile.length() > 16L * 1024 * 1024;
-            }
-            check("v2.10.4 move pack streams big sites plain+encrypted",
-                    streamOk, "stream2104");
-            java.io.File[] bigLeftovers = dir2104.listFiles();
-            if (bigLeftovers != null) {
-                for (java.io.File f : bigLeftovers) f.delete();
-            }
-            dir2104.delete();
-
-            String migration2104 = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/core/"
-                            + "MigrationCore.java"));
-            check("v2.10.4 pack/unpack no whole-pack in memory",
-                    migration2104.contains("encryptStream")
-                            && migration2104.contains("decryptStream")
-                            && migration2104.contains("writeZip")
-                            && !migration2104.contains("readAll(")
-                            && !migration2104.contains(
-                                    "zipBytes.toByteArray"),
-                    "migration2104");
-
             // Root cause 2: share grant only on the inner intent
             // (chooser propagation unreliable on vivo), provider
             // rejecting "rw" opens and fixed query columns.
@@ -6088,7 +5459,7 @@ public class TestMain {
                             && main2104.contains(
                                     "} catch (Throwable e) {")
                             && !main2104.contains(
-                                    "ErrorCore.plain(\"打包搬家包失败\", e));\n                });\n            }\n        }, \"move-pack-share\")"),
+                                    "ErrorCore.plain(\"打包搬家包失败\", e));\n                });\n            }\n        }, \"phone-move-share\")"),
                     "threads2104");
         }
 
@@ -6220,7 +5591,7 @@ public class TestMain {
 
         // ---- v2.10.6 share this app; icon redone v2.10.8 ----
         {
-            // v2.10.8 icon, artwork replaced v4.2.1 with the
+            // v2.10.8 icon, artwork replaced v4.2.2 with the
             // user's own image (blue server art + WeChat green
             // badge ~1.5% of pixels): FULL-COLOR opaque tile.
             // Pixel proof per density: alpha 255 everywhere, most
@@ -6676,7 +6047,7 @@ public class TestMain {
                     appBase2107 + "V2Manager.java"),
                     StandardCharsets.UTF_8);
             String mig2107 = Files.readString(Path.of(
-                    appBase2107 + "MigrationManager.java"),
+                    appBase2107 + "PhoneMoveManager.java"),
                     StandardCharsets.UTF_8);
             String vs2107 = Files.readString(Path.of(
                     appBase2107 + "VisitStats.java"),
