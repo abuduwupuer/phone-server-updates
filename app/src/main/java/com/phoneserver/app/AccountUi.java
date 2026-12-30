@@ -217,6 +217,9 @@ public final class AccountUi {
         et.setInputType(inputType);
         et.setSingleLine(true);
         UiKit.styleInput(activity, et);
+        if ((inputType & InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0) {
+            UiKit.addSecretEye(activity, et);
+        }
         formBox.addView(et);
         return et;
     }
@@ -372,8 +375,8 @@ public final class AccountUi {
         box.addView(answerEt);
         EditText newEt = new EditText(activity);
         newEt.setHint("新密码（至少 6 位）");
-        newEt.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        newEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(activity, newEt);
         UiKit.styleInput(activity, newEt);
         box.addView(newEt);
         TextView warn = UiKit.label(activity,
@@ -421,14 +424,14 @@ public final class AccountUi {
         box.addView(note);
         EditText pwEt = new EditText(activity);
         pwEt.setHint("应用锁密码（至少 6 位）");
-        pwEt.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pwEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(activity, pwEt);
         UiKit.styleInput(activity, pwEt);
         box.addView(pwEt);
         EditText confirmEt = new EditText(activity);
         confirmEt.setHint("再填一次密码");
-        confirmEt.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        confirmEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(activity, confirmEt);
         UiKit.styleInput(activity, confirmEt);
         box.addView(confirmEt);
         String[] question = {AccountCore.RECOVERY_QUESTIONS[0]};
@@ -486,8 +489,8 @@ public final class AccountUi {
         box.addView(msg);
         EditText pwEt = new EditText(activity);
         pwEt.setHint("应用锁密码");
-        pwEt.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pwEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(activity, pwEt);
         UiKit.styleInput(activity, pwEt);
         box.addView(pwEt);
         new AlertDialog.Builder(activity)
@@ -519,20 +522,20 @@ public final class AccountUi {
         box.setPadding(pad, UiKit.dp(activity, 8), pad, 0);
         EditText oldEt = new EditText(activity);
         oldEt.setHint("现在的密码");
-        oldEt.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        oldEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(activity, oldEt);
         UiKit.styleInput(activity, oldEt);
         box.addView(oldEt);
         EditText newEt = new EditText(activity);
         newEt.setHint("新密码（至少 6 位）");
-        newEt.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        newEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(activity, newEt);
         UiKit.styleInput(activity, newEt);
         box.addView(newEt);
         EditText confirmEt = new EditText(activity);
         confirmEt.setHint("再填一次新密码");
-        confirmEt.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        confirmEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(activity, confirmEt);
         UiKit.styleInput(activity, confirmEt);
         box.addView(confirmEt);
         new AlertDialog.Builder(activity)
