@@ -58,7 +58,7 @@ public final class PayWatchService extends NotificationListenerService {
                     && !PayWatchCore.PKG_ALIPAY.equals(pkg)) {
                 return;
             }
-            PayWatch.noteHeard(pkg);
+            PayWatch.noteHeard(this, pkg);
             Notification n = sbn.getNotification();
             if (n == null || n.extras == null) return;
             // Group-summary notifications repeat the children's
@@ -96,9 +96,19 @@ public final class PayWatchService extends NotificationListenerService {
                     if (l != null) text.append(' ').append(l);
                 }
             }
-            PayWatchCore.Receipt receipt =
-                    PayWatchCore.parse(pkg, title, text.toString());
-            if (receipt == null) return;
+            // v5.4.1: diagnose instead of silently dropping, so
+            // the page can say why nothing was detected. Ordinary
+            // chat is heard-but-not-arrival, not a parse failure.
+            PayWatchCore.Diagnosis diag =
+                    PayWatchCore.diagnose(pkg, title, text.toString());
+            if (!diag.ok()) {
+                if (!diag.ordinary()) {
+                    PayWatch.noteParseFail(this, pkg, diag.reason);
+                }
+                return;
+            }
+            PayWatchCore.Receipt receipt = diag.receipt;
+            PayWatch.noteParsed(this, receipt);
             // Persist first, deliver async: the event id derives
             // from this notification's key + post time, so a
             // system re-post is the same event while a second
