@@ -44,6 +44,9 @@ public final class AiButler2Core {
         add("net.inspect","网络","检查公网/域名状态",Risk.LOW,true,"隧道、固定域名、HTTPS 状态");
         add("net.tunnel_on","网络","开启公网通道",Risk.MEDIUM,true,"自动选无警告通道优先");
         add("pay.inspect","收款","收款接入诊断",Risk.LOW,true,"区分静态码与商户接口，检查监听");
+        add("code.edit_preview","源码","AI 编辑源码生成预览",Risk.LOW,true,"只生成预览不写文件；含密钥文件不发送");
+        add("code.edit_apply","源码","确认后应用 AI 改动",Risk.MEDIUM,true,"整站备份+逐文件留底，应用后测首页，500自动回滚");
+        add("code.edit_rollback","源码","回滚上次 AI 改动",Risk.MEDIUM,true,"恢复改动前文件，删除新建文件");
         add("ops.patrol","运维","立即巡检",Risk.LOW,true,"本地规则优先，不调用 AI");
         add("ops.backup","运维","自动备份",Risk.MEDIUM,true,"网站快照");
         add("site.delete","网站","删除网站",Risk.HIGH,false,"高风险：管家不自动执行，请手动操作");
