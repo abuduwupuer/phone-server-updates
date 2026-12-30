@@ -11,9 +11,9 @@ public class TestAiEdit {
     public static void main(String[] args) throws Exception {
         String manifest = new String(Files.readAllBytes(
             Paths.get("app/src/main/AndroidManifest.xml")), "UTF-8");
-        check("version 6.2.1/112",
-            manifest.contains("android:versionName=\"6.2.1\"")
-            && manifest.contains("android:versionCode=\"112\""));
+        check("version 6.3.0/113",
+            manifest.contains("android:versionName=\"6.3.0\"")
+            && manifest.contains("android:versionCode=\"113\""));
 
         // path safety
         check("path ok",AiEditCore.pathError("index.php").isEmpty() && AiEditCore.pathError("assets/style.css").isEmpty());
