@@ -14,15 +14,15 @@ import java.util.TimeZone;
  * 静态文件。一个人打开一个页面只算 1 次左右，而不是把页面里
  * 每张图片、每个 CSS/JS 都算一次。APP 自己的探活（健康检查、
  * 首页预热、本机自检，User-Agent 以 PhoneServer-Health /
- * PhoneServer-Prewarm / PhoneServer-SelfCheck 开头）和收款回调
- * （/api/vmq_notify.php）不计，免得数字虚高。HEAD/OPTIONS
+ * PhoneServer-Prewarm / PhoneServer-SelfCheck 开头）和回调
+ * 接口（网站自己的回调路径）不计，免得数字虚高。HEAD/OPTIONS
  * （探活与跨域预检）不计。
  *
  * v3.7.0 口径收紧（监控真实性）：只数真正打开的页面——状态码
  * 2xx/3xx 才算，401 输密码页、404、5xx 出错页都不算访问；
  * 并按来源拆外部（外网通道/局域网访客）与本机（自己在手机
  * 上打开），首页大数字是外部访问，本机单独小字标注，不再
- * 把自己预览和顾客访问混成一个数。
+ * 把自己预览和外部访问混成一个数。
  *
  * 计数状态：今日（本地日期，跨天清零）+ 总共（一直累计），
  * 外加外部引擎 access.log 的已读偏移。偏移和计数存在同一份
@@ -48,8 +48,8 @@ public final class VisitStatsCore {
             "phoneserver-selfcheck",
     };
 
-    /** 收款回调是 APP 自己打给商城的，不是访客。 */
-    public static final String PAY_CALLBACK_PATH = "/api/vmq_notify.php";
+    /** 回调接口不是访客打开的页面，不计访问。 */
+    public static final String CALLBACK_PATH = "/api/vmq_notify.php";
 
     /**
      * Does this request count as one visit? Same rule for the
@@ -74,8 +74,8 @@ public final class VisitStatsCore {
         String path = pathOnly(rawPath);
         if (path.isEmpty()) return false;
         String lower = path.toLowerCase(Locale.ROOT);
-        if (lower.equals(PAY_CALLBACK_PATH)
-                || lower.endsWith(PAY_CALLBACK_PATH)) {
+        if (lower.equals(CALLBACK_PATH)
+                || lower.endsWith(CALLBACK_PATH)) {
             return false;
         }
         if (lower.endsWith("/robots.txt") || lower.equals("/robots.txt")
