@@ -9,11 +9,11 @@
 | 安卓手机 | `phone-server-debug.apk` | 手机版安装包，装到安卓手机上用 |
 | Windows 64 位电脑 | `PhoneServer-Windows.exe` | 电脑版程序，双击运行，不用安装 |
 | 看手机版源码 | `phone-server-source-v4.2.7.zip` | Android 源码包 |
-| 看电脑版源码 | `phone-server-windows-source-v2.3.0.zip` 或仓库 `windows/` 目录 | Go 源码 |
+| 看电脑版源码 | `phone-server-windows-source-v2.4.0.zip` 或仓库 `windows/` 目录 | Go 源码 |
 
-电脑版最新版 exe 和源码在 [windows-v2.3.0](https://github.com/abuduwupuer/phone-server-updates/releases/tag/windows-v2.3.0) 预发布里。四个文件都在 [open-source-2026-12-30](https://github.com/abuduwupuer/phone-server-updates/releases/tag/open-source-2026-12-30) 预发布里。手机版最新正式版 APK 也在 [Releases](https://github.com/abuduwupuer/phone-server-updates/releases) 的最新版本（如 v4.2.7）里；那里的 `manifest.json` 是 APP 自动更新清单，普通用户不用下载。
+电脑版最新版 exe 和源码在 [windows-v2.4.0](https://github.com/abuduwupuer/phone-server-updates/releases/tag/windows-v2.4.0) 预发布里。四个文件都在 [open-source-2026-12-30](https://github.com/abuduwupuer/phone-server-updates/releases/tag/open-source-2026-12-30) 预发布里。手机版最新正式版 APK 也在 [Releases](https://github.com/abuduwupuer/phone-server-updates/releases) 的最新版本（如 v4.2.7）里；那里的 `manifest.json` 是 APP 自动更新清单，普通用户不用下载。
 
-## 📱 手机版（Android）v4.2.7
+## 手机版（Android）v4.2.7
 
 网站跑在安卓手机里，适合只有手机、想在手机上开网站/商城的人。
 
@@ -29,7 +29,7 @@
 
 源码说明：源码包排除签名文件、密钥、令牌、模板数据库与大型预置二进制，不能单独复现官方 APK；官方 APK 以 Release 文件为准。
 
-## 💻 电脑版（Windows）v2.3.0
+## 电脑版（Windows）v2.4.0
 
 网站跑在 Windows 电脑里，单文件程序，适合有电脑的人。
 
@@ -42,7 +42,7 @@
 - 可上传微信/支付宝收款码供顾客扫码；电脑收不到到账通知，**没有**付款自动确认，需要自动确认请用手机版。
 - 单站备份下载；全部数据设密码加密导出/导入恢复；可设管理密码和网站访问密码。
 - 数据保存在程序旁的 `PhoneServerData` 文件夹。
-- 自然专业界面（纯色背景、白色卡片）；「设置」页可切换界面语言（中文 / English / 日本語）和深浅，立即生效并记住。
+- 玻璃界面加流动光晕背景；「设置」页可切换界面语言（中文 / English / 日本語），也可改深浅、颜色主题、流动动画开关和速度，立即生效并记住。功能旁边不放表情符号。
 
 源码说明：电脑版源码在仓库 `windows/` 目录（`main.go`、`ui.go`、`go.mod`、`使用说明.txt`），仅用 Go 标准库。
 
