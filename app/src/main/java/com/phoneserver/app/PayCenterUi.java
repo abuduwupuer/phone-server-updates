@@ -13,7 +13,9 @@ import com.phoneserver.app.core.DashboardCore;
 import com.phoneserver.app.core.PayAnalyticsCore;
 import com.phoneserver.app.core.PayOutboxCore;
 import com.phoneserver.app.core.PayHealCore;
+import com.phoneserver.app.core.EpayCore;
 import com.phoneserver.app.core.PayQrCore;
+import com.phoneserver.app.core.PayWatchCore;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -47,6 +49,7 @@ public final class PayCenterUi {
     private LinearLayout listBox;
     private TextView listenerText;
     private TextView essentialText;
+    private TextView epayText;
     private TextView logText;
     private int filter = PayAnalyticsCore.FILTER_ALL;
     private String lastSig = "";
@@ -81,6 +84,74 @@ public final class PayCenterUi {
                         + "连接断了 APP 会自己修复；上面有按钮时点一下，"
                         + "它自己开好，实在修不了才让你去系统设置。"
                         + "今天的钱只算自动确认的，你手动确认的不算进来。");
+
+        // v5.2.0: two-step setup + 易支付 parameters to copy
+        // into the shop backend's 支付通道 page.
+        LinearLayout epayCard = UiKit.card(activity, root,
+                "收款开通：就两步");
+        epayText = UiKit.label(activity, "", 14.5f, false,
+                UiKit.textPrimary(activity));
+        epayText.setSingleLine(false);
+        epayText.setPadding(0, dp(8), 0, 0);
+        epayCard.addView(epayText);
+        Button step1Btn = UiKit.smallButton(activity,
+                "第一步：开通到账通知检测");
+        step1Btn.setSingleLine(false);
+        step1Btn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        step1Btn.setOnClickListener(v -> PayHeal.autoFix(activity,
+                () -> { lastSig = ""; refresh(); }));
+        epayCard.addView(step1Btn);
+        Button step2Btn = UiKit.smallButton(activity,
+                "第二步：上传微信 / 支付宝收款码");
+        step2Btn.setSingleLine(false);
+        step2Btn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        step2Btn.setOnClickListener(v -> PayWatchUi.show(activity));
+        epayCard.addView(step2Btn);
+        TextView epayHint = UiKit.label(activity,
+                "两步都好后，点下面复制，填到网站后台「支付通道 → "
+                        + "添加通道」里：驱动选易支付(彩虹)，其余照抄。"
+                        + "填完顾客付款就直接走你的收款码，"
+                        + "到账立刻自动确认，不用经过别人平台。",
+                13.5f, false, UiKit.textMuted(activity));
+        epayHint.setSingleLine(false);
+        epayHint.setPadding(0, dp(8), 0, 0);
+        epayCard.addView(epayHint);
+        Button copyAllBtn = UiKit.bigButton(activity,
+                "一键复制全部参数", UiKit.primaryFill(activity));
+        copyAllBtn.setSingleLine(false);
+        copyAllBtn.setOnClickListener(v -> {
+            UiKit.copyText(activity, "易支付参数",
+                    PayEpay.allParamsText(activity));
+            UiKit.toast(activity, "已复制，去网站后台粘贴对照填写");
+        });
+        epayCard.addView(copyAllBtn);
+        String[][] epayRows = {
+                {"复制 API地址", "api"},
+                {"复制 商户ID", "pid"},
+                {"复制 商户密钥", "key"},
+                {"复制 支付类型 alipay", "type"}};
+        LinearLayout epayRow = UiKit.row(activity);
+        for (String[] r : epayRows) {
+            Button b = UiKit.smallButton(activity, r[0]);
+            b.setSingleLine(false);
+            b.setOnClickListener(v -> {
+                String val;
+                switch (r[1]) {
+                    case "api": val = PayEpay.apiBase(activity); break;
+                    case "pid": val = PayEpay.pid(activity); break;
+                    case "key": val = PayEpay.key(activity); break;
+                    default: val = EpayCore.TYPE_ALIPAY; break;
+                }
+                UiKit.copyText(activity, r[0], val);
+                UiKit.toast(activity, "已复制：" + r[0].substring(3));
+            });
+            epayRow.addView(b);
+        }
+        epayCard.addView(epayRow);
 
         // 2) Anything waiting for the user, before the numbers.
         LinearLayout pendingCard = UiKit.card(activity, root,
@@ -272,7 +343,9 @@ public final class PayCenterUi {
                             PaySetupCheck.doneStates(activity),
                             PaySetupCheck.skippedStates(activity))
                             .size())
-                    .append('|').append(PayWatch.records(activity).size());
+                    .append('|').append(PayWatch.records(activity).size())
+                    .append(PayWatch.hasQr(activity, "wechat"))
+                    .append(PayWatch.hasQr(activity, "alipay"));
             for (PayOutboxCore.Event e : events) {
                 sig.append('|').append(e.id).append(e.state);
             }
@@ -482,6 +555,29 @@ public final class PayCenterUi {
         for (int i = 0; i < steps.size(); i++) {
             es.append("\n").append(i + 1).append(". ")
                     .append(steps.get(i).label);
+        }
+        if (epayText != null) {
+            boolean step1 = PayWatch.enabled(activity)
+                    && PayWatch.notificationAccessGranted(activity)
+                    && PayWatch.listenerConnected();
+            boolean wx = PayWatch.hasQr(activity,
+                    PayWatchCore.CHANNEL_WECHAT);
+            boolean ali = PayWatch.hasQr(activity,
+                    PayWatchCore.CHANNEL_ALIPAY);
+            UiKit.setTextIfChanged(epayText,
+                    EpayCore.stepLine(step1,
+                            "第一步 开通到账通知检测"
+                                    + (step1 ? "（已开通）"
+                                            : "（点下面按钮开通）"))
+                    + "\n" + EpayCore.stepLine(wx || ali,
+                            "第二步 上传收款码（微信"
+                                    + (wx ? "已传" : "未传") + " · 支付宝"
+                                    + (ali ? "已传" : "未传") + "）")
+                    + "\n驱动：易支付(彩虹)"
+                    + "\nAPI地址：" + PayEpay.apiBase(activity)
+                    + "\n商户ID：" + PayEpay.pid(activity)
+                    + "\n商户密钥：点下面按钮复制（别发给别人）"
+                    + "\n支付类型：alipay（微信填 wxpay）");
         }
         if (essentialText != null) {
             UiKit.setTextIfChanged(essentialText, es.toString());
