@@ -274,9 +274,6 @@ public final class CapabilityCore {
     /** Only templates that really deploy from this app. */
     public static List<Template> templates() {
         List<Template> out = new ArrayList<>();
-        out.add(new Template("faka", "发卡商城（免填预配置）",
-                "内置模板，装好不用填数据库；管理员初始密码登录后立刻改，"
-                        + "不要把模板包外发。", true));
         out.add(new Template("php-blank", "空白 PHP 网站",
                 "生成一个最小 PHP 首页，适合自己写代码或再上传源码。", true));
         out.add(new Template("static-blank", "空白静态网站",
@@ -312,7 +309,6 @@ public final class CapabilityCore {
         public long visits1h;
         public long visits24h;
         public long visits7d;
-        public long pay24h;
         public long channel24h;
         public long anomaly24h;
     }
@@ -328,8 +324,6 @@ public final class CapabilityCore {
                 HistoryCore.VISIT, nowMs - 24L * 3600_000L);
         t.visits7d = HistoryCore.countSince(historyLines,
                 HistoryCore.VISIT, nowMs - 7L * 24 * 3600_000L);
-        t.pay24h = HistoryCore.countSince(historyLines,
-                HistoryCore.PAY, nowMs - 24L * 3600_000L);
         t.channel24h = HistoryCore.countSince(historyLines,
                 HistoryCore.CHANNEL, nowMs - 24L * 3600_000L);
         t.anomaly24h = HistoryCore.countSince(historyLines,
