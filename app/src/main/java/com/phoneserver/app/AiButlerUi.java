@@ -217,8 +217,8 @@ public final class AiButlerUi {
         boolean hasKey = SecureStore.has(activity,
                 SecureStore.AI_BUTLER_KEY);
         EditText keyInput = input(activity,
-                hasKey ? "密钥已保存（不显示，留空=不改）"
-                        : "API 密钥（加密保存，不显示）",
+                hasKey ? "密钥已保存（点右眼显示，留空=不改）"
+                        : "API 密钥（加密保存）",
                 "", true);
         root.addView(fieldLabel(activity, "API 密钥"));
         root.addView(keyInput);
@@ -266,8 +266,8 @@ public final class AiButlerUi {
             boolean nowHas = SecureStore.has(activity,
                     SecureStore.AI_BUTLER_KEY);
             keyInput.setHint(nowHas
-                    ? "密钥已保存（不显示，留空=不改）"
-                    : "API 密钥（加密保存，不显示）");
+                    ? "密钥已保存（点右眼显示，留空=不改）"
+                    : "API 密钥（加密保存）");
             cfgStatus.setText(nowHas
                     ? "已保存。密钥用手机 Keystore 加密，不会回显。"
                     : "已保存地址和模型名（没填密钥）。");
@@ -276,7 +276,7 @@ public final class AiButlerUi {
         clearKeyBtn.setOnClickListener(v -> {
             SecureStore.remove(activity, SecureStore.AI_BUTLER_KEY);
             keyInput.setText("");
-            keyInput.setHint("API 密钥（加密保存，不显示）");
+            keyInput.setHint("API 密钥（加密保存）");
             cfgStatus.setText("密钥已清除。本地规则诊断不受影响。");
             UiKit.toast(activity, "密钥已清除。");
         });
@@ -319,6 +319,8 @@ public final class AiButlerUi {
                     | InputType.TYPE_TEXT_VARIATION_URI);
         }
         UiKit.styleInput(a, et);
+        if (password) UiKit.addSecretEye(a, et,
+                () -> SecureStore.get(a, SecureStore.AI_BUTLER_KEY));
         return et;
     }
 
