@@ -56,7 +56,7 @@ public final class PayOutboxCore {
     }
 
     /** Hard retry budget before an event waits for a human. */
-    public static final int MAX_ATTEMPTS = 16;
+    public static final int MAX_ATTEMPTS = 28;
     /** A SENDING event older than this is assumed crashed. */
     public static final long SENDING_STALE_MS = 120_000L;
     /** Terminal events kept on disk for the manual-entry list. */
@@ -186,10 +186,20 @@ public final class PayOutboxCore {
      * enough for the site / phone to come back, short enough
      * that a human entry appears the same day.
      */
+    // v5.1.1: fast early retries. The old 5s-doubling schedule
+    // reached minutes within a few transient failures (PHP busy
+    // serving the checkout page), so a paid order could sit
+    // unconfirmed for 10 minutes. Now the first minute retries
+    // every few seconds, then stretches out; budget raised so
+    // total coverage stays hours.
+    private static final long[] BACKOFF_MS = {
+            1_000L, 2_000L, 3_000L, 5_000L, 8_000L, 13_000L,
+            21_000L, 34_000L, 55_000L, 90_000L, 150_000L,
+            240_000L, 300_000L};
     public static long backoffMs(int failedAttempts) {
         if (failedAttempts <= 0) return 0;
-        long ms = 5_000L << Math.min(failedAttempts - 1, 10);
-        return Math.min(ms, 30L * 60_000L);
+        return BACKOFF_MS[Math.min(failedAttempts - 1,
+                BACKOFF_MS.length - 1)];
     }
 
     /** Due to be (re)sent at {@code nowMs}? */
