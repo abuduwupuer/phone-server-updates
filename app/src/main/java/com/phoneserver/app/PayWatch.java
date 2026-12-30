@@ -552,12 +552,18 @@ public final class PayWatch {
 
     private static boolean compressToJpeg(File raw, File dest,
                                           int srcW, int srcH) {
+        return compressToJpeg(raw, dest, srcW, srcH,
+                PayQrCore.MAX_STORED_DIMENSION,
+                PayQrCore.COMPRESSED_TARGET_BYTES);
+    }
+    private static boolean compressToJpeg(File raw, File dest,
+            int srcW, int srcH, int maxDim, long targetBytes) {
         Bitmap bmp = decodeMulti(raw, srcW, srcH);
         if (bmp == null) return false;
         try {
             bmp = applyExifRotation(raw, bmp);
             int[] dim = PayQrCore.scaledDimensions(
-                    bmp.getWidth(), bmp.getHeight());
+                    bmp.getWidth(), bmp.getHeight(), maxDim);
             if (dim[0] != bmp.getWidth()
                     || dim[1] != bmp.getHeight()) {
                 Bitmap scaled = Bitmap.createScaledBitmap(
@@ -578,8 +584,7 @@ public final class PayWatch {
                 } catch (IOException e) {
                     return false;
                 }
-                if (dest.length()
-                        <= PayQrCore.COMPRESSED_TARGET_BYTES) {
+                if (dest.length() <= targetBytes) {
                     return true;
                 }
             }
@@ -729,9 +734,26 @@ public final class PayWatch {
             return "";
         }
         String ext = PayQrCore.extForFileName(src.getName());
+        // v5.1.1: customers fetch this image through the tunnel;
+        // a multi-MB original screenshot made the QR crawl. Sync
+        // a small (<=900px JPEG) copy to the site, keep the
+        // original in the APP untouched.
+        File small = null;
+        if (src.length() > 300L * 1024) {
+            small = new File(dir, channel + "_small.jpg.tmp");
+            int[] b = probeBounds(src);
+            if (!compressToJpeg(src, small, b[0], b[1], 900, 200L * 1024)
+                    || small.length() == 0
+                    || small.length() >= src.length()) {
+                small.delete(); small = null;
+            } else {
+                ext = "jpg";
+            }
+        }
         String name = PayQrCore.siteFileName(channel, ext);
         File tmp = new File(dir, name + ".tmp");
-        try (InputStream in = new FileInputStream(src);
+        try (InputStream in = new FileInputStream(
+                    small != null ? small : src);
              OutputStream os = new FileOutputStream(tmp)) {
             byte[] buf = new byte[16384];
             int n;
@@ -739,6 +761,8 @@ public final class PayWatch {
         } catch (IOException e) {
             tmp.delete();
             throw e;
+        } finally {
+            if (small != null) small.delete();
         }
         deleteSiteVariants(dir, channel, name);
         File dest = new File(dir, name);
@@ -1044,20 +1068,20 @@ public final class PayWatch {
         if (!ServerService.isRunning()) {
             updateEvent(app, event.id, e -> PayOutboxCore.defer(e,
                     "网站还没启动，启动后自动补发确认",
-                    System.currentTimeMillis(), 60_000L));
+                    System.currentTimeMillis(), 15_000L));
             return;
         }
         if (boundSiteMissing(app)) {
             updateEvent(app, event.id, e -> PayOutboxCore.defer(e,
                     boundSiteMissingLine(app),
-                    System.currentTimeMillis(), 5L * 60_000L));
+                    System.currentTimeMillis(), 30_000L));
             warnOnce(app, event, boundSiteMissingLine(app));
             return;
         }
         if (secret(app).isEmpty()) {
             updateEvent(app, event.id, e -> PayOutboxCore.defer(e,
                     "还没生成密钥，先在收款中心里生成并填到商城后台",
-                    System.currentTimeMillis(), 5L * 60_000L));
+                    System.currentTimeMillis(), 30_000L));
             warnOnce(app, event,
                     "还没生成密钥，填好后会自动补发确认");
             return;
@@ -1550,17 +1574,30 @@ public final class PayWatch {
         String url = "http://127.0.0.1:" + port
                 + PayWatchCore.CALLBACK_PATH;
         long ts = System.currentTimeMillis() / 1000L;
-        String bodyV2 = PayWatchCore.callbackBodyV2(secret, channel,
-                amountCents, ts, nonce, test, eventId);
+        // v5.1.1: once a shop proved it only speaks the legacy
+        // signature, send legacy first - one POST instead of two
+        // on every receipt.
+        boolean legacyFirst = AppState.safeString(ctx,
+                "pay_legacy_shop", "").equals(url);
+        String bodyV2 = legacyFirst
+                ? PayWatchCore.callbackBody(secret, channel,
+                        amountCents, ts, nonce, test)
+                : PayWatchCore.callbackBodyV2(secret, channel,
+                        amountCents, ts, nonce, test, eventId);
         try {
             String resp = httpPost(url, bodyV2);
-            if (resp != null && resp.contains("bad_sign")) {
+            if (!legacyFirst && resp != null
+                    && resp.contains("bad_sign")) {
                 // Old-template shop (or wrong secret): one legacy
                 // attempt distinguishes the two.
                 long ts2 = System.currentTimeMillis() / 1000L;
                 String legacy = PayWatchCore.callbackBody(secret,
                         channel, amountCents, ts2, nonce, test);
                 resp = httpPost(url, legacy);
+                if (resp == null || !resp.contains("bad_sign")) {
+                    AppState.prefs(ctx).edit().putString(
+                            "pay_legacy_shop", url).apply();
+                }
             }
             PayOutboxCore.Outcome outcome =
                     PayOutboxCore.classify(resp);
@@ -1648,8 +1685,8 @@ public final class PayWatch {
         HttpURLConnection conn =
                 (HttpURLConnection) new URL(url).openConnection();
         conn.setRequestMethod("POST");
-        conn.setConnectTimeout(4000);
-        conn.setReadTimeout(6000);
+        conn.setConnectTimeout(1500);
+        conn.setReadTimeout(4000);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type",
                 "application/x-www-form-urlencoded; charset=utf-8");
