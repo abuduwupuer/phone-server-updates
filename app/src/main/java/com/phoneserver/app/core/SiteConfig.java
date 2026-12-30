@@ -33,7 +33,8 @@ public final class SiteConfig {
     public String cronScript = "";       // e.g. cron.php, empty = off
     public int cronIntervalMin = 0;      // 0 = off
     // ---- v2.0 ----
-    public String phpVersion = "8.3";    // PhpVersionCore id
+    public String phpVersion = PhpVersionCore.DEFAULT_ID; // 8.3 default
+    public boolean phpDefault83Migrated = false;
     public int sitePort = 0;             // 0 = main port only
     public String siteDomain = "";       // Host binding for multi-site
     // ---- v2.3 Java ----
@@ -90,7 +91,17 @@ public final class SiteConfig {
                 ? CronCore.normalizeScript(cron) : "";
         c.cronIntervalMin = CronCore.sanitizeIntervalMin(
                 clampInt(p.getProperty("cronIntervalMin"), 0, 0, 7 * 24 * 60));
-        c.phpVersion = PhpVersionCore.sanitize(p.getProperty("phpVersion", "8.3"));
+        c.phpVersion = PhpVersionCore.sanitize(p.getProperty("phpVersion", PhpVersionCore.DEFAULT_ID));
+        c.phpDefault83Migrated = Boolean.parseBoolean(p.getProperty("phpDefault83Migrated", "false"));
+        // v4.3.0: PHP 8.3 is the default. Sites stuck on 7.3/7.4 from
+        // older auto-detection are moved up once; a later manual choice
+        // of an old version is kept (flag saved with the config).
+        if (!c.phpDefault83Migrated) {
+            if ("7.3".equals(c.phpVersion) || "7.4".equals(c.phpVersion)) {
+                c.phpVersion = PhpVersionCore.DEFAULT_ID;
+            }
+            c.phpDefault83Migrated = true;
+        }
         c.sitePort = clampInt(p.getProperty("sitePort"), 0, 0, 65535);
         if (c.sitePort > 0 && c.sitePort < 1024) c.sitePort = 0;
         String dom = p.getProperty("siteDomain", "").trim().toLowerCase(java.util.Locale.ROOT);
@@ -128,6 +139,7 @@ public final class SiteConfig {
         p.setProperty("cronIntervalMin",
                 String.valueOf(CronCore.sanitizeIntervalMin(cronIntervalMin)));
         p.setProperty("phpVersion", PhpVersionCore.sanitize(phpVersion));
+        p.setProperty("phpDefault83Migrated", String.valueOf(phpDefault83Migrated));
         p.setProperty("sitePort", String.valueOf(sitePort));
         p.setProperty("siteDomain", siteDomain == null ? "" : siteDomain);
         p.setProperty("javaMirror", javaMirror == null ? "aliyun" : javaMirror);
