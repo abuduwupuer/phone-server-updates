@@ -13,6 +13,7 @@ import com.phoneserver.app.core.DashboardCore;
 import com.phoneserver.app.core.PayAnalyticsCore;
 import com.phoneserver.app.core.PayOutboxCore;
 import com.phoneserver.app.core.PayHealCore;
+import com.phoneserver.app.core.EpayAccessCore;
 import com.phoneserver.app.core.EpayCore;
 import com.phoneserver.app.core.PayQrCore;
 import com.phoneserver.app.core.PayWatchCore;
@@ -50,6 +51,10 @@ public final class PayCenterUi {
     private TextView listenerText;
     private TextView essentialText;
     private TextView epayText;
+    private LinearLayout accessBox;
+    private TextView accessTestText;
+    private boolean accessOpen;
+    private boolean showKey;
     private TextView logText;
     private int filter = PayAnalyticsCore.FILTER_ALL;
     private String lastSig = "";
@@ -120,38 +125,29 @@ public final class PayCenterUi {
         epayHint.setSingleLine(false);
         epayHint.setPadding(0, dp(8), 0, 0);
         epayCard.addView(epayHint);
-        Button copyAllBtn = UiKit.bigButton(activity,
-                "一键复制全部参数", UiKit.primaryFill(activity));
-        copyAllBtn.setSingleLine(false);
-        copyAllBtn.setOnClickListener(v -> {
-            UiKit.copyText(activity, "易支付参数",
-                    PayEpay.allParamsText(activity));
-            UiKit.toast(activity, "已复制，去网站后台粘贴对照填写");
+        // v5.4.0: generate the two channels' access material
+        // to copy into the shop backend, with real tests.
+        Button genBtn = UiKit.bigButton(activity,
+                "生成网站支付接入资料", UiKit.primaryFill(activity));
+        genBtn.setSingleLine(false);
+        genBtn.setOnClickListener(v -> {
+            accessOpen = !accessOpen;
+            accessBox.setVisibility(accessOpen
+                    ? View.VISIBLE : View.GONE);
+            if (accessOpen) renderAccess();
         });
-        epayCard.addView(copyAllBtn);
-        String[][] epayRows = {
-                {"复制 API地址", "api"},
-                {"复制 商户ID", "pid"},
-                {"复制 商户密钥", "key"},
-                {"复制 支付类型 alipay", "type"}};
-        LinearLayout epayRow = UiKit.row(activity);
-        for (String[] r : epayRows) {
-            Button b = UiKit.smallButton(activity, r[0]);
-            b.setSingleLine(false);
-            b.setOnClickListener(v -> {
-                String val;
-                switch (r[1]) {
-                    case "api": val = PayEpay.apiBase(activity); break;
-                    case "pid": val = PayEpay.pid(activity); break;
-                    case "key": val = PayEpay.key(activity); break;
-                    default: val = EpayCore.TYPE_ALIPAY; break;
-                }
-                UiKit.copyText(activity, r[0], val);
-                UiKit.toast(activity, "已复制：" + r[0].substring(3));
-            });
-            epayRow.addView(b);
-        }
-        epayCard.addView(epayRow);
+        epayCard.addView(genBtn);
+        accessBox = new LinearLayout(activity);
+        accessBox.setOrientation(LinearLayout.VERTICAL);
+        accessBox.setVisibility(View.GONE);
+        epayCard.addView(accessBox);
+        accessTestText = UiKit.label(activity, "", 13.5f, false,
+                UiKit.textPrimary(activity));
+        accessTestText.setSingleLine(false);
+        accessTestText.setTextIsSelectable(true);
+        accessTestText.setPadding(0, dp(8), 0, 0);
+        accessTestText.setVisibility(View.GONE);
+        epayCard.addView(accessTestText);
 
         // 2) Anything waiting for the user, before the numbers.
         LinearLayout pendingCard = UiKit.card(activity, root,
@@ -389,6 +385,7 @@ public final class PayCenterUi {
             UiKit.setTextIfChanged(todayDetail,
                     "今天自动确认 " + today.count + " 笔"
                             + "（人工确认不计入）\n" + split);
+            if (accessOpen) renderAccess();
             renderTrend(events);
             renderList(events);
             renderState();
@@ -575,14 +572,169 @@ public final class PayCenterUi {
                                     + (wx ? "已传" : "未传") + " · 支付宝"
                                     + (ali ? "已传" : "未传") + "）")
                     + "\n驱动：易支付(彩虹)"
-                    + "\nAPI地址：" + PayEpay.apiBase(activity)
+                    + "\nAPI地址：" + (PayEpay.publicApiBase(activity)
+                            .isEmpty()
+                            ? "还没有公网地址，先启动服务器打开外网"
+                            : PayEpay.publicApiBase(activity))
                     + "\n商户ID：" + PayEpay.pid(activity)
-                    + "\n商户密钥：点下面按钮复制（别发给别人）"
+                    + "\n商户密钥：生成接入资料后复制（别发给别人）"
                     + "\n" + PayAuto.lastLine());
         }
         if (essentialText != null) {
             UiKit.setTextIfChanged(essentialText, es.toString());
         }
+    }
+
+
+    /** v5.4.0: two independent channel material sections. */
+    private void renderAccess() {
+        if (accessBox == null) return;
+        accessBox.removeAllViews();
+        String api = PayEpay.publicApiBase(activity);
+        if (api.isEmpty()) {
+            TextView tv = UiKit.label(activity,
+                    EpayAccessCore.NO_PUBLIC, 14, false,
+                    UiKit.warning(activity));
+            tv.setSingleLine(false);
+            tv.setPadding(0, dp(8), 0, 0);
+            accessBox.addView(tv);
+            Button recheck = UiKit.smallButton(activity,
+                    "重新检测连接");
+            recheck.setSingleLine(false);
+            recheck.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            recheck.setOnClickListener(v -> renderAccess());
+            accessBox.addView(recheck);
+            addTutorialButton(accessBox);
+            return;
+        }
+        String pid = PayEpay.pid(activity);
+        String key = PayEpay.key(activity);
+        for (String type : new String[]{EpayCore.TYPE_WXPAY,
+                EpayCore.TYPE_ALIPAY}) {
+            TextView tv = UiKit.label(activity,
+                    EpayAccessCore.materialsText(type, api, pid, key,
+                            showKey),
+                    14, false, UiKit.textPrimary(activity));
+            tv.setSingleLine(false);
+            tv.setTextIsSelectable(true);
+            tv.setPadding(dp(12), dp(10), dp(12), dp(10));
+            tv.setBackground(UiKit.glass(activity, 14));
+            LinearLayout.LayoutParams lp =
+                    new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(10);
+            tv.setLayoutParams(lp);
+            accessBox.addView(tv);
+            Button copyAll = UiKit.bigButton(activity,
+                    "一键复制全部资料（" + (EpayCore.TYPE_WXPAY
+                            .equals(type) ? "微信" : "支付宝") + "）",
+                    UiKit.primaryFill(activity));
+            copyAll.setSingleLine(false);
+            copyAll.setOnClickListener(v -> {
+                UiKit.copyText(activity, "接入资料",
+                        EpayAccessCore.materialsText(type, api, pid,
+                                key, true));
+                UiKit.toast(activity,
+                        "已复制，去网站后台添加通道对照填写");
+            });
+            accessBox.addView(copyAll);
+            String[][] fields = {
+                    {"复制名称", "name"}, {"复制驱动", "driver"},
+                    {"复制API地址", "api"}, {"复制商户ID", "pid"},
+                    {"复制商户密钥", "key"},
+                    {"复制支付类型 " + type, "type"}};
+            for (int rowI = 0; rowI < 2; rowI++) {
+                LinearLayout row = UiKit.row(activity);
+                for (int i = rowI * 3; i < rowI * 3 + 3; i++) {
+                    String[] f = fields[i];
+                    Button b = UiKit.smallButton(activity, f[0]);
+                    b.setSingleLine(false);
+                    b.setOnClickListener(v -> {
+                        UiKit.copyText(activity, f[0],
+                                EpayAccessCore.fieldValue(f[1], type,
+                                        api, pid, key));
+                        UiKit.toast(activity, "已复制：" + f[0]);
+                    });
+                    row.addView(b);
+                }
+                accessBox.addView(row);
+            }
+        }
+        Button keyBtn = UiKit.smallButton(activity,
+                showKey ? "隐藏商户密钥" : "显示商户密钥");
+        keyBtn.setSingleLine(false);
+        keyBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        keyBtn.setOnClickListener(v -> {
+            showKey = !showKey;
+            renderAccess();
+        });
+        accessBox.addView(keyBtn);
+        TextView testTitle = UiKit.label(activity, "接入测试",
+                15, true, UiKit.textPrimary(activity));
+        testTitle.setSingleLine(false);
+        testTitle.setPadding(0, dp(14), 0, 0);
+        accessBox.addView(testTitle);
+        String[][] tests = {
+                {"测试 API 连接", "api"},
+                {"测试商户身份", "identity"},
+                {"测试签名", "sign"},
+                {"测试微信通道", "wxpay"},
+                {"测试支付宝通道", "alipay"},
+                {"测试订单下单", "order"},
+                {"测试回调", "callback"},
+                {"全部测试", "all"}};
+        for (int rowI = 0; rowI < 4; rowI++) {
+            LinearLayout row = UiKit.row(activity);
+            for (int i = rowI * 2; i < rowI * 2 + 2; i++) {
+                String[] t = tests[i];
+                Button b = UiKit.smallButton(activity, t[0]);
+                b.setSingleLine(false);
+                b.setOnClickListener(v -> runAccessTest(t[1]));
+                row.addView(b);
+            }
+            accessBox.addView(row);
+        }
+        Button recheck = UiKit.smallButton(activity, "重新检测连接");
+        recheck.setSingleLine(false);
+        recheck.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        recheck.setOnClickListener(v -> {
+            renderAccess();
+            runAccessTest("api");
+        });
+        accessBox.addView(recheck);
+        addTutorialButton(accessBox);
+    }
+
+    private void addTutorialButton(LinearLayout parent) {
+        Button b = UiKit.smallButton(activity, "查看接入教程");
+        b.setSingleLine(false);
+        b.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        b.setOnClickListener(v -> new android.app.AlertDialog
+                .Builder(activity)
+                .setTitle("网站支付接入教程")
+                .setMessage(EpayAccessCore.tutorialText())
+                .setPositiveButton("知道了", null)
+                .show());
+        parent.addView(b);
+    }
+
+    private void runAccessTest(String which) {
+        accessTestText.setVisibility(View.VISIBLE);
+        accessTestText.setText("正在测试…（真实请求公网接口）");
+        PayEpayAccess.runAsync(activity, which, text ->
+                activity.runOnUiThread(() -> {
+                    accessTestText.setVisibility(View.VISIBLE);
+                    accessTestText.setText(text);
+                }));
     }
 
     private void renderLog() {
