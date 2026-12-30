@@ -1374,10 +1374,22 @@ public final class HttpServerCore {
             env.put("DOCUMENT_ROOT", config.rootDir.getAbsolutePath());
             String host = headers.getOrDefault("host", "");
             if (!host.matches("[A-Za-z0-9.\\-\\[\\]:]{1,255}")) host = "";
+            // v4.3.1: tunnels forward with Host 127.0.0.1:port, so PHP
+            // generated absolute links/CSS to the phone itself and
+            // visitors could not load them. When the request came
+            // through our tunnel/Worker (loopback peer) trust the
+            // forwarded public host as HTTP_HOST/SERVER_NAME.
+            String xfHostEarly = headers.getOrDefault(
+                    "x-forwarded-host", "").trim();
+            boolean publicHost = VisitorCore.isLoopback(remote)
+                    && xfHostEarly.matches("[A-Za-z0-9.\\-]{1,253}(:[0-9]{1,5})?")
+                    && !VisitorCore.loopbackHost(xfHostEarly);
+            if (publicHost) host = xfHostEarly;
             env.put("HTTP_HOST", host);
             env.put("SERVER_NAME", host.contains(":")
                     ? host.substring(0, host.indexOf(':')) : host);
-            env.put("SERVER_PORT", String.valueOf(config.port));
+            env.put("SERVER_PORT", publicHost ? "443"
+                    : String.valueOf(config.port));
             // v3.7.0 visitor trust model (VisitorCore): REMOTE_ADDR
             // is the real visitor only when known - LAN socket or
             // signature-verified Worker marker. A direct-tunnel
