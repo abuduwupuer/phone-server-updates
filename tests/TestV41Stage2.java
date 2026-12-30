@@ -321,8 +321,8 @@ public class TestV41Stage2 {
                 "app/src/main/AndroidManifest.xml");
         check(manifest.contains("StatusWidgetProvider")
                 && manifest.contains("@xml/shortcuts")
-                && manifest.contains("android:versionName=\"5.4.0\"")
-                && manifest.contains("android:versionCode=\"107\""),
+                && manifest.contains("android:versionName=\"5.4.1\"")
+                && manifest.contains("android:versionCode=\"108\""),
                 "manifest widget+shortcuts, version kept");
         String main = read("app/src/main/java/com/phoneserver/"
                 + "app/MainActivity.java");
@@ -388,7 +388,7 @@ public class TestV41Stage2 {
                         .contains("没连上")
                 && com.phoneserver.app.core.PayAnalyticsCore
                         .plainStatusLine(true, true, true)
-                        .contains("收款正常")
+                        .contains("还没有收到真实到账测试")
                 && "点这里修".equals(com.phoneserver.app.core
                         .PayAnalyticsCore.plainFixLabel(true, true,
                                 false))
