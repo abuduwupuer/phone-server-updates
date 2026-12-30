@@ -31,6 +31,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.phoneserver.app.core.HelpCore;
+import com.phoneserver.app.core.HoloCore;
 import com.phoneserver.app.core.QrCore;
 import com.phoneserver.app.core.TextCore;
 import com.phoneserver.app.core.UiPalette;
@@ -1327,23 +1328,49 @@ public final class UiKit {
     }
 
     /**
-     * Server 3D-style main visual (v4.1): the launcher art enlarged
-     * on a glass plate, orbit rings and satellite dots drawn around
-     * it, accent glow behind. State-bound: running = full color +
-     * accent orbits, stopped = dimmed, error = orange-red orbits.
-     * Static draw only; invalidate on state change.
+     * Holographic server core (v4.2.8): the launcher art (or the
+     * site's own icon) on a glass plate, wrapped in three tilted
+     * elliptical hologram orbits with glowing particles, light
+     * trails and a soft breathing glow. Bound to the real server
+     * state through HoloCore: STARTING wakes up (ripple, orbits
+     * accelerate), RUNNING rotates continuously at three
+     * different speeds/directions, STOPPING decelerates and
+     * settles into a dim static outline, ERROR is a still
+     * red-orange warning, never a fake running animation.
+     * Frames run only while attached, visible and animating;
+     * reduced-motion / animations-off snaps to a static frame.
      */
     public static final class ServerVisualView extends View {
-        public static final int STATE_STOPPED = 0;
-        public static final int STATE_RUNNING = 1;
-        public static final int STATE_ERROR = 2;
-        public static final int STATE_CONNECTING = 3;
+        public static final int STATE_STOPPED = HoloCore.STOPPED;
+        public static final int STATE_RUNNING = HoloCore.RUNNING;
+        public static final int STATE_ERROR = HoloCore.ERROR;
+        public static final int STATE_CONNECTING =
+                HoloCore.CONNECTING;
+        public static final int STATE_STARTING = HoloCore.STARTING;
+        public static final int STATE_STOPPING = HoloCore.STOPPING;
+
+        // Task-sheet palette: tech blue, glacier cyan, violet.
+        private static final int BLUE = 0xFF168BFF;
+        private static final int CYAN = 0xFF35D9FF;
+        private static final int VIOLET = 0xFF8875FF;
+        private static final int ERROR_ORANGE = 0xFFF97316;
+        private static final int ERROR_RED = 0xFFEF4444;
+        private static final int[] ORBIT_COLORS =
+                {BLUE, CYAN, VIOLET};
+        // Ellipse radii (x, y) as fractions of r, tilt degrees.
+        private static final float[][] ORBITS = {
+                {0.97f, 0.40f, -18f},
+                {0.90f, 0.54f, 24f},
+                {0.80f, 0.66f, -42f}};
+        private static final int[] PARTICLES = {2, 1, 1};
 
         private final Activity activity;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final HoloCore.Engine engine = new HoloCore.Engine();
         private Bitmap art;
         private Bitmap siteIcon;
-        private int state = STATE_STOPPED;
+        private long lastFrameNs;
+        private boolean frameQueued;
 
         public ServerVisualView(Activity a) {
             super(a);
@@ -1351,16 +1378,25 @@ public final class UiKit {
             setContentDescription("服务器状态图");
         }
 
+        private boolean reducedMotion() {
+            if (!animationsOn(activity)) return true;
+            try {
+                return ValueAnimator.getDurationScale() == 0f;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
         public void setState(int newState) {
-            if (state == newState) return;
-            state = newState;
+            engine.setState(newState, reducedMotion());
             invalidate();
+            queueFrame();
         }
 
         /**
          * v4.2.0: show the current site's own icon (favicon or
          * manually uploaded) in the glass plate, keeping the
-         * orbit rings / glow / state dimming. Null restores the
+         * orbits / glow / state dimming. Null restores the
          * default 手机服务器 launcher art -- never a blank plate.
          */
         public void setSiteIcon(Bitmap bmp, String description) {
@@ -1389,62 +1425,242 @@ public final class UiKit {
             return art;
         }
 
+        // ---- frame loop: only while visible and animating ----
+
+        private void queueFrame() {
+            if (frameQueued || reducedMotion()) return;
+            if (!isAttachedToWindow()
+                    || getVisibility() != View.VISIBLE
+                    || !engine.animating()) return;
+            frameQueued = true;
+            postInvalidateOnAnimation();
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            lastFrameNs = 0;
+            queueFrame();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            frameQueued = false;
+            lastFrameNs = 0;
+            super.onDetachedFromWindow();
+        }
+
+        @Override protected void onWindowVisibilityChanged(
+                int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            lastFrameNs = 0;
+            if (visibility == View.VISIBLE) queueFrame();
+        }
+
+        @Override protected void onVisibilityChanged(
+                View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            lastFrameNs = 0;
+            if (visibility == View.VISIBLE) queueFrame();
+        }
+
+        private void advanceFrame() {
+            long now = System.nanoTime();
+            if (lastFrameNs != 0 && !reducedMotion()) {
+                double dt = (now - lastFrameNs) / 1.0e9;
+                // Battery saver: integrate in ~30fps steps.
+                boolean saver = false;
+                try {
+                    android.os.PowerManager pm =
+                            (android.os.PowerManager) activity
+                                    .getSystemService(
+                                            Context.POWER_SERVICE);
+                    saver = pm != null && pm.isPowerSaveMode();
+                } catch (Throwable ignored) { }
+                if (!saver || dt >= 0.033) {
+                    engine.step(dt);
+                    lastFrameNs = now;
+                }
+            } else {
+                lastFrameNs = now;
+            }
+        }
+
+        // ---- drawing ----
+
+        private static int withAlpha(int color, float alpha) {
+            int a = Math.max(0, Math.min(255,
+                    Math.round(alpha * 255f)));
+            return Color.argb(a, Color.red(color),
+                    Color.green(color), Color.blue(color));
+        }
+
+        private static int lerpColor(int a, int b, float t) {
+            return Color.rgb(
+                    Math.round(Color.red(a)
+                            + (Color.red(b) - Color.red(a)) * t),
+                    Math.round(Color.green(a)
+                            + (Color.green(b) - Color.green(a)) * t),
+                    Math.round(Color.blue(a)
+                            + (Color.blue(b) - Color.blue(a)) * t));
+        }
+
+        /** Point on orbit i at parameter t, plus depth sin(t). */
+        private float[] orbitPoint(int i, double t, float cx,
+                                   float cy, float r) {
+            double tilt = Math.toRadians(ORBITS[i][2]);
+            double ex = Math.cos(t) * ORBITS[i][0] * r;
+            double ey = Math.sin(t) * ORBITS[i][1] * r;
+            double cos = Math.cos(tilt), sin = Math.sin(tilt);
+            return new float[]{
+                    (float) (cx + ex * cos - ey * sin),
+                    (float) (cy + ex * sin + ey * cos)};
+        }
+
+        /**
+         * One orbit as short segments so colour can gradient
+         * around it, the far side can dim, and a light trail can
+         * brighten behind each particle. front=false draws the
+         * far half (behind the plate), front=true the near half.
+         */
+        private void drawOrbit(Canvas c, int i, boolean front,
+                               float cx, float cy, float r,
+                               float energy, boolean dark) {
+            int state = engine.state();
+            boolean error = state == STATE_ERROR;
+            float baseAlpha = error ? 0.42f
+                    : 0.10f + 0.55f * energy;
+            if (!dark && !error) baseAlpha *= 0.85f;
+            int segments = 72;
+            float width = Math.max(1.4f, r * 0.015f)
+                    * (i == 0 ? 1.15f : 0.9f);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            float[] prev = null;
+            for (int s = 0; s <= segments; s++) {
+                double t = s * Math.PI * 2.0 / segments;
+                float[] p = orbitPoint(i, t, cx, cy, r);
+                boolean isFront = Math.sin(t) > 0;
+                if (prev != null && isFront == front) {
+                    // Gradient blue -> cyan -> violet around ring.
+                    float gt = (float) (s % segments)
+                            / segments;
+                    int col = error
+                            ? lerpColor(ERROR_RED, ERROR_ORANGE, gt)
+                            : gt < 0.5f
+                                    ? lerpColor(ORBIT_COLORS[i],
+                                            CYAN, gt * 2f)
+                                    : lerpColor(CYAN,
+                                            ORBIT_COLORS[(i + 2) % 3],
+                                            (gt - 0.5f) * 2f);
+                    if (state == STATE_STOPPED
+                            || state == STATE_STOPPING) {
+                        col = lerpColor(col, 0xFF7C8DA6,
+                                1f - energy);
+                    }
+                    float depth = front ? 1f : 0.45f;
+                    // Light trail: brighten just behind particles.
+                    float trail = 0f;
+                    for (int k = 0; k < PARTICLES[i]; k++) {
+                        double pt = engine.angle(i)
+                                + k * Math.PI * 2.0 / PARTICLES[i];
+                        double behind = (pt - t)
+                                * HoloCore.DIRECTIONS[i];
+                        behind %= Math.PI * 2.0;
+                        if (behind < 0) behind += Math.PI * 2.0;
+                        if (behind < 1.1) {
+                            trail = Math.max(trail,
+                                    (float) (1.0 - behind / 1.1));
+                        }
+                    }
+                    paint.setStrokeWidth(width
+                            * (1f + trail * 0.9f * energy));
+                    paint.setColor(withAlpha(col, Math.min(1f,
+                            baseAlpha * depth
+                                    + trail * 0.55f * energy)));
+                    c.drawLine(prev[0], prev[1], p[0], p[1], paint);
+                }
+                prev = p;
+            }
+        }
+
+        private void drawParticles(Canvas c, boolean front,
+                                   float cx, float cy, float r,
+                                   float energy) {
+            int state = engine.state();
+            if (energy <= 0.02f && state != STATE_ERROR) return;
+            paint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < ORBITS.length; i++) {
+                for (int k = 0; k < PARTICLES[i]; k++) {
+                    double t = engine.angle(i)
+                            + k * Math.PI * 2.0 / PARTICLES[i];
+                    if ((Math.sin(t) > 0) != front) continue;
+                    float[] p = orbitPoint(i, t, cx, cy, r);
+                    int col = state == STATE_ERROR
+                            ? ERROR_ORANGE : ORBIT_COLORS[i];
+                    float core = r * (i == 0 ? 0.040f : 0.032f);
+                    float a = state == STATE_ERROR ? 0.75f
+                            : Math.min(1f, 0.25f + energy);
+                    // Soft halo, then bright core.
+                    paint.setShader(new android.graphics
+                            .RadialGradient(p[0], p[1], core * 3.2f,
+                            withAlpha(col, a * 0.55f),
+                            Color.TRANSPARENT,
+                            android.graphics.Shader.TileMode.CLAMP));
+                    c.drawCircle(p[0], p[1], core * 3.2f, paint);
+                    paint.setShader(null);
+                    paint.setColor(withAlpha(
+                            lerpColor(col, Color.WHITE, 0.35f), a));
+                    c.drawCircle(p[0], p[1], core, paint);
+                }
+            }
+        }
+
         @Override protected void onDraw(Canvas c) {
+            frameQueued = false;
+            advanceFrame();
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
             float cx = w / 2f, cy = h / 2f;
             float r = Math.min(w, h) / 2f;
             boolean dark = isDark(activity);
-            int orbit = state == STATE_ERROR ? 0xFFF97316
-                    : state == STATE_CONNECTING ? warning(activity)
-                    : state == STATE_RUNNING ? accent(activity)
-                    : textMuted(activity);
-            // Soft glow behind the plate.
+            int state = engine.state();
+            float energy = (float) engine.energy();
+            float breath = (float) engine.breath() * energy;
+            int glow = state == STATE_ERROR ? ERROR_ORANGE
+                    : state == STATE_CONNECTING
+                            ? warning(activity) : BLUE;
+            // Soft glow behind the plate, breathing with energy.
             paint.setStyle(Paint.Style.FILL);
             paint.setShader(new android.graphics.RadialGradient(
-                    cx, cy, r, Color.argb(
-                            state == STATE_STOPPED ? 18 : 70,
-                            Color.red(orbit), Color.green(orbit),
-                            Color.blue(orbit)),
+                    cx, cy, r, withAlpha(glow,
+                            (state == STATE_ERROR ? 0.16f
+                                    : 0.05f + 0.24f * energy)
+                                    * (1f + breath * 0.18f)),
                     Color.TRANSPARENT,
                     android.graphics.Shader.TileMode.CLAMP));
             c.drawCircle(cx, cy, r, paint);
             paint.setShader(null);
-            // Orbit rings (ellipses, tilted) + satellites.
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1.5f, r * 0.016f));
-            paint.setColor(Color.argb(
-                    state == STATE_STOPPED ? 70 : 170,
-                    Color.red(orbit), Color.green(orbit),
-                    Color.blue(orbit)));
-            c.save();
-            c.rotate(-18f, cx, cy);
-            c.drawOval(new RectF(cx - r * 0.96f, cy - r * 0.42f,
-                    cx + r * 0.96f, cy + r * 0.42f), paint);
-            c.restore();
-            c.save();
-            c.rotate(24f, cx, cy);
-            paint.setColor(Color.argb(
-                    state == STATE_STOPPED ? 45 : 110,
-                    Color.red(orbit), Color.green(orbit),
-                    Color.blue(orbit)));
-            c.drawOval(new RectF(cx - r * 0.9f, cy - r * 0.55f,
-                    cx + r * 0.9f, cy + r * 0.55f), paint);
-            c.restore();
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(orbit);
-            paint.setAlpha(state == STATE_STOPPED ? 90 : 255);
-            c.drawCircle(cx + r * 0.9f, cy - r * 0.34f,
-                    r * 0.045f, paint);
-            c.drawCircle(cx - r * 0.82f, cy + r * 0.4f,
-                    r * 0.035f, paint);
-            c.drawCircle(cx + r * 0.55f, cy + r * 0.72f,
-                    r * 0.03f, paint);
-            paint.setAlpha(255);
-            // Glass plate + enlarged launcher art.
-            float plate = r * 1.18f;
+            // Wake-up ripple expanding from the core.
+            float ripple = (float) engine.ripple();
+            if (ripple < 1f) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1.5f,
+                        r * 0.02f * (1f - ripple)));
+                paint.setColor(withAlpha(CYAN,
+                        (1f - ripple) * 0.65f));
+                c.drawCircle(cx, cy,
+                        r * (0.34f + 0.62f * ripple), paint);
+            }
+            // Far halves of the orbits pass behind the plate.
+            for (int i = 0; i < ORBITS.length; i++) {
+                drawOrbit(c, i, false, cx, cy, r, energy, dark);
+            }
+            drawParticles(c, false, cx, cy, r, energy);
+            // Glass plate + icon, gently breathing in scale.
+            float plate = r * 1.18f
+                    * (1f + breath * 0.012f);
             RectF plateRect = new RectF(cx - plate / 2f,
-                    cy - plate / 2f, cx + plate / 2f, cy + plate / 2f);
+                    cy - plate / 2f, cx + plate / 2f,
+                    cy + plate / 2f);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(dark ? Color.argb(120, 30, 42, 61)
                     : Color.argb(170, 255, 255, 255));
@@ -1455,8 +1671,7 @@ public final class UiKit {
             paint.setColor(stroke(activity));
             c.drawRoundRect(plateRect, corner, corner, paint);
             // v4.2.0: site icon replaces the launcher art inside
-            // the same glass plate; contain-fit so a wide/tall
-            // logo is shown whole, never stretched or cropped.
+            // the same glass plate; contain-fit, never stretched.
             Bitmap bmp = siteIcon != null ? siteIcon : art();
             if (bmp != null) {
                 float inset = plate * (siteIcon != null
@@ -1477,14 +1692,16 @@ public final class UiKit {
                             cx + dw / 2f, cy + dh / 2f);
                 }
                 paint.setStyle(Paint.Style.FILL);
-                if (state == STATE_STOPPED) {
-                    // Dim + desaturate when stopped.
+                float dim = 1f - energy;
+                if (dim > 0.02f) {
+                    // Dim + desaturate as energy leaves.
                     android.graphics.ColorMatrix cm =
                             new android.graphics.ColorMatrix();
-                    cm.setSaturation(0.25f);
-                    paint.setColorFilter(
-                            new android.graphics.ColorMatrixColorFilter(cm));
-                    paint.setAlpha(150);
+                    cm.setSaturation(0.25f + 0.75f * energy);
+                    paint.setColorFilter(new android.graphics
+                            .ColorMatrixColorFilter(cm));
+                    paint.setAlpha(Math.round(
+                            255f - 105f * dim));
                 }
                 c.save();
                 Path clip = new Path();
@@ -1500,13 +1717,27 @@ public final class UiKit {
                 c.restore();
                 paint.setColorFilter(null);
                 paint.setAlpha(255);
+                // Breathing brightness sheen over the icon.
+                if (energy > 0.02f) {
+                    paint.setColor(withAlpha(Color.WHITE,
+                            0.05f * energy
+                                    * (0.5f + breath * 0.5f)));
+                    c.drawRoundRect(dst, clipCorner, clipCorner,
+                            paint);
+                }
             }
             if (state == STATE_ERROR) {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(Math.max(2f, r * 0.03f));
-                paint.setColor(0xFFF97316);
+                paint.setColor(ERROR_ORANGE);
                 c.drawRoundRect(plateRect, corner, corner, paint);
             }
+            // Near halves of the orbits pass in front.
+            for (int i = 0; i < ORBITS.length; i++) {
+                drawOrbit(c, i, true, cx, cy, r, energy, dark);
+            }
+            drawParticles(c, true, cx, cy, r, energy);
+            queueFrame();
         }
     }
 
