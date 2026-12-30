@@ -88,7 +88,7 @@ public final class PayCenterUi {
         // v5.2.0: two-step setup + 易支付 parameters to copy
         // into the shop backend's 支付通道 page.
         LinearLayout epayCard = UiKit.card(activity, root,
-                "收款开通：就两步");
+                "收款一体化：上传收款码就行");
         epayText = UiKit.label(activity, "", 14.5f, false,
                 UiKit.textPrimary(activity));
         epayText.setSingleLine(false);
@@ -112,10 +112,10 @@ public final class PayCenterUi {
         step2Btn.setOnClickListener(v -> PayWatchUi.show(activity));
         epayCard.addView(step2Btn);
         TextView epayHint = UiKit.label(activity,
-                "两步都好后，点下面复制，填到网站后台「支付通道 → "
-                        + "添加通道」里：驱动选易支付(彩虹)，其余照抄。"
-                        + "填完顾客付款就直接走你的收款码，"
-                        + "到账立刻自动确认，不用经过别人平台。",
+                "上传收款码后 APP 自动绑定网站、自动填好支付通道，"
+                        + "不用你复制参数。顾客点充值/付款，直接出现"
+                        + "你的收款码照片，扫码付完自动确认。"
+                        + "下面复制参数只是备用，一般用不上。",
                 13.5f, false, UiKit.textMuted(activity));
         epayHint.setSingleLine(false);
         epayHint.setPadding(0, dp(8), 0, 0);
@@ -556,6 +556,7 @@ public final class PayCenterUi {
             es.append("\n").append(i + 1).append(". ")
                     .append(steps.get(i).label);
         }
+        PayAuto.runAsync(activity);
         if (epayText != null) {
             boolean step1 = PayWatch.enabled(activity)
                     && PayWatch.notificationAccessGranted(activity)
@@ -577,7 +578,7 @@ public final class PayCenterUi {
                     + "\nAPI地址：" + PayEpay.apiBase(activity)
                     + "\n商户ID：" + PayEpay.pid(activity)
                     + "\n商户密钥：点下面按钮复制（别发给别人）"
-                    + "\n支付类型：alipay（微信填 wxpay）");
+                    + "\n" + PayAuto.lastLine());
         }
         if (essentialText != null) {
             UiKit.setTextIfChanged(essentialText, es.toString());
