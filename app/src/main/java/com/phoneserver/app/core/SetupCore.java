@@ -6,8 +6,8 @@ import java.util.List;
 /**
  * v2.6.4 "必开功能" checklist: pure-Java logic behind the card that
  * walks a beginner through the phone settings a long-running server
- * needs (battery, notifications, payment listening, autostart,
- * Wi-Fi staying on, background data).
+ * needs (battery, notifications, autostart, Wi-Fi staying
+ * on, background data).
  *
  * This class only owns the copy and the counting. Reading the real
  * phone state and jumping to the system settings pages is the
@@ -32,13 +32,8 @@ public final class SetupCore {
                 "去设置"),
         NOTIFICATION(
                 "允许这个 APP 发通知",
-                "不开的话，有人付款、网址变了、服务器停了，你都收不到提醒。",
+                "不开的话，网址变了、服务器停了，你都收不到提醒。",
                 "去设置"),
-        PAY_LISTENER(
-                "允许读取微信 / 支付宝到账通知",
-                "不开的话，客人付了钱 APP 也不知道，订单不会自己发货，"
-                        + "要你手动处理。",
-                "去开启"),
         AUTOSTART(
                 "允许开机后自己启动",
                 "不开的话，手机重启后服务器不会自己起来，网站会一直打不开，"
@@ -50,8 +45,7 @@ public final class SetupCore {
                 "去设置"),
         BACKGROUND_DATA(
                 "允许后台用流量上网",
-                "不开的话，APP 在后台时可能连不上网，别人打开网站会失败，"
-                        + "付款提醒也可能收不到。",
+                "不开的话，APP 在后台时可能连不上网，别人打开网站会失败。",
                 "去设置");
 
         /** What to turn on, in plain words. */
@@ -111,7 +105,7 @@ public final class SetupCore {
         return "服务器稳定运行设置已就绪";
     }
 
-    /** Small progress line under the heading, e.g. "已完成 2/6 项". */
+    /** Small progress line under the heading, e.g. "已完成 2/5 项". */
     public static String progressText(boolean[] done) {
         return "已完成 " + doneCount(done) + "/" + itemCount() + " 项";
     }
