@@ -1,6 +1,6 @@
 package main
 
-// Phone Server 电脑版 v2.1（Windows 独立程序，单文件，中文界面）
+// Phone Server 电脑版 v2.2（Windows 独立程序，单文件，中文界面）
 // 对标手机版核心：上传部署、多网站、PHP、数据库、域名、外网通道、
 // 备份搬家、收款码、监控、设置。仅用 Go 标准库，数据在程序旁 PhoneServerData。
 
@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "v2.1.0"
+const version = "v2.2.0"
 
 var (
 	mu       sync.Mutex
