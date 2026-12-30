@@ -958,6 +958,13 @@ public final class PayWatch {
                     + " ¥" + receipt.amountYuan() + "）");
         }
         kickOutbox(ctx);
+        if (!duplicate) {
+            // v5.2.0: also match built-in 易支付 orders.
+            try {
+                PayEpay.onArrival(ctx, receipt.channel,
+                        receipt.amountCents);
+            } catch (Exception ignored) { }
+        }
         return event;
     }
 
