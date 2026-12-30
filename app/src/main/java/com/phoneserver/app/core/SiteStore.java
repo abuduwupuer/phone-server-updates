@@ -348,7 +348,7 @@ public final class SiteStore {
                     ? stripZipExt(displayName.trim()) : id;
             if (existingId != null) {
                 // Replacing source keeps the site's own name: the zip
-                // file name (faka-app-ready.zip…) is not the site name,
+                // file name (site-ready.zip…) is not the site name,
                 // and a renamed site looks like the old one vanished.
                 Site old = loadSite(existingId);
                 if (old != null) name = old.name;
