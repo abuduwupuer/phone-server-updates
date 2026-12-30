@@ -317,7 +317,7 @@ public final class PayHeal {
         }
         if (PayWatch.listenerConnected()) {
             UiKit.toast(activity,
-                    "收款正常，顾客付款后会自动确认，不用你管。");
+                    "监听已连接。还没有真实到账测试前，不能说收款正常，请测一笔小额到账。");
             return;
         }
         // Force a fresh cycle now instead of waiting out backoff.
