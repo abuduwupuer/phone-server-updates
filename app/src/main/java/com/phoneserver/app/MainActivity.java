@@ -73,11 +73,11 @@ public class MainActivity extends Activity {
     private static final int REQ_IMPORT_SQL = 48;
     private static final int REQ_EXPORT_DB_SQL = 49;
     private static final int REQ_IMPORT_DB_EASY = 50;
-    private static final int REQ_EXPORT_MOVE = 51;
-    private static final int REQ_IMPORT_MOVE = 52;
+    private static final int REQ_PHONE_MOVE_EXPORT = 51;
+    private static final int REQ_PHONE_MOVE_IMPORT = 52;
     private static final int REQ_PICK_SITE_ICON = 53;
     private String pendingIconSiteId = null;
-    private String pendingMovePassword = "";
+    private String pendingPhoneMovePassword = "";
     private String pendingSqlDatabase = null;
     // v2.6.0 backup flow state
     private String pendingExportSiteId = null;
@@ -3571,15 +3571,14 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * v2.9.1 我的换手机搬家卡; v4.1.6: one-sentence status with
-     * site count + estimated pack size up top, big pack/import
+     * v4.2.2 换手机搬家重做: one-sentence status, big pack/import
      * buttons, long explanation folded behind 说明.
      */
-    private void buildMoveCard(LinearLayout root) {
+    private void buildPhoneMoveCard(LinearLayout root) {
         LinearLayout card = UiKit.card(this, root, "换手机搬家");
         java.util.List<SiteStore.Site> movable =
-                MigrationManager.movableSites(store);
-        long est = MigrationManager.estimatedMoveBytes(store);
+                PhoneMoveManager.sites(store);
+        long est = PhoneMoveManager.estimatedBytes(store);
         String status = movable.isEmpty()
                 ? "还没有自己的网站，有网站后这里能一键打包搬走。"
                 : "现在有 " + movable.size() + " 个网站，约 "
@@ -3592,7 +3591,7 @@ public class MainActivity extends Activity {
         card.addView(note);
         UiKit.riskHelp(this, card, "move-pack",
                 "搬家包里有全部数据，像保管密码一样保管它。",
-                com.phoneserver.app.core.MigrationCore.moveNote()
+                com.phoneserver.app.core.PhoneMoveCore.intro()
                         + "包里有全部网站文件、数据库、收款码、"
                         + "全部设置，还有固定网址配置和 Cloudflare "
                         + "令牌、收款密钥、后台自动登录、数据库"
@@ -3608,11 +3607,11 @@ public class MainActivity extends Activity {
                         + "能取消。只有通知使用权、电池优化、"
                         + "自启动这些系统开关要在新手机重新打开。");
         Button exportBtn = UiKit.bigButton(this, "打包发到新手机", 0);
-        exportBtn.setOnClickListener(v -> showMoveExportDialog());
+        exportBtn.setOnClickListener(v -> showPhoneMoveExportDialog());
         card.addView(exportBtn);
         Button importBtn = UiKit.secondaryBigButton(this,
                 "从旧手机导入");
-        importBtn.setOnClickListener(v -> pickFile(REQ_IMPORT_MOVE, "*/*"));
+        importBtn.setOnClickListener(v -> pickFile(REQ_PHONE_MOVE_IMPORT, "*/*"));
         card.addView(importBtn);
         // v2.10.6: 分享这个软件本身到另一台手机（扫码/蓝牙/微信），
         // 和搬家包是两回事：这个只发软件，搬家包发网站和数据。
@@ -3859,11 +3858,11 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * v4.1.6 real progress dialog for move pack/import: stage +
+     * v4.2.2 real progress dialog for phone-move pack/import: stage +
      * percent + bytes done/total from actual streaming work, with
      * a working cancel button. Never a fake spinner for big files.
      */
-    private final class MoveProgress implements
+    private final class PhoneMoveProgress implements
             com.phoneserver.app.core.BackupCore.Progress {
         final java.util.concurrent.atomic.AtomicBoolean cancelled =
                 new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -3873,7 +3872,7 @@ public class MainActivity extends Activity {
         private volatile long lastUiMs;
         private volatile int lastPct = -2;
 
-        MoveProgress(String title) {
+        PhoneMoveProgress(String title) {
             LinearLayout box = new LinearLayout(MainActivity.this);
             box.setOrientation(LinearLayout.VERTICAL);
             box.setPadding(dp(24), dp(18), dp(24), dp(8));
@@ -3949,7 +3948,7 @@ public class MainActivity extends Activity {
         return 0;
     }
 
-    private void showMoveExportDialog() {
+    private void showPhoneMoveExportDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), 0);
@@ -3989,7 +3988,7 @@ public class MainActivity extends Activity {
             }
             return pw;
         };
-        // v4.1.9: no password = secrets plaintext in the pack.
+        // No password = secrets plaintext in the pack.
         // Explicit warning + confirmation before either route.
         java.util.function.BiConsumer<String, Runnable> gated =
                 (pw, action) -> {
@@ -4000,7 +3999,7 @@ public class MainActivity extends Activity {
                     new AlertDialog.Builder(this)
                             .setTitle("没设密码，密钥是明文")
                             .setMessage(com.phoneserver.app.core
-                                    .MigrationCore.plainPackWarning())
+                                    .PhoneMoveCore.plainWarning())
                             .setPositiveButton("我知道风险，继续打包",
                                     (d, w) -> action.run())
                             .setNegativeButton("回去设密码", null)
@@ -4011,11 +4010,11 @@ public class MainActivity extends Activity {
             String pw = readPassword.get();
             if (pw == null) return;
             gated.accept(pw, () -> {
-                pendingMovePassword = pw;
+                pendingPhoneMovePassword = pw;
                 holder[0].dismiss();
-                createDocument(REQ_EXPORT_MOVE,
-                        com.phoneserver.app.core.MigrationCore
-                                .moveFileName(
+                createDocument(REQ_PHONE_MOVE_EXPORT,
+                        com.phoneserver.app.core.PhoneMoveCore
+                                .fileName(
                                         System.currentTimeMillis(),
                                         !pw.isEmpty()));
             });
@@ -4027,7 +4026,7 @@ public class MainActivity extends Activity {
             if (pw == null) return;
             gated.accept(pw, () -> {
                 holder[0].dismiss();
-                shareMovePack(pw);
+                sharePhoneMovePack(pw);
             });
         });
         box.addView(shareBtn);
@@ -4039,23 +4038,23 @@ public class MainActivity extends Activity {
         holder[0].show();
     }
 
-    private void shareMovePack(String password) {
-        MoveProgress progress = new MoveProgress("正在打包搬家包");
+    private void sharePhoneMovePack(String password) {
+        PhoneMoveProgress progress = new PhoneMoveProgress("正在打包搬家包");
         new Thread(() -> {
             File out = null;
             File writing = null;
             try {
                 out = new File(BackupFileProvider.shareDir(this),
-                        com.phoneserver.app.core.MigrationCore.moveFileName(
+                        com.phoneserver.app.core.PhoneMoveCore.fileName(
                                 System.currentTimeMillis(),
                                 !password.isEmpty()));
-                // v4.1.6: write to a temp name, rename only when
+                // Write to a temp name, rename only when
                 // complete -- a cancelled/failed pack never leaves
                 // a half file that looks like a finished pack.
                 writing = new File(out.getParentFile(),
                         out.getName() + ".writing");
                 try (OutputStream os = new FileOutputStream(writing)) {
-                    MigrationManager.exportMovePack(
+                    PhoneMoveManager.exportPack(
                             this, store, os, password, progress);
                 }
                 if (!writing.renameTo(out)) {
@@ -4094,7 +4093,7 @@ public class MainActivity extends Activity {
                             .show();
                 });
             } catch (Throwable e) {
-                // v2.10.4: Throwable, not Exception -- an
+                // Throwable, not Exception -- an
                 // OutOfMemoryError while packing used to kill the
                 // whole app (user: 打包发微信全是闪退).
                 if (writing != null) {
@@ -4109,18 +4108,18 @@ public class MainActivity extends Activity {
                                     + "或者选「保存到手机「下载」」。");
                 });
             }
-        }, "move-pack-share").start();
+        }, "phone-move-share").start();
     }
 
-    private void handleMoveExport(Uri uri) {
-        String password = pendingMovePassword;
-        pendingMovePassword = "";
-        MoveProgress progress = new MoveProgress("正在打包搬家包");
+    private void handlePhoneMoveExport(Uri uri) {
+        String password = pendingPhoneMovePassword;
+        pendingPhoneMovePassword = "";
+        PhoneMoveProgress progress = new PhoneMoveProgress("正在打包搬家包");
         new Thread(() -> {
             try (OutputStream os = getContentResolver()
                     .openOutputStream(uri)) {
                 if (os == null) throw new Exception("打不开保存位置。");
-                MigrationManager.exportMovePack(this, store, os,
+                PhoneMoveManager.exportPack(this, store, os,
                         password, progress);
                 runOnUiThread(() -> {
                     progress.dismiss();
@@ -4137,24 +4136,24 @@ public class MainActivity extends Activity {
                                     + "删掉它，重新打包一次。");
                 });
             }
-        }, "move-pack-export").start();
+        }, "phone-move-export").start();
     }
 
-    private void handleMovePicked(Uri uri) {
-        MoveProgress progress = new MoveProgress("正在读取搬家包");
+    private void handlePhoneMovePicked(Uri uri) {
+        PhoneMoveProgress progress = new PhoneMoveProgress("正在读取搬家包");
         new Thread(() -> {
             File tmp = null;
             try {
-                // v4.1.6: no small fixed cap -- judged by free
+                // No small fixed cap -- judged by free
                 // space inside copyToCache/import; 8 GB is only
                 // the anti-bomb ceiling.
-                tmp = BackupManager.copyToCache(this, uri, "move-pack",
-                        com.phoneserver.app.core.MigrationCore
-                                .MAX_PACK_UNCOMPRESSED,
+                tmp = BackupManager.copyToCache(this, uri, "phone-move",
+                        com.phoneserver.app.core.PhoneMoveCore
+                                .MAX_UNCOMPRESSED,
                         progress, uriSize(uri));
                 final File pack = tmp;
                 boolean encrypted =
-                        com.phoneserver.app.core.MigrationCore
+                        com.phoneserver.app.core.PhoneMoveCore
                                 .isEncrypted(pack);
                 runOnUiThread(() -> {
                     progress.dismiss();
@@ -4175,14 +4174,14 @@ public class MainActivity extends Activity {
                                 .setTitle("输入搬家密码")
                                 .setView(box)
                                 .setPositiveButton("导入", (d, w) ->
-                                        doMoveImport(pack,
+                                        doPhoneMoveImport(pack,
                                                 pwEt.getText().toString()))
                                 .setNegativeButton("取消",
                                         (d, w) -> pack.delete())
                                 .setOnCancelListener(d -> pack.delete())
                                 .show();
                     } else {
-                        doMoveImport(pack, "");
+                        doPhoneMoveImport(pack, "");
                     }
                 });
             } catch (Exception e) {
@@ -4193,15 +4192,15 @@ public class MainActivity extends Activity {
                             ErrorCore.plain("读搬家包失败", e));
                 });
             }
-        }, "move-pack-pick").start();
+        }, "phone-move-pick").start();
     }
 
-    private void doMoveImport(File pack, String password) {
-        MoveProgress progress = new MoveProgress("正在导入搬家包");
+    private void doPhoneMoveImport(File pack, String password) {
+        PhoneMoveProgress progress = new PhoneMoveProgress("正在导入搬家包");
         new Thread(() -> {
             try {
-                MigrationManager.ImportOutcome out =
-                        MigrationManager.importMovePack(
+                PhoneMoveManager.Result out =
+                        PhoneMoveManager.importPack(
                                 this, store, pack, password, progress);
                 runOnUiThread(() -> {
                     progress.dismiss();
@@ -4267,7 +4266,7 @@ public class MainActivity extends Activity {
                             .show();
                 });
             }
-        }, "move-pack-import").start();
+        }, "phone-move-import").start();
     }
 
     /** v2.7 我的: update, setup checklist, backup overview, help,
@@ -4359,7 +4358,7 @@ public class MainActivity extends Activity {
 
     private void buildEasyHelpPanel(LinearLayout root) {
         buildAccountCard(root);
-        buildMoveCard(root);
+        buildPhoneMoveCard(root);
         buildUpdateCard(root);
         buildSetupCard(root);
 
@@ -6777,7 +6776,7 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType(requestCode == REQ_EXPORT_SITE
-                        || requestCode == REQ_EXPORT_MOVE
+                        || requestCode == REQ_PHONE_MOVE_EXPORT
                         ? "application/octet-stream"
                 : requestCode == REQ_EXPORT_DB_SQL ? "text/plain"
                 : "application/octet-stream");
@@ -6860,11 +6859,11 @@ public class MainActivity extends Activity {
             case REQ_IMPORT_DB_EASY:
                 handleEasyDbImportPicked(uri);
                 break;
-            case REQ_EXPORT_MOVE:
-                handleMoveExport(uri);
+            case REQ_PHONE_MOVE_EXPORT:
+                handlePhoneMoveExport(uri);
                 break;
-            case REQ_IMPORT_MOVE:
-                handleMovePicked(uri);
+            case REQ_PHONE_MOVE_IMPORT:
+                handlePhoneMovePicked(uri);
                 break;
             default:
                 break;
