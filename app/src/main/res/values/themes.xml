@@ -5,7 +5,7 @@
          dialogs follow it too. values-night flips the base for
          follow-system before the activity theme is applied. -->
     <style name="Theme.PhoneServer" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#EEF3F8</item>
+        <item name="android:windowBackground">@drawable/splash_bg</item>
         <item name="android:colorAccent">#0E7490</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
@@ -23,7 +23,7 @@
         <item name="android:alertDialogTheme">@style/Theme.PhoneServer.Dialog.Light</item>
     </style>
     <style name="Theme.PhoneServer.Dark" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0B1220</item>
+        <item name="android:windowBackground">@drawable/splash_bg</item>
         <item name="android:colorAccent">#22D3EE</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
