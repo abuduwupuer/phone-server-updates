@@ -13,19 +13,19 @@ import java.util.regex.Pattern;
  *    whitelisted snapshot into (a) local rule findings and
  *    (b) a sanitized prompt for the user's own AI endpoint.
  *    It has no API that can start/stop/restart anything, edit
- *    files, change settings, confirm payments or run code.
+ *    files, change settings or run code.
  *    Every suggested action is text steps for the human.
  *  - WHITELIST ONLY. The snapshot carries categories, booleans
- *    and counts (server on/off, tunnel state, pending-payment
- *    count, history counts) plus sanitized recent event/log
+ *    and counts (server on/off, tunnel state, history counts)
+ *    plus sanitized recent event/log
  *    lines. It never carries site names, domains, URLs, IPs,
  *    order numbers, amounts, file paths or any secret. The
  *    Android layer must not read other secrets to build it;
  *    sanitize() is the second line of defence for log text.
  *  - OFF BY DEFAULT / FAIL-SAFE. No AI configuration means the
  *    local rules still answer. An unreachable or broken AI
- *    endpoint only loses the AI paragraph; serving, tunnels
- *    and payments never depend on this code.
+ *    endpoint only loses the AI paragraph; serving and
+ *    tunnels never depend on this code.
  */
 public final class AiDiagCore {
 
@@ -36,13 +36,12 @@ public final class AiDiagCore {
     public static final String CAT_WEBSITE = "website";
     public static final String CAT_PHP = "php";
     public static final String CAT_DATABASE = "database";
-    public static final String CAT_PAYMENT = "payment";
     public static final String CAT_TUNNEL = "tunnel";
     public static final String CAT_SECURITY = "security";
 
     public static final String[] CATEGORIES = {
             CAT_ALL, CAT_WEBSITE, CAT_PHP, CAT_DATABASE,
-            CAT_PAYMENT, CAT_TUNNEL, CAT_SECURITY};
+            CAT_TUNNEL, CAT_SECURITY};
 
     public static String categoryLabel(String cat) {
         if (cat == null) return "全面诊断";
@@ -50,7 +49,6 @@ public final class AiDiagCore {
             case CAT_WEBSITE: return "网站打不开";
             case CAT_PHP: return "PHP 出错";
             case CAT_DATABASE: return "数据库";
-            case CAT_PAYMENT: return "收款未确认";
             case CAT_TUNNEL: return "隧道 / 外网";
             case CAT_SECURITY: return "安全检查";
             default: return "全面诊断";
@@ -62,8 +60,7 @@ public final class AiDiagCore {
             "服务器 / 外网通道的开关状态与通道类别、延迟档位",
             "当前网站类型（PHP / Java / 静态）与 PHP 版本号",
             "数据库类型与 MariaDB 是否在运行",
-            "收款监听开关、通知使用权、待处理 / 回调失败笔数",
-            "近 24 小时历史事件计数（访问/收款/通道/探活/备份/异常）",
+            "近 24 小时历史事件计数（访问/通道/探活/备份/异常）",
             "最近的历史事件与运行记录（发送前自动脱敏）",
             "是否配了固定域名、是否设了访问密码（只看有无，不读内容）",
     };
@@ -94,17 +91,8 @@ public final class AiDiagCore {
         public boolean mariaRunning;
         public boolean mariaInitialized;
         public String dbKind = "unknown";     // sqlite/mysql/unknown
-        public boolean payEnabled;
-        public boolean payListenerConnected;
-        public boolean payNotificationAccess;
-        public boolean payBoundSiteMissing;
-        public int payWaiting;
-        public int payManual;
-        public int payFailed;
-        public int payTodayConfirmed;
         public long storageFreeMb = -1;
         public int historyVisits24h;
-        public int historyPay24h;
         public int historyChannel24h;
         public int historyProbeFail24h;
         public int historyBackup24h;
@@ -309,7 +297,7 @@ public final class AiDiagCore {
             if (s.fixedDomainConfigured && s.tunnelVisitorScreen) {
                 out.add(new Finding("高", "固定域名落到了警告页通道",
                         "已配固定域名，但当前通道是带提示页的那类，"
-                        + "访客会先看到警告页而不是商城。",
+                        + "访客会先看到警告页而不是网站。",
                         "1) 首页关外网再开外网，等无警告通道连上；"
                         + "2) 等固定域名同步完成后再打开域名；"
                         + "3) 还出现警告页，把监控→监控记录里通道那行截图留存。"));
@@ -387,86 +375,19 @@ public final class AiDiagCore {
             }
         }
 
-        if (wanted(cat, CAT_PAYMENT)) {
-            if (!s.payEnabled) {
-                out.add(new Finding("中", "收款监听没打开",
-                        "自动确认开关是关的，付款后不会自动发卡。",
-                        "1) 收款中心打开「开启收款监听」；"
-                        + "2) 按开通检查逐项开好；"
-                        + "3) 真付一笔小额测试单确认自动发卡。"));
-            } else {
-                if (!s.payNotificationAccess) {
-                    out.add(new Finding("高", "没给通知使用权",
-                            "APP 读不到微信/支付宝到账通知，"
-                            + "付了也不会自动确认。",
-                            "收款中心点「开通知使用权」，"
-                            + "在系统设置里允许本 APP 读取通知，"
-                            + "回来点「刷新检查」。"));
-                } else if (!s.payListenerConnected) {
-                    out.add(new Finding("中", "收款监听未连接",
-                            "通知使用权已给，但监听服务当前没连上。",
-                            "1) 关再开一次收款监听开关；"
-                            + "2) 关电池优化、允许自启动；"
-                            + "3) 回收款中心看监听状态变正常。"));
-                }
-                if (s.payBoundSiteMissing) {
-                    out.add(new Finding("高", "收款绑定的网站被删了",
-                            "收款暂停中，到账会先保存在待处理里，"
-                            + "不会确认到别的商城。",
-                            "收款中心重新选择绑定网站，"
-                            + "绑好后待处理会自动补发。"));
-                }
-                if (s.payManual > 0) {
-                    out.add(new Finding("高", "有待人工处理的收款",
-                            "待匹配/待人工 " + s.payManual
-                                    + " 笔：金额对不上、迟付或分不清订单时"
-                                    + "不会自动发卡，这是防误配。",
-                            "收款中心→待人工处理逐笔核对："
-                            + "确认是订单款就选订单确认，"
-                            + "不是就驳回；不要重复确认同一笔。"));
-                }
-                if (s.payFailed > 0) {
-                    out.add(new Finding("高", "有回调失败的收款",
-                            "回调失败 " + s.payFailed
-                                    + " 笔：多次没连上商城或发卡失败。",
-                            "1) 先确认网站在运行、能打开；"
-                            + "2) 收款中心对待处理点重发；"
-                            + "3) 还失败看商城后台订单状态再手动确认。"));
-                }
-                if (s.payWaiting > 0) {
-                    out.add(new Finding("低", "有收款在等待自动确认",
-                            "等待中 " + s.payWaiting
-                                    + " 笔，正在重试回调商城。",
-                            "等 1~2 分钟看是否自动确认；"
-                            + "网站没开时先启动网站。"));
-                }
-                if (s.payManual == 0 && s.payFailed == 0
-                        && s.payWaiting == 0
-                        && s.payNotificationAccess
-                        && s.payListenerConnected
-                        && !s.payBoundSiteMissing) {
-                    out.add(new Finding("正常", "收款链路当前正常",
-                            "监听已连接、无待处理，今日自动确认 "
-                                    + s.payTodayConfirmed + " 笔。",
-                            "新订单付款后应自动发卡；"
-                            + "没确认时先看微信/支付宝到账通知有没有来。"));
-                }
-            }
-        }
-
         if (wanted(cat, CAT_SECURITY)) {
             if ("ON".equals(s.tunnelState) && !s.accessPasswordSet
                     && !s.fixedDomainConfigured) {
                 out.add(new Finding("低", "外网网址谁拿到都能打开",
                         "外网已开、没设访问密码、也没配固定域名，"
-                        + "网址只适合发给顾客，不要发到公开地方。",
-                        "商城类站点靠商城自己的账号体系即可；"
+                        + "网址只适合发给访客，不要发到公开地方。",
+                        "有账号体系的站点靠网站自己的账号即可；"
                         + "后台类站点建议在网站设置里设访问密码。"));
             }
             if (s.corsEnabled) {
                 out.add(new Finding("中", "站点跨域（CORS）开着",
                         "任何网站都能跨域读这个站点接口，"
-                        + "商城/后台类站点不要开。",
+                        + "带后台的站点不要开。",
                         "网站→我的网站→这个网站的设置里关掉跨域，"
                         + "保存后重启网站。"));
             }
@@ -525,7 +446,6 @@ public final class AiDiagCore {
                 .append("）\n");
         sb.append("依据：真实状态 + 近 24 小时历史事件计数"
                 + "（访问 ").append(s == null ? 0 : s.historyVisits24h)
-                .append(" / 收款 ").append(s == null ? 0 : s.historyPay24h)
                 .append(" / 通道 ").append(s == null ? 0 : s.historyChannel24h)
                 .append(" / 异常 ").append(s == null ? 0 : s.historyAnomaly24h)
                 .append("）。\n");
@@ -583,27 +503,13 @@ public final class AiDiagCore {
                 .append("\n- 数据库类型: ")
                 .append(safeCategory(s.dbKind, "unknown"))
                 .append("\n- MariaDB运行: ").append(s.mariaRunning)
-                .append("\n- 收款监听开: ").append(s.payEnabled)
-                .append("\n- 收款监听已连接: ")
-                .append(s.payListenerConnected)
-                .append("\n- 通知使用权已给: ")
-                .append(s.payNotificationAccess)
-                .append("\n- 收款绑定站被删: ")
-                .append(s.payBoundSiteMissing)
-                .append("\n- 收款等待/待人工/回调失败笔数: ")
-                .append(s.payWaiting).append("/")
-                .append(s.payManual).append("/")
-                .append(s.payFailed)
-                .append("\n- 今日自动确认笔数: ")
-                .append(s.payTodayConfirmed)
                 .append("\n- 手机剩余空间档位: ")
                 .append(s.storageFreeMb < 0 ? "未知"
                         : s.storageFreeMb < 500 ? "偏低(<500MB)"
                         : s.storageFreeMb < 2048 ? "一般"
                         : "充足")
-                .append("\n- 近24h历史计数 访问/收款/通道/探活/备份/异常: ")
+                .append("\n- 近24h历史计数 访问/通道/探活/备份/异常: ")
                 .append(s.historyVisits24h).append("/")
-                .append(s.historyPay24h).append("/")
                 .append(s.historyChannel24h).append("/")
                 .append(s.historyProbeFail24h).append("/")
                 .append(s.historyBackup24h).append("/")
