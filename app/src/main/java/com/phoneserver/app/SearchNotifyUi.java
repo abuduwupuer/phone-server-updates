@@ -13,7 +13,6 @@ import android.widget.TextView;
 
 import com.phoneserver.app.core.DbCore;
 import com.phoneserver.app.core.HistoryCore;
-import com.phoneserver.app.core.PayOutboxCore;
 import com.phoneserver.app.core.SearchCore;
 import com.phoneserver.app.core.SiteStore;
 
@@ -27,9 +26,9 @@ import java.util.Set;
 /**
  * v4.1 stage 2: global search + notification centre.
  *
- * Search covers sites / domains / databases / payment orders /
- * logs / settings, built from what the user actually has.
- * The notification centre unifies server/site/payment
+ * Search covers sites / domains / databases / logs /
+ * settings, built from what the user actually has.
+ * The notification centre unifies server/site
  * anomalies, backup failures, network drops and security
  * warnings from persisted history plus current-state alerts,
  * with read state. Tapping a result goes to the exact page.
@@ -54,7 +53,7 @@ public final class SearchNotifyUi {
         box.setPadding(pad, UiKit.dp(activity, 8), pad,
                 UiKit.dp(activity, 8));
         EditText query = new EditText(activity);
-        query.setHint("搜网站、域名、数据库、订单、日志、设置");
+        query.setHint("搜网站、域名、数据库、日志、设置");
         query.setSingleLine(true);
         UiKit.styleInput(activity, query);
         box.addView(query);
@@ -84,7 +83,7 @@ public final class SearchNotifyUi {
             if (found.isEmpty()) {
                 TextView tv = UiKit.label(activity,
                         "没搜到。换个关键词试试，比如网站名、"
-                                + "订单号、备份、收款。",
+                                + "域名、备份、日志。",
                         13.5f, false, UiKit.textMuted(activity));
                 tv.setSingleLine(false);
                 tv.setPadding(0, UiKit.dp(activity, 10), 0, 0);
@@ -163,20 +162,6 @@ public final class SearchNotifyUi {
                     tunnel, "当前外网网址", "home-address"));
         }
         try {
-            for (PayOutboxCore.Event e :
-                    PayWatch.outboxEvents(activity)) {
-                String title = e.channelLabel() + " ¥"
-                        + e.amountYuan()
-                        + (e.orderNo == null || e.orderNo.isEmpty()
-                                ? "" : " 订单 " + e.orderNo);
-                index.add(new SearchCore.Item(SearchCore.CAT_ORDER,
-                        title,
-                        com.phoneserver.app.core.PayAnalyticsCore
-                                .stateLabel(e),
-                        "pay"));
-            }
-        } catch (Throwable ignored) { }
-        try {
             List<String> logs = AppState.readLogLines(activity, 100);
             for (int i = logs.size() - 1; i >= 0; i--) {
                 String line = logs.get(i).trim();
@@ -198,23 +183,6 @@ public final class SearchNotifyUi {
             Activity activity) {
         List<SearchCore.Notice> current = new ArrayList<>();
         long now = System.currentTimeMillis();
-        try {
-            PayOutboxCore.Stats stats = PayWatch.payStats(activity);
-            if (stats.manual > 0) {
-                current.add(SearchCore.currentAlert(
-                        SearchCore.N_PAY,
-                        "有 " + stats.manual
-                                + " 笔收款待人工处理，点收款页处理。",
-                        now));
-            }
-            if (stats.failed > 0) {
-                current.add(SearchCore.currentAlert(
-                        SearchCore.N_PAY,
-                        "有 " + stats.failed
-                                + " 笔收款回调失败，会自动重试，"
-                                + "到账记录不会丢。", now));
-            }
-        } catch (Throwable ignored) { }
         if (ServerService.tunnelState()
                 == ServerService.TunnelState.FAILED) {
             current.add(SearchCore.currentAlert(
@@ -256,7 +224,7 @@ public final class SearchNotifyUi {
         list.setOrientation(LinearLayout.VERTICAL);
         if (notices.isEmpty()) {
             TextView tv = UiKit.label(activity,
-                    "暂无通知。服务器、网站、收款异常、备份失败、"
+                    "暂无通知。服务器、网站异常、备份失败、"
                             + "网络中断和安全警告会统一记在这里。",
                     13.5f, false, UiKit.textMuted(activity));
             tv.setSingleLine(false);
@@ -340,7 +308,6 @@ public final class SearchNotifyUi {
     }
 
     private static String targetFor(String category) {
-        if (SearchCore.N_PAY.equals(category)) return "pay";
         if (SearchCore.N_BACKUP.equals(category)) {
             return "sites-backup";
         }
