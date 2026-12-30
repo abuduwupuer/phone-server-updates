@@ -2781,6 +2781,25 @@ public class TestMain {
                             && secureSrc.contains("adminPassKey")
                             && secureSrc.contains("redactAll"),
                     "");
+            // v4.2.3: 后台设置管理员密码 show/hide eye. Hidden by
+            // default and left empty (留空不改); 显示 decrypts the
+            // saved password into the field as plain text, 隐藏
+            // clears an unedited reveal back to empty, and saving
+            // still goes through SecureStore.put (encrypted).
+            check("admin password eye show/hide + saved reveal",
+                    mainSrc3.contains("👁 显示")
+                            && mainSrc3.contains("🙈 隐藏")
+                            && mainSrc3.contains(
+                                    "TYPE_TEXT_VARIATION_VISIBLE_PASSWORD")
+                            && mainSrc3.contains("passFromSaved")
+                            && mainSrc3.contains(
+                                    "\"已保存，留空不改\"")
+                            && mainSrc3.contains(
+                                    "if (!pass.isEmpty())")
+                            && mainSrc3.contains(
+                                    "SecureStore.adminPassKey(site.id),\n"
+                                            + "                                    pass)"),
+                    "");
         }
 
 
@@ -3133,7 +3152,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"4.2.2\"")
+                                    "android:versionName=\"4.2.3\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -4057,9 +4076,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"4.2.2\"")
+                                    "android:versionName=\"4.2.3\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"91\"")
+                                    "android:versionCode=\"92\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -5324,9 +5343,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"4.2.2\"")
+                            "android:versionName=\"4.2.3\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"91\"")
+                                    "android:versionCode=\"92\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
