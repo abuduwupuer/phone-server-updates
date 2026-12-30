@@ -17,7 +17,6 @@ import android.widget.TextView;
 import com.phoneserver.app.core.AiDiagCore;
 import com.phoneserver.app.core.DbCore;
 import com.phoneserver.app.core.HistoryCore;
-import com.phoneserver.app.core.PayOutboxCore;
 import com.phoneserver.app.core.SiteConfig;
 import com.phoneserver.app.core.SiteStore;
 
@@ -49,7 +48,7 @@ import java.util.List;
  *    steps for the human.
  *  - Local rules always answer first, with no AI configured.
  *    AI failure only loses the AI paragraph; the server,
- *    tunnel and payments never depend on this dialog.
+ *    tunnel never depend on this dialog.
  */
 public final class AiButlerUi {
 
@@ -187,7 +186,7 @@ public final class AiButlerUi {
         TextView cfgHint = UiKit.label(activity,
                 "填你自己的 AI 服务（OpenAI 兼容接口）。"
                 + "诊断时会把脱敏后的状态发到这个地址；"
-                + "不填、不开都不影响网站、收款和外网。",
+                + "不填、不开都不影响网站和外网。",
                 12.5f, false, UiKit.textMuted(activity));
         cfgHint.setSingleLine(false);
         root.addView(cfgHint);
@@ -364,7 +363,7 @@ public final class AiButlerUi {
                 aiText = askAi(activity, snap, cat);
             } catch (Throwable e) {
                 aiText = "AI 这次没用上（已拦下）。上面的本地诊断"
-                        + "照样有效，网站、收款和外网不受影响。";
+                        + "照样有效，网站和外网不受影响。";
             }
             final String shown = localText + "\n\n—— AI 补充 ——\n"
                     + aiText;
@@ -433,16 +432,6 @@ public final class AiButlerUi {
         if ("unknown".equals(s.dbKind) && s.mariaInitialized) {
             s.dbKind = "mysql";
         }
-        s.payEnabled = PayWatch.enabled(activity);
-        s.payListenerConnected = PayWatch.listenerConnected();
-        s.payNotificationAccess =
-                PayWatch.notificationAccessGranted(activity);
-        s.payBoundSiteMissing = PayWatch.boundSiteMissing(activity);
-        PayOutboxCore.Stats stats = PayWatch.payStats(activity);
-        s.payWaiting = stats.waiting;
-        s.payManual = stats.manual;
-        s.payFailed = stats.failed;
-        s.payTodayConfirmed = PayWatch.todaySummary(activity).count;
         try {
             android.os.StatFs fs = new android.os.StatFs(
                     activity.getFilesDir().getAbsolutePath());
@@ -453,8 +442,6 @@ public final class AiButlerUi {
         long since = System.currentTimeMillis() - 24L * 3600_000L;
         s.historyVisits24h = (int) HistoryCore.countSince(history,
                 HistoryCore.VISIT, since);
-        s.historyPay24h = (int) HistoryCore.countSince(history,
-                HistoryCore.PAY, since);
         s.historyChannel24h = (int) HistoryCore.countSince(history,
                 HistoryCore.CHANNEL, since);
         s.historyProbeFail24h = (int) HistoryCore.countSince(history,
@@ -527,7 +514,7 @@ public final class AiButlerUi {
                     ? conn.getInputStream() : conn.getErrorStream());
             if (code < 200 || code >= 300) {
                 return aiHttpError(code)
-                        + "本地诊断在上面，网站、收款和外网不受影响。";
+                        + "本地诊断在上面，网站和外网不受影响。";
             }
             String text = AiDiagCore.parseResponse(response);
             if (text.isEmpty()) {
@@ -539,7 +526,7 @@ public final class AiButlerUi {
                     + "动手前请按步骤自己确认。）";
         } catch (SocketTimeoutException e) {
             return "AI 接口超时没回复。本地诊断在上面，"
-                    + "网站、收款和外网不受影响；"
+                    + "网站和外网不受影响；"
                     + "换个网络或稍后再点一次。";
         } catch (Exception e) {
             return "连不上你填的 AI 地址。检查地址、网络和 VPN；"
