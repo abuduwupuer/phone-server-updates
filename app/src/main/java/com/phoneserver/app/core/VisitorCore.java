@@ -163,7 +163,7 @@ public final class VisitorCore {
         return v == null ? "" : v.trim();
     }
 
-    private static boolean loopbackHost(String host) {
+    public static boolean loopbackHost(String host) {
         if (host == null || host.isEmpty()) return true;
         String h = host.trim().toLowerCase(Locale.ROOT);
         if (h.startsWith("[")) {
