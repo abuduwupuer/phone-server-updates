@@ -502,6 +502,7 @@ public class ServerService extends Service {
             }
             HttpServerCore.Config cfg = new HttpServerCore.Config();
             cfg.visitObserver = VisitStats.observer(this);
+            cfg.epayHandler = PayEpay.handler(this);
             cfg.visitorSecret = FreeDomainSync.visitorSecret(this);
             cfg.rootDir = site.filesDir;
             cfg.port = AppState.port(this);
