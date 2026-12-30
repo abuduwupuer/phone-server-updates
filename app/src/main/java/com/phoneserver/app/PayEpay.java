@@ -359,38 +359,93 @@ public final class PayEpay {
     // ---- pages ----
 
     private static String payPage(Context ctx, EpayCore.Order o) {
-        // v5.3.0 纯照片一体化: tapping 充值/付款 lands straight
-        // on the uploaded QR photo. No 打开支付宝 / 一键付款 /
-        // 快捷支付 buttons, no app-jump links - photo + amount
-        // only, then automatic confirmation.
-        String label = PayQrCore.channelLabel(o.channel);
+        // v5.3.1: buyer pay page in the style the owner picked -
+        // WeChat green / Alipay blue header, big amount, scan/save
+        // tabs, QR photo, open-app + check-status buttons. Still
+        // the owner's own uploaded QR and automatic confirmation.
+        boolean wx = PayWatchCore.CHANNEL_WECHAT.equals(o.channel);
+        String label = wx ? "微信" : "支付宝";
         String money = EpayCore.centsToMoney(o.payCents);
+        String head = wx
+                ? "linear-gradient(120deg,#07b957,#25d366)"
+                : "linear-gradient(120deg,#0f6fe8,#3d9bff)";
+        String accent = wx ? "#07b957" : "#1677ff";
+        String openApp = wx ? "weixin://dl/scan"
+                : "alipays://platformapi/startapp?appId=10000007";
+        String qrUrl = EpayCore.PATH_PREFIX + "/qr?channel=" + o.channel;
         return "<!doctype html><html lang=\"zh\"><head><meta charset="
                 + "\"utf-8\"><meta name=\"viewport\" content=\"width="
                 + "device-width,initial-scale=1\"><title>" + label
-                + "扫码付款</title><style>body{font-family:sans-serif;"
-                + "text-align:center;padding:16px;background:#f5f7fb}"
-                + ".card{background:#fff;border-radius:16px;padding:20px;"
-                + "max-width:420px;margin:auto;box-shadow:0 4px 24px "
-                + "rgba(0,0,0,.08)}img{width:100%;max-width:380px}"
-                + ".money{font-size:36px;font-weight:700;color:#1677ff}"
-                + ".tip{color:#666;font-size:15px;line-height:1.7}"
-                + "</style></head><body><div class=\"card\">"
+                + "支付</title><style>"
+                + "*{box-sizing:border-box}body{font-family:-apple-system,"
+                + "'PingFang SC','Microsoft YaHei',sans-serif;margin:0;"
+                + "background:#f4f6f9;color:#1c2430}"
+                + ".head{background:" + head + ";color:#fff;padding:26px "
+                + "22px 54px;display:flex;align-items:center;"
+                + "justify-content:space-between}"
+                + ".badge{width:74px;height:74px;background:#fff;"
+                + "border-radius:50% 50% 50% 12px;display:flex;"
+                + "align-items:center;justify-content:center;"
+                + "font-size:40px;font-weight:800;color:" + accent + "}"
+                + ".htitle{font-size:34px;font-weight:700;letter-spacing:4px}"
+                + ".card{background:#fff;border-radius:22px 22px 0 0;"
+                + "margin:-34px auto 0;max-width:560px;padding:26px 22px "
+                + "34px;min-height:70vh}"
+                + ".money{font-size:46px;font-weight:800;margin:2px 0 20px}"
+                + ".tabs{display:flex;border:1px solid #e5e9f0;"
+                + "border-radius:12px;overflow:hidden;margin-bottom:22px}"
+                + ".tab{flex:1;text-align:center;padding:15px 0;"
+                + "font-size:18px;color:#5b6575;background:#fff;"
+                + "text-decoration:none}"
+                + ".tab.on{background:#eef1f6;color:#1c2430;font-weight:700}"
+                + ".scan{text-align:center;font-size:21px;font-weight:600;"
+                + "margin:6px 0 18px}"
+                + ".qr{text-align:center}.qr img{width:min(88vw,430px);"
+                + "border:1px solid #e5e9f0;border-radius:8px;padding:10px;"
+                + "background:#fff}"
+                + ".btns{display:flex;gap:14px;margin:24px 0 8px}"
+                + ".btn{flex:1;text-align:center;background:#f2f5f9;"
+                + "border:0;border-radius:12px;padding:16px 0;font-size:18px;"
+                + "color:#33404f;text-decoration:none;cursor:pointer}"
+                + ".tip{text-align:center;color:#7a8494;font-size:15px;"
+                + "line-height:1.8;margin-top:14px}"
+                + "#st{text-align:center;color:" + accent + ";font-size:17px;"
+                + "font-weight:600;margin-top:10px}"
+                + "</style></head><body>"
+                + "<div class=\"head\"><div class=\"badge\">&#10003;</div>"
+                + "<div class=\"htitle\">" + label + "支付</div></div>"
+                + "<div class=\"card\">"
                 + "<div class=\"money\">¥" + money + "</div>"
-                + "<img src=\"" + EpayCore.PATH_PREFIX
-                + "/qr?channel=" + o.channel + "\" alt=\"收款码照片\">"
-                + "<div class=\"tip\">用" + label + "扫上面的收款码，付 <b>¥"
-                + money + "</b>（金额带尾数，别改）<br>"
-                + "付完不用点什么，这里会自动确认。</div>"
-                + "<div class=\"tip\" id=\"st\">等待付款…</div></div>"
-                + "<script>var t=setInterval(function(){fetch('"
-                + EpayCore.PATH_PREFIX + "/status?trade_no="
+                + "<div class=\"tabs\"><span class=\"tab on\">扫码支付</span>"
+                + "<a class=\"tab\" href=\"" + qrUrl + "\" download=\""
+                + label + "收款码\">保存二维码</a></div>"
+                + "<div class=\"scan\">请使用" + label
+                + "APP扫描二维码支付</div>"
+                + "<div class=\"qr\"><img src=\"" + qrUrl
+                + "\" alt=\"收款码照片\"></div>"
+                + "<div class=\"btns\"><a class=\"btn\" href=\"" + openApp
+                + "\">打开" + label + "APP</a>"
+                + "<button class=\"btn\" onclick=\"check(true)\">"
+                + "检测支付状态</button></div>"
+                + "<div class=\"tip\">请付 ¥" + money
+                + "（金额带尾数，别改）；长按二维码也可保存到相册，"
+                + "再到" + label + "扫一扫相册付款。</div>"
+                + "<div id=\"st\">等待付款…</div></div>"
+                + "<script>var done=false;"
+                + "function check(manual){if(done)return;"
+                + "fetch('" + EpayCore.PATH_PREFIX + "/status?trade_no="
                 + o.tradeNo + "').then(function(r){return r.json()})"
-                + ".then(function(d){if(d.paid){clearInterval(t);"
+                + ".then(function(d){if(d.paid){done=true;"
                 + "document.getElementById('st').textContent="
                 + "'支付成功，正在返回…';if(d.return_url)"
-                + "location.href=d.return_url;}}).catch(function(){})"
-                + "},1500);</script></body></html>";
+                + "location.href=d.return_url;}"
+                + "else if(manual){document.getElementById('st')"
+                + ".textContent='还没检测到付款，付完稍等几秒再点';}})"
+                + ".catch(function(){if(manual)"
+                + "document.getElementById('st').textContent="
+                + "'检测失败，检查网络后重试';});}"
+                + "setInterval(function(){check(false)},1500);"
+                + "</script></body></html>";
     }
 
     private static String errorPage(Map<String, String> p) {
