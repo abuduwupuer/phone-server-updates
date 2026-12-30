@@ -11,12 +11,12 @@
 | **安卓手机** | `phone-server-debug.apk` | 在手机上安装这个 APK，打开后上传源码 zip 并启动网站 |
 | **Windows 64 位电脑** | `PhoneServer-Windows.exe` | 在电脑上双击这个 exe，会自动打开浏览器管理界面 |
 | 想看/改手机版源码 | `phone-server-source-v4.2.7.zip` | 解压查看 Android 源码 |
-| 想看/改电脑版源码 | `phone-server-windows-source-v2.4.0.zip`，或仓库 `windows/` 目录 | 解压查看 Go 源码 |
+| 想看/改电脑版源码 | `phone-server-windows-source-v2.5.0.zip`，或仓库 `windows/` 目录 | 解压查看 Go 源码 |
 
 下载位置：
 
 - 手机版最新正式版：在 [Releases](https://github.com/abuduwupuer/phone-server-updates/releases) 里找最新的 `v4.2.7`（或更新版本），下载其中的 `phone-server-debug.apk`。`manifest.json` 是 APP 自动更新用的清单，普通用户不用下载。
-- 电脑版最新版：在 [windows-v2.4.0](https://github.com/abuduwupuer/phone-server-updates/releases/tag/windows-v2.4.0) 预发布里下载 `PhoneServer-Windows.exe`。
+- 电脑版最新版：在 [windows-v2.5.0](https://github.com/abuduwupuer/phone-server-updates/releases/tag/windows-v2.5.0) 预发布里下载 `PhoneServer-Windows.exe`。
 - 手机版 + 电脑版合集：在 [open-source-2026-12-30](https://github.com/abuduwupuer/phone-server-updates/releases/tag/open-source-2026-12-30) 预发布里，四个文件分别是手机版 APK、手机版源码、电脑版 exe、电脑版源码。
 
 > 注意：APK 只能装在安卓手机上，exe 只能在 Windows 电脑上运行。iPhone 和 Mac 目前没有对应版本。
@@ -46,7 +46,7 @@
 
 ---
 
-## 电脑版（Windows）v2.4.0
+## 电脑版（Windows）v2.5.0
 
 适合：有 Windows 电脑、想在电脑上开网站的人。网站跑在你的电脑里，单文件程序，不用安装。
 
@@ -55,7 +55,7 @@
 - **上传即部署、多网站**：上传源码 `.zip` 自动部署；多个网站可同时运行，各自有本机网址和局域网网址（同一 Wi-Fi 的手机/电脑可打开）。
 - **PHP 网站**：电脑装了 PHP、或把 `php` 文件夹放在程序旁边时，自动用 PHP 运行网站；没装 PHP 时静态网站照常可跑，界面会提示。
 - **数据库**：SQLite 随网站文件走；检测到 MariaDB/MySQL 时可一键启停。
-- **外网网址**：可开启免费外网通道（localhost.run 为主、Pinggy 备用）生成外网网址；也可填自己的域名 + Cloudflare 令牌同步域名解析。
+- **外网网址**：免费外网通道自动测速选最快（localhost.run / Serveo / Pinggy 三通道，Pinggy 有警告页只作最后兜底），断线自动重连换通道、健康探活自动恢复；网页 gzip 压缩加静态缓存，第二次打开更快；也可填自己的域名 + Cloudflare 令牌同步域名解析。
 - **收款码展示**：上传微信/支付宝收款码，顾客打开收款页扫码付款。注意：电脑收不到微信/支付宝到账通知，所以电脑版**没有**付款自动确认/自动发卡，需要自动确认请用手机版。
 - **备份与搬家**：单站整站备份下载；全部数据可设密码加密导出，导入输密码全部恢复。
 - **管理保护**：可设管理密码和网站访问密码，中文界面，数据保存在程序旁的 `PhoneServerData` 文件夹。
