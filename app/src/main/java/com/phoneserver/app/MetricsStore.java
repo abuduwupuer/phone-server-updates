@@ -20,7 +20,7 @@ import java.util.List;
  * itself refuses more often). Unknown readings stay -1 and are
  * shown as 暂不可用 — never estimated. Samples persist in
  * prefs via MonitorCore encode/decode, pruned to 30 days.
- * Also writes the widget snapshot (server/site/pay state).
+ * Also writes the widget snapshot (server/site state).
  */
 public final class MetricsStore {
 
@@ -131,9 +131,6 @@ public final class MetricsStore {
                             ServerService.tunnelState()
                                     == ServerService.TunnelState.ON)
                     .putString("widget_site", siteName)
-                    .putBoolean("widget_pay_on",
-                            PayWatch.enabled(ctx)
-                                    && PayWatch.listenerConnected())
                     .putLong("widget_at", System.currentTimeMillis())
                     .apply();
             StatusWidgetProvider.refreshAll(ctx);
