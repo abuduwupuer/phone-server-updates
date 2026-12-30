@@ -2146,8 +2146,8 @@ public class ServerService extends Service {
         Notification.Builder b = Notify.builder(this,
                 Notify.CHANNEL_SERVER)
                 .setContentTitle(tunnelState == TunnelState.ON
-                        ? "手机服务器运行中 · 外网已开启"
-                        : "手机服务器运行中")
+                        ? "VEYR 运行中 · 外网已开启"
+                        : "VEYR 运行中")
                 .setContentText(summary)
                 .setStyle(new Notification.BigTextStyle()
                         .bigText(big)
