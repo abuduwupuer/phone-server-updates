@@ -12,7 +12,7 @@ import java.util.List;
  * (default off, key in Keystore at the Android layer), only the
  * whitelisted sanitized snapshot may leave the phone, and the
  * assistant only ever gives steps — it cannot run shell
- * commands, change settings, confirm payments or delete data.
+ * commands, change settings or delete data.
  * Requests that ask it to do those things are refused locally
  * before anything is sent anywhere.
  */
@@ -22,12 +22,12 @@ public final class AiWorkspaceCore {
 
     /** Quick-diagnosis chips, in display order. */
     public static final String[] QUICK_LABELS = {
-            "全面体检", "网站", "PHP", "数据库", "收款", "隧道", "安全"};
+            "全面体检", "网站", "PHP", "数据库", "隧道", "安全"};
 
     public static final String[] QUICK_CATEGORIES = {
             AiDiagCore.CAT_ALL, AiDiagCore.CAT_WEBSITE,
             AiDiagCore.CAT_PHP, AiDiagCore.CAT_DATABASE,
-            AiDiagCore.CAT_PAYMENT, AiDiagCore.CAT_TUNNEL,
+            AiDiagCore.CAT_TUNNEL,
             AiDiagCore.CAT_SECURITY};
 
     public static String quickCategory(int index) {
@@ -77,7 +77,7 @@ public final class AiWorkspaceCore {
 
     private static final String[] REFUSAL_KEYS = {
             "执行命令", "运行命令", "shell", "终端命令", "帮我删",
-            "删除数据", "清空数据库", "确认收款", "帮我确认订单",
+            "删除数据", "清空数据库",
             "重启服务器", "帮我重启", "停止服务器", "启动服务器",
             "改设置", "修改配置", "发密钥", "告诉我密码",
             "把密码发", "把密钥发", "root权限", "提权"};
@@ -97,19 +97,31 @@ public final class AiWorkspaceCore {
 
     public static final String REFUSAL_TEXT =
             "这个我不能替你做：AI 工作空间只做只读诊断、给操作步骤，"
-            + "不执行命令、不改设置、不确认收款、不删数据，"
+            + "不执行命令、不改设置、不删数据，"
             + "也不会发送或索要密钥和密码。需要动手的地方"
             + "我会写成步骤，由你确认后自己操作。你可以问我"
-            + "「网站为什么打不开」「收款为什么没确认」这类问题。";
+            + "「网站为什么打不开」「数据库为什么连不上」这类问题。";
+
+    /** Reply when the user asks about the removed payment
+        feature: this is a pure server build now. */
+    public static final String PAYMENT_REMOVED_TEXT =
+            "纯服务器版已移除收款功能，"
+            + "网站自己的支付请在网站后台配置。";
+
+    /** True when the question is about payment/collection, so
+        the UI can answer with {@link #PAYMENT_REMOVED_TEXT}
+        instead of running a diagnosis. */
+    public static boolean isPaymentQuestion(String message) {
+        if (message == null) return false;
+        String m = message.toLowerCase(java.util.Locale.ROOT);
+        return containsAny(m, "收款", "到账", "支付", "订单没确认",
+                "微信支付", "支付宝", "paywatch", "epay");
+    }
 
     /** Map a free-text question to a diagnosis category. */
     public static String categoryForQuestion(String message) {
         if (message == null) return AiDiagCore.CAT_ALL;
         String m = message.toLowerCase(java.util.Locale.ROOT);
-        if (containsAny(m, "收款", "到账", "发卡", "支付", "订单没确认",
-                "微信支付", "支付宝")) {
-            return AiDiagCore.CAT_PAYMENT;
-        }
         if (containsAny(m, "数据库", "mysql", "mariadb", "sqlite",
                 "表不存在")) {
             return AiDiagCore.CAT_DATABASE;
@@ -125,7 +137,7 @@ public final class AiWorkspaceCore {
                 "漏洞")) {
             return AiDiagCore.CAT_SECURITY;
         }
-        if (containsAny(m, "网站", "打不开", "启动", "商城", "页面")) {
+        if (containsAny(m, "网站", "打不开", "启动", "页面")) {
             return AiDiagCore.CAT_WEBSITE;
         }
         return AiDiagCore.CAT_ALL;
