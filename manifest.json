@@ -1,17 +1,17 @@
 {
-  "versionCode": 101,
-  "versionName": "5.0.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
+  "versionCode": 102,
+  "versionName": "5.1.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.1.0/phone-server-debug.apk"
   ],
-  "sha256": "db88bf189f4fdedc1dae487f9bd2813acffbd1249e891a29e4043c42b17f1f21",
-  "size": 127660884,
-  "notes": "V5.0 AI Butler 2.0：首次手动/AI配置向导、源码分析、部署计划授权执行、工具注册风险审计、数据库自动部署、域名收款诊断、巡检运维设置。覆盖安装，不要卸载。",
+  "sha256": "f65ab3712a3e60c9c832de154da9a8d3630e5dcd441e6fdddbadd94ab4310eeb",
+  "size": 127673172,
+  "notes": "V5.1 AI管家编辑源码：说需求AI改功能/设计/收款代码，先预览确认，应用前整站备份逐文件留底，应用后测首页500自动回滚，可手动回滚。覆盖安装，不要卸载。",
   "minVersionCode": 40
 }
