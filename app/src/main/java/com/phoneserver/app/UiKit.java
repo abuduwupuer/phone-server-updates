@@ -196,7 +196,32 @@ public final class UiKit {
         TextCore: v1.3 stripped every code point > 0x2500 and deleted all
         Chinese button/nav/card text on real phones. */
     public static String clean(String text) {
-        return TextCore.cleanLabel(text);
+        String t = TextCore.cleanLabel(text);
+        // v6.1: short verbs / titles everywhere a label renders.
+        switch (t) {
+            case "启动服务器": return "启动";
+            case "停止服务器": return "停止";
+            case "重启服务器": return "重启";
+            case "查看网站详细信息": return "网站详情";
+            case "立即开始智能诊断": return "智能诊断";
+            case "当前服务器正在正常运行": return "运行中";
+            case "服务器正在运行": return "运行中";
+            case "服务器已停止": return "已停止";
+            case "返回工作台": return "返回";
+            case "发送并诊断": return "发送";
+            case "清空对话": return "清空";
+            case "生成安全体检报告": return "安全报告";
+            case "全面体检 + AI 补充": return "全面体检";
+            case "分析当前源码": return "分析源码";
+            case "查看部署计划": return "部署计划";
+            case "授权并执行计划": return "授权执行";
+            case "AI 编辑源码（改功能 / 设计）": return "AI 改源码";
+            case "立即巡检": return "巡检";
+            case "查看备份/恢复": return "备份恢复";
+            case "保存并立即同步": return "保存同步";
+            case "导入替换当前数据库（文件或 SQL）": return "导入数据库";
+            default: return t;
+        }
     }
 
     public static TextView label(Activity a, String text, float size,
@@ -207,7 +232,7 @@ public final class UiKit {
         // hues never render as text; status color lives in dots.
         tv.setTextSize(UiPalette.normalizeTextSize(size));
         tv.setTextColor(neutralTextColor(a, color));
-        tv.setLineSpacing(0, 1.3f);
+        tv.setLineSpacing(0, 1.25f);
         tv.setLetterSpacing(0f);
         // v4.1: text wraps, never truncates or overflows sideways.
         tv.setSingleLine(false);
@@ -242,9 +267,9 @@ public final class UiKit {
     }
 
     public static TextView hint(Activity a, String text) {
-        TextView tv = label(a, text, 13f, false, textMuted(a));
+        TextView tv = label(a, text, UiPalette.TEXT_AUX, false, textMuted(a));
         tv.setPadding(0, dp(a, 6), 0, 0);
-        tv.setLineSpacing(0, 1.4f);
+        tv.setLineSpacing(0, 1.3f);
         return tv;
     }
 
@@ -361,13 +386,13 @@ public final class UiKit {
     public static LinearLayout card(Activity a, LinearLayout parent, String title) {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(a, 18), dp(a, 16), dp(a, 18), dp(a, 18));
-        card.setBackground(glass(a, 20));
+        card.setPadding(dp(a, UiPalette.CARD_PADDING_DP), dp(a, UiPalette.CARD_PADDING_DP), dp(a, UiPalette.CARD_PADDING_DP), dp(a, UiPalette.CARD_PADDING_DP));
+        card.setBackground(glass(a, UiPalette.CARD_RADIUS_DP));
         card.setElevation(dp(a, 2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(a, 14);
+        lp.topMargin = dp(a, UiPalette.CARD_SPACING_DP);
         card.setLayoutParams(lp);
         CardMeta meta = new CardMeta();
         card.setTag(meta);
@@ -428,8 +453,8 @@ public final class UiKit {
 
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(a, 14), dp(a, 10), dp(a, 14), dp(a, 12));
-        GradientDrawable boxBg = glass(a, 14);
+        box.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+        GradientDrawable boxBg = glass(a, UiPalette.BUTTON_RADIUS_DP);
         boxBg.setStroke(Math.max(1, dp(a, 1) / 2), stroke(a));
         box.setBackground(boxBg);
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
@@ -557,7 +582,7 @@ public final class UiKit {
     /** Status pill badge (未开启 / 运行中 / 已开启 …). */
     public static TextView statusBadge(Activity a, String text, int color) {
         TextView tv = chip(a, text, color);
-        tv.setTextSize(12.5f);
+        tv.setTextSize(UiPalette.TEXT_AUX);
         return tv;
     }
 
@@ -677,7 +702,7 @@ public final class UiKit {
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         b.setLetterSpacing(0f);
         b.setStateListAnimator(null);
-        GradientDrawable bg = gradient(accentGradient(a), dp(a, 16));
+        GradientDrawable bg = gradient(accentGradient(a), dp(a, UiPalette.BUTTON_RADIUS_DP));
         bg.setStroke(Math.max(1, dp(a, 1)),
                 Color.argb(90, 255, 255, 255));
         if (Build.VERSION.SDK_INT >= 23) {
@@ -691,7 +716,7 @@ public final class UiKit {
         // v4.0.0: labels wrap, never clip (large font scale).
         b.setSingleLine(false);
         b.setEllipsize(null);
-        b.setMinHeight(dp(a, 52));
+        b.setMinHeight(dp(a, UiPalette.BUTTON_HEIGHT_DP));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -725,7 +750,7 @@ public final class UiKit {
         b.setElevation(0);
         b.setSingleLine(false);
         b.setEllipsize(null);
-        b.setMinHeight(dp(a, 52));
+        b.setMinHeight(dp(a, UiPalette.BUTTON_HEIGHT_DP));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -776,7 +801,7 @@ public final class UiKit {
         if (Boolean.valueOf(selected).equals(b.getTag())) return;
         b.setTag(Boolean.valueOf(selected));
         if (selected) {
-            b.setBackground(gradient(accentGradient(a), dp(a, 12)));
+            b.setBackground(gradient(accentGradient(a), dp(a, UiPalette.BUTTON_RADIUS_DP)));
             b.setTextColor(buttonTextColors(Color.WHITE,
                     Color.argb(235, 255, 255, 255)));
             b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
