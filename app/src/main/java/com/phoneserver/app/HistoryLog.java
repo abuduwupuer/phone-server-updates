@@ -18,7 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * v3.7.0 persisted history events (访问/收款/通道/探活/备份/
+ * v3.7.0 persisted history events (访问/通道/探活/备份/
  * 数据库/异常), one line per event in history-events.log.
  * Survives process death and restarts, unlike in-memory tunnel
  * state; capped at HistoryCore.MAX_LINES newest lines.
@@ -79,7 +79,7 @@ public final class HistoryLog {
                 w.write(safe + "\n");
             }
         } catch (Throwable ignored) {
-            // History must never break serving or payments.
+            // History must never break serving.
         }
     }
 
