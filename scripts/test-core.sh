@@ -23,7 +23,8 @@ javac -encoding UTF-8 -cp "$ZXING" -d "$OUT" \
   "$PROJECT_DIR/tests/TestSiteIcon.java" \
   "$PROJECT_DIR/tests/TestPhoneMove.java" \
   "$PROJECT_DIR/tests/TestPhoneMoveLan.java" \
-  "$PROJECT_DIR/tests/TestFingerprint.java"
+  "$PROJECT_DIR/tests/TestFingerprint.java" \
+  "$PROJECT_DIR/tests/TestHolo.java"
 cd "$PROJECT_DIR"
 env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY \
   LANG=C.UTF-8 java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 \
@@ -44,3 +45,4 @@ java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestSiteIcon
 java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestPhoneMove
 env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY LANG=C.UTF-8 java -Dfile.encoding=UTF-8 -Dhttp.proxyHost= -Dhttps.proxyHost= -Dhttp.nonProxyHosts='*' -cp "$OUT:$ZXING" TestPhoneMoveLan
 java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestFingerprint
+java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestHolo
