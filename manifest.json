@@ -1,17 +1,17 @@
 {
-  "versionCode": 107,
-  "versionName": "5.4.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.0/phone-server-debug.apk",
+  "versionCode": 108,
+  "versionName": "5.4.1",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.4.1/phone-server-debug.apk"
   ],
-  "sha256": "5f2397c6d46d2786615d40052028e0cfee3f6cf38ed72a8ae633d23954985f85",
-  "size": 127697748,
-  "notes": "收款中心新增生成网站支付接入资料：微信和支付宝两个通道分开复制，名称、驱动易支付(彩虹)、公网API地址、商户ID、商户密钥、支付类型、排序和状态都自动生成；没有公网地址会明确提示不给假地址；带接入测试和教程。覆盖安装，不要卸载。",
+  "sha256": "1804249be1905400e11c4a79fa862d897035e4d9eb3c197fef66898b599a654e",
+  "size": 127705940,
+  "notes": "收款强化：新手模式、智能诊断、自动修复。状态分绿色/黄色/红色，没收到真实到账不再显示收款正常；四张状态卡、一键检测14项、微信/支付宝到账测试、故障修复步骤、收款流水停在哪一步。覆盖安装，不要卸载。",
   "minVersionCode": 40
 }
