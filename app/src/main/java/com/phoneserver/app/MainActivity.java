@@ -978,7 +978,8 @@ public class MainActivity extends Activity {
                 buildMonitorPanel(panels[idx]); break;
             case EasyCore.PANEL_AI_WORKSPACE:
                 new AiWorkspaceUi(this,
-                        () -> showTab(subPageReturnTab))
+                        () -> showTab(subPageReturnTab),
+                        () -> AutoShopUi.start(this))
                         .build(panels[idx]);
                 break;
             case EasyCore.PANEL_CAPABILITY:
@@ -1735,6 +1736,13 @@ public class MainActivity extends Activity {
         aiOverviewText.setLayoutParams(lp);
         line.addView(aiOverviewText);
         card.addView(line);
+        Button autoBtn = UiKit.bigButton(this,
+                com.phoneserver.app.core.AutoShopCore.ENTRY_LABEL
+                        + "（上传源码+收款码，其余管家自己做）",
+                Color.parseColor("#00897B"));
+        autoBtn.setSingleLine(false);
+        autoBtn.setOnClickListener(v -> AutoShopUi.start(this));
+        card.addView(autoBtn);
         Button openBtn = UiKit.smallButton(this, "打开 AI 管家");
         openBtn.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -5358,6 +5366,13 @@ public class MainActivity extends Activity {
                 UiKit.textMuted(this));
         guideEntryText.setPadding(0, dp(10), 0, 0);
         card.addView(guideEntryText);
+        Button autoBtn = UiKit.bigButton(this,
+                com.phoneserver.app.core.AutoShopCore.ENTRY_LABEL
+                        + "（上传源码+收款码，其余管家自己做）",
+                Color.parseColor("#00897B"));
+        autoBtn.setSingleLine(false);
+        autoBtn.setOnClickListener(v -> AutoShopUi.start(this));
+        card.addView(autoBtn);
         Button openBtn = UiKit.bigButton(this, "开始开店向导",
                 Color.parseColor("#1565C0"));
         openBtn.setOnClickListener(v -> openGuide());
@@ -5860,6 +5875,10 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (!alive()) return;
                     refreshAll();
+                    if (AutoShopUi.onDeployDone(this)) {
+                        showTab(EasyCore.TAB_HOME);
+                        return;
+                    }
                     UiKit.toast(this, "发卡商城模板装好了，"
                             + "不用填任何设置。");
                     if (guideDialog != null
@@ -5869,6 +5888,11 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
+                    if (alive()
+                            && AutoShopUi.onDeployFailed(this,
+                                    "现成的发卡商城模板没装上")) {
+                        return;
+                    }
                     if (alive()) {
                         UiKit.toast(this, EasyCore.errorText(
                                 "模板没装上",
@@ -7302,6 +7326,7 @@ public class MainActivity extends Activity {
                         EasyCore.UploadEvent.PICK_CANCELLED);
                 redeploySiteId = null;
                 refreshEasyHome();
+                AutoShopUi.onDeployCancelled(this);
             }
             return;
         }
@@ -7312,6 +7337,7 @@ public class MainActivity extends Activity {
                         EasyCore.UploadEvent.PICK_CANCELLED);
                 redeploySiteId = null;
                 refreshEasyHome();
+                AutoShopUi.onDeployCancelled(this);
             }
             return;
         }
@@ -7607,6 +7633,13 @@ public class MainActivity extends Activity {
                     finishImportUi(progress);
                     if (!alive()) return;
                     refreshAll();
+                    // v4.2.9: auto-shop was waiting for this
+                    // deploy — continue the chain instead of the
+                    // manual start dialog.
+                    if (AutoShopUi.onDeployDone(this)) {
+                        showTab(EasyCore.TAB_HOME);
+                        return;
+                    }
                     // Easy mode closes the loop on home: step 2 is
                     // the big start button waiting there.
                     showTab(EasyCore.TAB_HOME);
@@ -7663,6 +7696,10 @@ showTab(EasyCore.TAB_HOME);
                     finishImportUi(progress);
                     if (!alive()) return;
                     refreshEasyHome();
+                    if (AutoShopUi.onDeployFailed(this,
+                            "这个 zip 处理不了")) {
+                        return;
+                    }
                     new AlertDialog.Builder(this)
                             .setTitle("这个文件没放进来")
                             .setMessage(EasyCore.errorText(
@@ -9101,6 +9138,31 @@ showTab(EasyCore.TAB_HOME);
         cachedSiteAt = now;
         return cachedSite;
     }
+
+    // ---- v4.2.9 AI管家全自动开店 bridges (AutoShopUi) ----
+    SiteStore.Site autoShopCurrentSite() {
+        // Bypass the 5s cache: right after a deploy it is stale.
+        return store.loadSite(AppState.currentSiteId(this));
+    }
+
+    boolean autoShopHasRealSite(SiteStore.Site site) {
+        return hasRealSite(site);
+    }
+
+    SiteStore autoShopStore() { return store; }
+
+    void autoShopPickZip() { pickZip(null); }
+
+    void autoShopInstallTemplate() { installBundledTemplate(null); }
+
+    void autoShopGoDomain() { goAdvanced(3); }
+
+    void autoShopPrepareStart() {
+        saveSettingsFromUi();
+        ensureFreePort();
+    }
+
+    void autoShopRefresh() { refreshAll(); }
 
     private void refreshStatus() {
         if (statusText == null && easyStatusText == null) return;
