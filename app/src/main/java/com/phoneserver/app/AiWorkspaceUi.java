@@ -26,7 +26,7 @@ import java.util.Locale;
 /**
  * v4.1 stage 2: AI workspace — an independent page (not a
  * dialog): conversation area, quick diagnosis chips
- * （全面体检/网站/PHP/数据库/收款/隧道/安全）, result cards with
+ * （全面体检/网站/PHP/数据库/隧道/安全）, result cards with
  * risk level + steps, diagnosis history, and the user's own AI
  * service configuration.
  *
@@ -69,7 +69,7 @@ public final class AiWorkspaceUi {
                         + "开启后只发送白名单脱敏状态。管家可分析源码、"
                         + "生成部署计划，经你授权后调用注册工具自动部署与运维；"
                         + "不执行任意命令、不自动删数据、不发送密钥和密码。"
-                        + "AI 不可用时网站、收款、外网照常。",
+                        + "AI 不可用时网站、外网照常。",
                 13.5f, false, UiKit.textMuted(activity));
         intro.setSingleLine(false);
         intro.setPadding(0, dp(8), 0, 0);
@@ -139,7 +139,7 @@ public final class AiWorkspaceUi {
         quick.addView(aiRow);
         UiKit.help(activity, quick, "ai-workspace-quick",
                 "快捷诊断看的是真实状态：服务器、通道、数据库、"
-                        + "收款监听与待处理笔数、近24小时历史事件。"
+                        + "近24小时历史事件。"
                         + "结果卡里有风险等级、依据和你自己操作的步骤。");
 
         // ---- result cards ----
@@ -156,7 +156,7 @@ public final class AiWorkspaceUi {
         chatBox.setOrientation(LinearLayout.VERTICAL);
         chatCard.addView(chatBox);
         addBubble(false, "你好，我是 AI Butler 2.0。点上面的分析/部署计划，或快捷诊断；"
-                + "或直接问我：网站为什么打不开？收款为什么没确认？");
+                + "或直接问我：网站为什么打不开？外网为什么连不上？");
         questionInput = new EditText(activity);
         questionInput.setHint("输入问题，比如：外网为什么打不开");
         questionInput.setSingleLine(false);
@@ -235,7 +235,11 @@ public final class AiWorkspaceUi {
         if (q.contains("部署") || q.contains("建站") || q.contains("开店")) {
             addBubble(false, "可以。先点上方「分析当前源码」看报告，"
                     + "再点「查看部署计划」确认范围，最后「授权并执行计划」。"
-                    + "没有网站时点一键全自动开店上传源码 zip。");
+                    + "没有网站时点一键自动上线上传源码 zip。");
+            return;
+        }
+        if (AiWorkspaceCore.isPaymentQuestion(q)) {
+            addBubble(false, AiWorkspaceCore.PAYMENT_REMOVED_TEXT);
             return;
         }
         if (AiWorkspaceCore.asksToExecute(q)) {
@@ -296,7 +300,7 @@ public final class AiWorkspaceUi {
                 aiText = AiButlerUi.askAi(activity, snap, category);
             } catch (Throwable e) {
                 aiText = "AI 这次没用上（已拦下）。本地诊断照样有效，"
-                        + "网站、收款和外网不受影响。";
+                        + "网站和外网不受影响。";
             }
             final String shownAi = aiText;
             handler.post(() -> {
@@ -486,7 +490,7 @@ public final class AiWorkspaceUi {
         TextView hint = UiKit.label(activity,
                 "填你自己的 AI 服务（OpenAI 兼容接口）。只在点"
                         + "「全面体检 + AI 补充」时联网，发送白名单"
-                        + "脱敏状态；不填、不开都不影响网站、收款和外网。"
+                        + "脱敏状态；不填、不开都不影响网站和外网。"
                         + "密钥用手机 Keystore 加密保存、不回显。",
                 12.5f, false, UiKit.textMuted(activity));
         hint.setSingleLine(false);
