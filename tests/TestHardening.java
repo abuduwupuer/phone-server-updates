@@ -11,6 +11,17 @@ public final class TestHardening {
 
     public static void main(String[] args) {
         check(PayWatchCore.parseCents("0.01") == 1, "one fen");
+        check(PayWatchCore.parse(PayWatchCore.PKG_WECHAT,
+                "微信收款助手", "收款到账 0.01 已存入零钱") != null
+                && PayWatchCore.parse(PayWatchCore.PKG_WECHAT,
+                "微信收款助手", "收款到账 0.01 已存入零钱")
+                .amountCents == 1, "v5.1.1 no-marker amount");
+        check(PayWatchCore.parse(PayWatchCore.PKG_ALIPAY,
+                "支付宝", "收钱码收款 ¥10.03") != null,
+                "alipay receipt still parses");
+        check(PayWatchCore.parse(PayWatchCore.PKG_WECHAT,
+                "微信支付", "支付成功 ¥10.03") == null,
+                "spending still excluded");
         check(PayWatchCore.parseCents("10") == 1000, "whole yuan");
         check(PayWatchCore.parseCents("10.5") == 1050, "single decimal");
         check(PayWatchCore.parseCents("1,234.56") == 123456, "grouped amount");
