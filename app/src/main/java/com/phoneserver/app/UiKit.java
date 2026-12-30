@@ -913,8 +913,7 @@ public final class UiKit {
     public static final int ICON_EXTERNAL = 19; // v2.5.9 open in browser
     public static final int ICON_BELL = 20;     // v4.1 notifications
     public static final int ICON_SETTINGS = 21; // v4.1 settings gear
-    public static final int ICON_WALLET = 22;   // v4.1 payment tab
-    public static final int ICON_ACTIVITY = 23; // v4.1 monitor tab
+    public static final int ICON_ACTIVITY = 23; // server activity
     public static final int ICON_GRID = 24;     // v4.1 workbench tab
     public static final int ICON_USER = 25;     // v4.1 mine tab
     public static final int ICON_SPARK = 26;    // v4.1 AI butler
@@ -1232,13 +1231,6 @@ public final class UiKit {
                         float y2 = (float) (12 + 8.6 * Math.sin(ang));
                         line(c, x1, y1, x2, y2, u);
                     }
-                    break;
-                case ICON_WALLET:
-                    rr(c, 3.5f, 6f, 20.5f, 18.5f, 3f, u);
-                    p.moveTo(3.5f * u, 10f * u);
-                    p.lineTo(20.5f * u, 10f * u);
-                    c.drawPath(p, paint);
-                    dot(c, 16.8f, 14.6f, u);
                     break;
                 case ICON_ACTIVITY:
                     p.moveTo(3f * u, 12.5f * u);
