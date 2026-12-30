@@ -202,13 +202,16 @@ public final class PhoneMoveManager {
         File zip = new File(ctx.getCacheDir(),
                 "phone-move-import-" + System.nanoTime() + ".zip");
         List<File> temps = new ArrayList<>();
+        String[] stage = {"打开搬家包"};
         try {
             PhoneMoveCore.openToZip(packFile, password, zip, progress);
+            stage[0] = "校验搬家包";
             long cap = usable > 0
                     ? Math.min(PhoneMoveCore.MAX_UNCOMPRESSED, usable)
                     : PhoneMoveCore.MAX_UNCOMPRESSED;
             PhoneMoveCore.Contents c = PhoneMoveCore.inspect(
                     zip, encrypted, cap, progress);
+            stage[0] = "检查包里的网站备份";
             // Validate every inner site backup before restoring
             // any of them: a damaged pack never half-restores.
             long[] extracted = {0};
@@ -254,6 +257,7 @@ public final class PhoneMoveManager {
             }
             Map<String, String> idRemap = new HashMap<>();
 
+            stage[0] = "恢复网站和设置";
             // Secrets before restore: database env must be in
             // place for the MariaDB dump import. Exception: this
             // phone's MariaDB root, if already initialized with a
@@ -350,6 +354,15 @@ public final class PhoneMoveManager {
                                     + " 项密码密钥和全部设置"
                             : "（旧版搬家包，没有密钥）"));
             return result;
+        } catch (Exception e) {
+            // Name the step that failed so one screenshot of the
+            // dialog locates it (校验/检查/恢复), keeping the
+            // original plain-language reason.
+            String msg = e.getMessage();
+            if (msg != null && msg.startsWith("已取消")) throw e;
+            throw new IOException("卡在「" + stage[0] + "」这一步："
+                    + (msg == null || msg.isEmpty()
+                            ? e.getClass().getSimpleName() : msg), e);
         } finally {
             zip.delete();
             for (File t : temps) t.delete();
