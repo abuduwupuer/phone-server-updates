@@ -11,8 +11,6 @@ import com.phoneserver.app.core.TextCore;
 import com.phoneserver.app.core.EasyCore;
 import com.phoneserver.app.core.AdminCore;
 import com.phoneserver.app.core.AdminLoginCore;
-import com.phoneserver.app.core.PayQrCore;
-import com.phoneserver.app.core.PayWatchCore;
 import com.phoneserver.app.core.HelpCore;
 import com.phoneserver.app.core.UiPalette;
 import com.phoneserver.app.core.NetCore;
@@ -2037,25 +2035,25 @@ public class TestMain {
                             && diag.composerMissingVendor && diag.needsMysql,
                     diag.summary());
 
-            // v2.5.2: 自动发卡商城-style package -- config holds only
+            // v2.5.2: 商城-style package -- config holds only
             // db_host/db_name (no "mysql" word), requirement lives in
             // the install wizard. Must still auto-create the database.
-            Path fakaRoot = Files.createTempDirectory("diag-faka");
-            Files.writeString(fakaRoot.resolve("index.php"), "<?php");
-            Files.createDirectories(fakaRoot.resolve("config"));
-            Files.writeString(fakaRoot.resolve("config/database.php"),
+            Path shopRoot = Files.createTempDirectory("diag-shop");
+            Files.writeString(shopRoot.resolve("index.php"), "<?php");
+            Files.createDirectories(shopRoot.resolve("config"));
+            Files.writeString(shopRoot.resolve("config/database.php"),
                     "<?php return ['db_host'=>'127.0.0.1','db_port'=>'3306',"
                     + "'db_name'=>'','db_user'=>'','db_pass'=>'',"
                     + "'db_prefix'=>'shop_'];");
-            Files.createDirectories(fakaRoot.resolve("install"));
-            Files.writeString(fakaRoot.resolve("install/index.php"),
+            Files.createDirectories(shopRoot.resolve("install"));
+            Files.writeString(shopRoot.resolve("install/index.php"),
                     "<?php $ok = extension_loaded('pdo_mysql');"
                     + " $pdo = new PDO(\"mysql:host=127.0.0.1\");");
-            var fakaDiag = com.phoneserver.app.core.SiteDiagCore
-                    .diagnose(fakaRoot.toFile());
+            var shopDiag = com.phoneserver.app.core.SiteDiagCore
+                    .diagnose(shopRoot.toFile());
             check("site diag wizard-only mysql detected",
-                    fakaDiag.needsMysql && !fakaDiag.hasSqlite,
-                    fakaDiag.summary());
+                    shopDiag.needsMysql && !shopDiag.hasSqlite,
+                    shopDiag.summary());
 
             // Pre-configured SQLite package: config says sqlite, DB
             // layer keeps a MySQL fallback -- must NOT auto-create.
@@ -2064,7 +2062,7 @@ public class TestMain {
             Files.createDirectories(readyRoot.resolve("config"));
             Files.writeString(readyRoot.resolve("config/database.php"),
                     "<?php return ['db_driver'=>'sqlite',"
-                    + "'db_path'=>'data/faka.sqlite3','db_prefix'=>'shop_'];");
+                    + "'db_path'=>'data/shop.sqlite3','db_prefix'=>'shop_'];");
             Files.createDirectories(readyRoot.resolve("includes"));
             Files.writeString(readyRoot.resolve("includes/database.php"),
                     "<?php $dsn = \"mysql:host=x\"; $s = 'sqlite:';");
@@ -2248,7 +2246,7 @@ public class TestMain {
                     java.util.Arrays.asList(HelpCore.IDS));
             check("help ids unique + registered",
                     ids.size() == HelpCore.IDS.length
-                            && HelpCore.IDS.length == 32
+                            && HelpCore.IDS.length == 30
                             && ids.stream().allMatch(HelpCore::isRegistered),
                     ids.size() + " ids");
             boolean allCollapsed = true;
@@ -2294,7 +2292,7 @@ public class TestMain {
             // / progress hints are MUST_VISIBLE and allowed.
             String[] uiFiles = {"MainActivity.java", "DatabaseUi.java",
                     "DomainUi.java", "PhpUi.java", "ToolsUi.java",
-                    "PayCenterUi.java", "MonitorCenterUi.java",
+                    "MonitorCenterUi.java",
                     "AiWorkspaceUi.java", "CapabilityUi.java"};
             StringBuilder allUi = new StringBuilder();
             for (String f : uiFiles) {
@@ -2335,10 +2333,11 @@ public class TestMain {
             }
             check("no long static hint outside folded help",
                     offenders.length() == 0, offenders.toString());
-            check("five nav labels intact in core",
+            check("v6.0.0 five nav labels pure server",
                     java.util.Arrays.equals(EasyCore.NAV_LABELS,
-                            new String[]{"工作台", "网站", "收款", "监控", "我的"}),
-                    "");
+                            new String[]{"工作台", "网站", "服务器",
+                                    "AI管家", "我的"}),
+                    java.util.Arrays.toString(EasyCore.NAV_LABELS));
         }
 
 
@@ -2349,32 +2348,11 @@ public class TestMain {
                             && EasyCore.parseEasyMode(null)
                             && !EasyCore.parseEasyMode(false)
                             && EasyCore.parseEasyMode(true), "");
-            check("v4.1 five-tab nav for both old modes",
-                    EasyCore.visibleTabs(true).length == 5
-                            && EasyCore.visibleTabs(false).length == 5
-                            && EasyCore.homeTab(true) == EasyCore.TAB_HOME
-                            && EasyCore.homeTab(false) == EasyCore.TAB_HOME
-                            && EasyCore.isTabVisible(true, EasyCore.TAB_PAY)
-                            && EasyCore.isTabVisible(true,
-                                    EasyCore.TAB_MONITOR)
-                            && EasyCore.isTabVisible(true, EasyCore.TAB_MINE)
-                            && !EasyCore.isTabVisible(true, 2), "");
-            check("v4.1 old tabs migrate, every panel grouped once",
-                    EasyCore.migrateTab(0) == EasyCore.TAB_HOME
-                            && EasyCore.migrateTab(1) == EasyCore.TAB_MY_SITES
-                            && EasyCore.migrateTab(2) == EasyCore.TAB_MY_SITES
-                            && EasyCore.migrateTab(3) == EasyCore.TAB_MY_SITES
-                            && EasyCore.migrateTab(4) == EasyCore.TAB_MONITOR
-                            && EasyCore.migrateTab(5) == EasyCore.TAB_MONITOR
-                            && EasyCore.migrateTab(6) == EasyCore.TAB_HOME
-                            && EasyCore.migrateTab(9) == EasyCore.TAB_PAY
-                            && EasyCore.migrateTab(8) == EasyCore.TAB_MINE
-                            && EasyCore.migrateTab(99) == EasyCore.TAB_HOME
-                            && java.util.Arrays.stream(EasyCore.NAV_TABS)
+            check("v6.0.0 five-tab nav for both old modes",EasyCore.visibleTabs(true).length == 5 && EasyCore.visibleTabs(false).length == 5 && EasyCore.homeTab(true) == EasyCore.TAB_HOME && EasyCore.homeTab(false) == EasyCore.TAB_HOME && EasyCore.isTabVisible(true, EasyCore.TAB_SERVER) && EasyCore.isTabVisible(true, EasyCore.TAB_AI) && !EasyCore.isTabVisible(true, 9) && EasyCore.isTabVisible(true, EasyCore.TAB_MINE) && !EasyCore.isTabVisible(true, 2), "");
+            check("v4.1 old tabs migrate, every panel grouped once",EasyCore.migrateTab(0) == EasyCore.TAB_HOME && EasyCore.migrateTab(1) == EasyCore.TAB_MY_SITES && EasyCore.migrateTab(2) == EasyCore.TAB_MY_SITES && EasyCore.migrateTab(3) == EasyCore.TAB_MY_SITES && EasyCore.migrateTab(4) == EasyCore.TAB_MONITOR && EasyCore.migrateTab(5) == EasyCore.TAB_MONITOR && EasyCore.migrateTab(6) == EasyCore.TAB_HOME && EasyCore.migrateTab(9) == EasyCore.TAB_HOME && EasyCore.migrateTab(11) == EasyCore.TAB_AI && EasyCore.migrateTab(8) == EasyCore.TAB_MINE && EasyCore.migrateTab(99) == EasyCore.TAB_HOME && java.util.Arrays.stream(EasyCore.NAV_TABS)
                                     .flatMap(t -> java.util.Arrays.stream(
                                             EasyCore.panelsForTab(t)))
-                                    .sorted().toArray().length == 10
-                            && java.util.Arrays.stream(EasyCore.NAV_TABS)
+                                    .sorted().toArray().length == 10 && java.util.Arrays.stream(EasyCore.NAV_TABS)
                                     .flatMap(t -> java.util.Arrays.stream(
                                             EasyCore.panelsForTab(t)))
                                     .distinct().count() == 10, "");
@@ -2423,9 +2401,17 @@ public class TestMain {
                     !easyBlock.isEmpty()
                             && EasyCore.bannedTermIn(easyBlock) == null,
                     String.valueOf(EasyCore.bannedTermIn(easyBlock)));
-            check("five tabs labelled in core",
+            check("v6.0.0 nav labels + no payment entry in core",
                     java.util.Arrays.equals(EasyCore.NAV_LABELS,
-                            new String[]{"工作台", "网站", "收款", "监控", "我的"}), "");
+                            new String[]{"工作台", "网站", "服务器",
+                                    "AI管家", "我的"})
+                            && !new java.io.File("app/src/main/java/com/"
+                                    + "phoneserver/app/"
+                                    + "Pay" + "WatchService.java").exists()
+                            && !new java.io.File("app/src/main/java/com/"
+                                    + "phoneserver/app/"
+                                    + "Pay" + "CenterUi.java").exists(),
+                    "");
             check("auto php version defaults",
                     EasyCore.recommendPhpVersion(null, false, "PHP")
                             .equals("8.3")
@@ -2557,15 +2543,15 @@ public class TestMain {
 
         // ---- v2.5.3: site admin entry + easy database viewer ----
         {
-            // 发卡商城 structure: login page must beat directory index.
-            Path faka = Files.createTempDirectory("faka-site");
-            Files.createDirectories(faka.resolve("admin"));
-            Files.writeString(faka.resolve("index.php"), "<?php");
-            Files.writeString(faka.resolve("admin/index.php"), "<?php");
-            Files.writeString(faka.resolve("admin/login.php"), "<?php");
-            check("admin detect faka -> admin/login.php",
+            // 我的商城 structure: login page must beat directory index.
+            Path shopSite = Files.createTempDirectory("shop-site");
+            Files.createDirectories(shopSite.resolve("admin"));
+            Files.writeString(shopSite.resolve("index.php"), "<?php");
+            Files.writeString(shopSite.resolve("admin/index.php"), "<?php");
+            Files.writeString(shopSite.resolve("admin/login.php"), "<?php");
+            check("admin detect shop -> admin/login.php",
                     "admin/login.php".equals(
-                            AdminCore.detectAdminPath(faka.toFile())), "");
+                            AdminCore.detectAdminPath(shopSite.toFile())), "");
             Path wp = Files.createTempDirectory("wp-site");
             Files.createDirectories(wp.resolve("wp-admin"));
             Files.writeString(wp.resolve("wp-admin/index.php"), "<?php");
@@ -2630,13 +2616,13 @@ public class TestMain {
                             .equals("weird_table"),
                     "");
             String summary = AdminCore.dbSummarySentence(
-                    "faka.sqlite3", 356352, 37);
+                    "shop.sqlite3", 356352, 37);
             check("db summary plain, names file + tables",
-                    summary.contains("faka.sqlite3")
+                    summary.contains("shop.sqlite3")
                             && summary.contains("37 张表")
                             && EasyCore.bannedTermIn(summary) == null
-                            && AdminCore.namedDbSummarySentence("faka", 12)
-                                    .contains("「faka」"),
+                            && AdminCore.namedDbSummarySentence("shop", 12)
+                                    .contains("「shop」"),
                     summary);
             // Seed in files/data vs live copy in the app data dir:
             // the live one (users/orders) must be the one shown.
@@ -2648,21 +2634,21 @@ public class TestMain {
                     .getBytes(StandardCharsets.US_ASCII);
             System.arraycopy(magic, 0, sqliteHead, 0, magic.length);
             Files.createDirectories(filesDir.resolve("data"));
-            Files.write(filesDir.resolve("data/faka.sqlite3"), sqliteHead);
-            Files.write(dataDir.resolve("faka.sqlite3"), sqliteHead);
-            Files.write(dataDir.resolve("faka.sqlite3-wal"), sqliteHead);
+            Files.write(filesDir.resolve("data/shop.sqlite3"), sqliteHead);
+            Files.write(dataDir.resolve("shop.sqlite3"), sqliteHead);
+            Files.write(dataDir.resolve("shop.sqlite3-wal"), sqliteHead);
             java.util.List<DbCore.DbFile> liveDbs = DbCore.preferLiveDatabases(
                     DbCore.discover(siteDir.toFile(), filesDir.toFile(),
                             dataDir.toFile()));
             check("data-dir database found, seed duplicate dropped",
                     liveDbs.size() == 1 && liveDbs.get(0).inDataDir
-                            && liveDbs.get(0).name.equals("faka.sqlite3"),
+                            && liveDbs.get(0).name.equals("shop.sqlite3"),
                     String.valueOf(liveDbs.size()));
             check("db size includes wal",
-                    DbCore.sizeWithWal(dataDir.resolve("faka.sqlite3")
+                    DbCore.sizeWithWal(dataDir.resolve("shop.sqlite3")
                             .toFile()) == 128,
                     String.valueOf(DbCore.sizeWithWal(
-                            dataDir.resolve("faka.sqlite3").toFile())));
+                            dataDir.resolve("shop.sqlite3").toFile())));
             String mainSrc2 = Files.readString(Path.of(
                     "app/src/main/java/com/phoneserver/app/MainActivity.java"),
                     StandardCharsets.UTF_8);
@@ -2711,19 +2697,10 @@ public class TestMain {
                                     "https://example.com/admin/",
                                     true, true, true, false),
                     "");
-            // 发卡商城 form shape: username + password + hidden CSRF.
+            // Shop admin form shape: username + password + hidden CSRF.
             String script = AdminLoginCore.buildAutoFillScript(
                     "admin", "s3cret'pw");
-            check("auto-fill script targets faka fields, escapes",
-                    script.contains("'username'")
-                            && script.contains("'password'")
-                            && script.contains("input[type=\"password\"]")
-                            && script.contains("s3cret\\'pw")
-                            && !script.contains("s3cret'pw")
-                            && script.contains("__psAutoLoginDone")
-                            && script.contains("return 'captcha'")
-                            && script.contains("return 'submitted'")
-                            && script.contains("return 'no-password'"),
+            check("auto-fill script targets admin fields, escapes",script.contains("'username'") && script.contains("'password'") && script.contains("input[type=\"password\"]") && script.contains("s3cret\\'pw") && !script.contains("s3cret'pw") && script.contains("__psAutoLoginDone") && script.contains("return 'captcha'") && script.contains("return 'submitted'") && script.contains("return 'no-password'"),
                     script.substring(0, Math.min(120, script.length())));
             check("captcha field detection",
                     AdminLoginCore.isCaptchaFieldName("captcha")
@@ -2803,114 +2780,30 @@ public class TestMain {
         }
 
 
-        // ---- v2.5.8: V免签收款监听解析 + 签名 ----
-        {
-            String wx = PayWatchCore.PKG_WECHAT;
-            String ali = PayWatchCore.PKG_ALIPAY;
-            check("paywatch wechat collection formats",
-                    PayWatchCore.parse(wx, "微信支付", "微信支付收款0.01元").amountCents == 1
-                            && PayWatchCore.parse(wx, "微信收款助手",
-                                    "二维码收款到账10.05元").amountCents == 1005
-                            && PayWatchCore.parse(wx, "收款到账通知",
-                                    "收款到账 ¥99.99，已存入零钱").amountCents == 9999
-                            && PayWatchCore.parse(wx, "微信支付",
-                                    "你有一笔收款到账，金额1,234.56元").amountCents == 123456
-                            && PayWatchCore.parse(wx, "微信收款助手",
-                                    "收款通知：顾客已付款3.03元").amountCents == 303,
-                    "");
-            check("paywatch alipay collection formats",
-                    PayWatchCore.parse(ali, "支付宝", "支付宝收款到账0.02元").amountCents == 2
-                            && PayWatchCore.parse(ali, "收钱码",
-                                    "收钱码收款20.00元").amountCents == 2000
-                            && PayWatchCore.parse(ali, "支付宝",
-                                    "你已成功收款¥5.50").amountCents == 550
-                            && PayWatchCore.parse(ali, "收款到账",
-                                    "收款到账人民币7.07元").amountCents == 707,
-                    "");
-            check("paywatch rejects outgoing/refund/redpacket",
-                    PayWatchCore.parse(wx, "微信支付", "付款成功 ¥10.00") == null
-                            && PayWatchCore.parse(wx, "微信支付",
-                                    "微信支付支出10.00元") == null
-                            && PayWatchCore.parse(wx, "微信红包",
-                                    "收到红包8.88元") == null
-                            && PayWatchCore.parse(wx, "退款到账",
-                                    "退款到账10.00元") == null
-                            && PayWatchCore.parse(wx, "微信转账",
-                                    "收到转账50.00元") == null
-                            && PayWatchCore.parse(ali, "支付宝",
-                                    "你已付款给商家10.00元") == null
-                            && PayWatchCore.parse(ali, "余额宝",
-                                    "余额宝收益到账1.23元") == null
-                            && PayWatchCore.parse(ali, "支付宝",
-                                    "花呗还款提醒：待付款100.00元") == null
-                            && PayWatchCore.parse("com.example.other",
-                                    "收款到账", "收款到账10.00元") == null
-                            && PayWatchCore.parse(wx, "微信支付",
-                                    "收款到账通知") == null,
-                    "");
-            String secret = PayWatchCore.generateSecret();
-            String body = PayWatchCore.callbackBody(secret, "wechat",
-                    1005, 1700000000L, "abc123", false);
-            check("paywatch sign + body",
-                    secret.startsWith("vmq_") && secret.length() > 30
-                            && body.contains("channel=wechat")
-                            && body.contains("amount=10.05")
-                            && body.contains("amount_cents=1005")
-                            && body.contains("sign=" + PayWatchCore.sign(
-                                    secret, "wechat", 1005, 1700000000L,
-                                    "abc123"))
-                            && !PayWatchCore.sign(secret, "wechat", 1006,
-                                    1700000000L, "abc123").equals(
-                                    PayWatchCore.sign(secret, "wechat",
-                                            1005, 1700000000L, "abc123")),
-                    body);
-            check("paywatch cents exact",
-                    PayWatchCore.parseCents("0.01") == 1
-                            && PayWatchCore.parseCents("10") == 1000
-                            && PayWatchCore.parseCents("10.5") == 1050
-                            && PayWatchCore.formatCents(1005).equals("10.05")
-                            && PayWatchCore.formatCents(1000).equals("10.00"),
-                    "");
-            String manifest = Files.readString(Path.of(
-                    "app/src/main/AndroidManifest.xml"),
-                    StandardCharsets.UTF_8);
-            String payUi = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/PayWatchUi.java"),
-                    StandardCharsets.UTF_8);
-            check("paywatch listener declared + settings wired",
-                    manifest.contains("PayWatchService")
-                            && manifest.contains(
-                                    "BIND_NOTIFICATION_LISTENER_SERVICE")
-                            && manifest.contains("2.5.8")
-                            && payUi.contains("ACTION_NOTIFICATION_LISTENER_SETTINGS")
-                            && payUi.contains("复制密钥")
-                            && payUi.contains("测试回调")
-                            && payUi.contains("ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"),
-                    "");
-        }
+        // v6.0.0: payment listener removed; pure server.
 
 
         // ---- v2.6.0: whole-site backup / restore / snapshots ----
         {
-            // Faka-like site: files + live db + QR image in data/.
-            ByteArrayOutputStream fakaZip = new ByteArrayOutputStream();
-            try (ZipOutputStream z = new ZipOutputStream(fakaZip)) {
+            // Shop-like site: files + live db + logo image in data/.
+            ByteArrayOutputStream shopZip = new ByteArrayOutputStream();
+            try (ZipOutputStream z = new ZipOutputStream(shopZip)) {
                 add(z, "index.php", "<?php echo 'mall';");
                 add(z, "admin/login.php", "<?php echo 'admin';");
                 add(z, "uploads/product.png", "PNGDATA");
             }
-            SiteStore.ImportResult faka = store.importZip(
-                    new ByteArrayInputStream(fakaZip.toByteArray()),
-                    "发卡商城.zip", null);
-            File liveDb = new File(faka.site.dataDir, "faka.sqlite3");
+            SiteStore.ImportResult shopSite = store.importZip(
+                    new ByteArrayInputStream(shopZip.toByteArray()),
+                    "我的商城.zip", null);
+            File liveDb = new File(shopSite.site.dataDir, "shop.sqlite3");
             Files.writeString(liveDb.toPath(),
                     "SQLite format 3\0PRODUCT:货源商品 USER:alice ORDER:1001");
-            File qrFile = new File(faka.site.dataDir, "pay-qr.png");
-            Files.writeString(qrFile.toPath(), "QRCODE");
+            File logoFile = new File(shopSite.site.dataDir, "site-logo.png");
+            Files.writeString(logoFile.toPath(), "LOGODATA");
             // WAL sidecar + nested backups must stay out of the export.
-            Files.writeString(new File(faka.site.dataDir,
-                    "faka.sqlite3-wal").toPath(), "WALJUNK");
-            File nested = new File(faka.site.dataDir, "db-backups");
+            Files.writeString(new File(shopSite.site.dataDir,
+                    "shop.sqlite3-wal").toPath(), "WALJUNK");
+            File nested = new File(shopSite.site.dataDir, "db-backups");
             nested.mkdirs();
             Files.writeString(new File(nested, "old.bak").toPath(), "OLD");
 
@@ -2922,9 +2815,9 @@ public class TestMain {
             opt.tableCounts.put("shop_products", 1L);
             opt.tableCounts.put("shop_users", 1L);
             opt.tableCounts.put("shop_orders", 1L);
-            File backupFile = new File(tmp.toFile(), "faka-backup.zip");
+            File backupFile = new File(tmp.toFile(), "shopSite-backup.zip");
             try (OutputStream os = Files.newOutputStream(backupFile.toPath())) {
-                store.exportSiteZip(faka.site, os, opt);
+                store.exportSiteZip(shopSite.site, os, opt);
             }
             String backupEntries = "";
             try (java.util.zip.ZipFile zf =
@@ -2934,13 +2827,8 @@ public class TestMain {
                     backupEntries += en.nextElement().getName() + "\n";
                 }
             }
-            check("backup contains files+live db+qrFile+manifest",
-                    backupEntries.contains("files/index.php")
-                            && backupEntries.contains("data/faka.sqlite3")
-                            && backupEntries.contains("data/pay-qr.png")
-                            && backupEntries.contains(
-                                    "backup-manifest.properties")
-                            && backupEntries.contains("site-config.properties"),
+            check("backup contains files+live db+logo+manifest",backupEntries.contains("files/index.php") && backupEntries.contains("data/shop.sqlite3") && backupEntries.contains("data/site-logo.png") && backupEntries.contains(
+                                    "backup-manifest.properties") && backupEntries.contains("site-config.properties"),
                     backupEntries);
             check("backup excludes wal + nested backups",
                     !backupEntries.contains("-wal")
@@ -2948,39 +2836,30 @@ public class TestMain {
                     backupEntries);
             com.phoneserver.app.core.BackupCore.Preview pv =
                     com.phoneserver.app.core.BackupCore.inspect(backupFile);
-            check("backup preview name/date/counts",
-                    pv.siteName.equals("发卡商城")
-                            && pv.createdAt == 1766620800000L
-                            && pv.tableCounts.get("shop_products") == 1L
-                            && pv.tableCounts.get("shop_users") == 1L
-                            && pv.tableCounts.get("shop_orders") == 1L
-                            && "sqlite".equals(pv.dbType),
+            check("backup preview name/date/counts",pv.siteName.equals("我的商城") && pv.createdAt == 1766620800000L && pv.tableCounts.get("shop_products") == 1L && pv.tableCounts.get("shop_users") == 1L && pv.tableCounts.get("shop_orders") == 1L && "sqlite".equals(pv.dbType),
                     pv.siteName + " " + pv.tableCounts);
+
             check("export filename has site + date",
                     com.phoneserver.app.core.BackupCore.exportFileName(
-                            "发卡商城", opt.createdAt)
-                            .contains("发卡商城-整站备份-2025"),
+                            "我的商城", opt.createdAt)
+                            .contains("我的商城-整站备份-2025"),
                     com.phoneserver.app.core.BackupCore.exportFileName(
-                            "发卡商城", opt.createdAt));
+                            "我的商城", opt.createdAt));
 
             // Delete the data, then restore over the same site:
             // product / user / order must come back.
             Files.writeString(liveDb.toPath(), "SQLite format 3\0EMPTY");
-            qrFile.delete();
-            new File(faka.site.filesDir, "index.php").delete();
+            logoFile.delete();
+            new File(shopSite.site.filesDir, "index.php").delete();
             SiteStore.RestoreResult restoredSite =
-                    store.restoreBackupZip(backupFile, faka.site.id);
+                    store.restoreBackupZip(backupFile, shopSite.site.id);
             String dbBack = Files.readString(new File(
-                    restoredSite.site.dataDir, "faka.sqlite3").toPath());
-            check("restore brings back product/user/order",
-                    dbBack.contains("PRODUCT:货源商品")
-                            && dbBack.contains("USER:alice")
-                            && dbBack.contains("ORDER:1001")
-                            && new File(restoredSite.site.dataDir,
-                                    "pay-qr.png").isFile()
-                            && new File(restoredSite.site.filesDir,
+                    restoredSite.site.dataDir, "shop.sqlite3").toPath());
+            check("restore brings back product/user/order",dbBack.contains("PRODUCT:货源商品") && dbBack.contains("USER:alice") && dbBack.contains("ORDER:1001") && new File(restoredSite.site.filesDir,
                                     "index.php").isFile()
-                            && restoredSite.site.id.equals(faka.site.id),
+                            && new File(restoredSite.site.dataDir,
+                                    "site-logo.png").isFile()
+                            && restoredSite.site.id.equals(shopSite.site.id),
                     dbBack);
 
             // Rollback: snapshot current, change data, restore snapshot.
@@ -2990,11 +2869,11 @@ public class TestMain {
             snapOpt.reason = "恢复前自动备份";
             File snap = store.createSnapshot(restoredSite.site, snapOpt);
             Files.writeString(new File(restoredSite.site.dataDir,
-                    "faka.sqlite3").toPath(), "SQLite format 3\0BROKEN");
-            store.restoreBackupZip(snap, faka.site.id);
+                    "shop.sqlite3").toPath(), "SQLite format 3\0BROKEN");
+            store.restoreBackupZip(snap, shopSite.site.id);
             check("rollback snapshot restores previous data",
                     Files.readString(new File(restoredSite.site.dataDir,
-                            "faka.sqlite3").toPath())
+                            "shop.sqlite3").toPath())
                             .contains("PRODUCT:货源商品"), "");
 
             // Snapshot rotation keeps newest 5.
@@ -3005,13 +2884,12 @@ public class TestMain {
                 store.createSnapshot(restoredSite.site, o);
             }
             check("snapshot rotation keeps 5",
-                    store.listSnapshots(faka.site.id).size() == 5,
-                    String.valueOf(store.listSnapshots(faka.site.id).size()));
-            check("snapshot due logic",
-                    com.phoneserver.app.core.BackupCore.snapshotDue(
+                    store.listSnapshots(shopSite.site.id).size() == 5,
+                    String.valueOf(store.listSnapshots(shopSite.site.id).size()));
+            check("snapshot due logic",com.phoneserver.app.core.BackupCore.snapshotDue(
                             null, System.currentTimeMillis())
                             && !com.phoneserver.app.core.BackupCore.snapshotDue(
-                                    store.latestSnapshot(faka.site.id),
+                                    store.latestSnapshot(shopSite.site.id),
                                     System.currentTimeMillis()),
                     "");
 
@@ -3038,28 +2916,22 @@ public class TestMain {
             }
             boolean evilRejected = false;
             try {
-                store.restoreBackupZip(evil, faka.site.id);
+                store.restoreBackupZip(evil, shopSite.site.id);
             } catch (java.io.IOException e) {
                 evilRejected = e.getMessage().contains("不安全");
             }
-            check("traversal backup rejected, site untouched",
-                    evilRejected && Files.readString(new File(
-                            restoredSite.site.dataDir, "faka.sqlite3").toPath())
-                            .contains("PRODUCT"), "");
+            check("traversal backup rejected, site untouched",evilRejected && Files.readString(new File(restoredSite.site.dataDir, "shop.sqlite3").toPath()).contains("PRODUCT"), "");
 
             // Backup uploaded as source is refused with directions.
             boolean backupAsSourceRejected = false;
             try {
                 store.importZip(new java.io.FileInputStream(backupFile),
-                        "faka-backup.zip", faka.site.id);
+                        "shopSite-backup.zip", shopSite.site.id);
             } catch (java.io.IOException e) {
                 backupAsSourceRejected =
                         e.getMessage().contains("整站备份包");
             }
-            check("backup-as-source refused, data preserved",
-                    backupAsSourceRejected && Files.readString(new File(
-                            restoredSite.site.dataDir, "faka.sqlite3").toPath())
-                            .contains("PRODUCT"), "");
+            check("backup-as-source refused, data preserved",backupAsSourceRejected && Files.readString(new File(restoredSite.site.dataDir, "shop.sqlite3").toPath()).contains("PRODUCT"), "");
 
             // Redeploy keeps site name + live data.
             ByteArrayOutputStream zip3 = new ByteArrayOutputStream();
@@ -3068,13 +2940,8 @@ public class TestMain {
             }
             SiteStore.ImportResult re2 = store.importZip(
                     new ByteArrayInputStream(zip3.toByteArray()),
-                    "faka-app-ready.zip", faka.site.id);
-            check("redeploy keeps name + live db",
-                    re2.site.name.equals("发卡商城")
-                            && Files.readString(new File(re2.site.dataDir,
-                                    "faka.sqlite3").toPath())
-                                    .contains("PRODUCT")
-                            && re2.warnings.stream().anyMatch(
+                    "shopSite-app-ready.zip", shopSite.site.id);
+            check("redeploy keeps name + live db",re2.site.name.equals("我的商城") && Files.readString(new File(re2.site.dataDir, "shop.sqlite3").toPath()).contains("PRODUCT") && re2.warnings.stream().anyMatch(
                                     w -> w.contains("已保留")),
                     re2.site.name + " " + re2.warnings);
 
@@ -3086,7 +2953,7 @@ public class TestMain {
             com.phoneserver.app.core.BackupCore.ExportOptions mopt =
                     new com.phoneserver.app.core.BackupCore.ExportOptions();
             mopt.dbType = "mariadb";
-            mopt.dbName = "faka";
+            mopt.dbName = "shop";
             mopt.extraFiles.put(
                     com.phoneserver.app.core.BackupCore.MARIA_SQL_ENTRY,
                     mariaDump);
@@ -3117,7 +2984,7 @@ public class TestMain {
                     new Object[]{1L, "o'brien; DROP", null},
                     new Object[]{2L, "alice", 9.5}));
             String dump = com.phoneserver.app.core.BackupCore
-                    .buildSqliteDump("faka.sqlite3",
+                    .buildSqliteDump("shop.sqlite3",
                             java.util.List.of(
                                     "CREATE TABLE shop_users "
                                             + "(id INTEGER, name TEXT, bal REAL)"),
@@ -3152,7 +3019,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"5.4.1\"")
+                                    "android:versionName=\"6.0.0\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3160,245 +3027,7 @@ public class TestMain {
                     String.valueOf(EasyCore.bannedTermIn(easyBlock4)));
         }
 
-        // ---- v2.6.1: 收款系统 QR upload core ----
-        {
-            check("payqr ext/mime/filename normalize",
-                    PayQrCore.normalizeExt(".PNG").equals("png")
-                            && PayQrCore.normalizeExt("jpeg").equals("jpg")
-                            && PayQrCore.normalizeExt("heic").isEmpty()
-                            && PayQrCore.normalizeExt(null).isEmpty()
-                            && PayQrCore.extForMime("image/jpeg").equals("jpg")
-                            && PayQrCore.extForMime("image/png; x=1").equals("png")
-                            && PayQrCore.extForMime("image/heic").isEmpty()
-                            && PayQrCore.extForFileName("收款码.JPEG").equals("jpg")
-                            && PayQrCore.extForFileName("noext").isEmpty(),
-                    "");
-            byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1};
-            byte[] jpg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0};
-            byte[] gif = {'G', 'I', 'F', '8', '9', 'a'};
-            byte[] webp = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P'};
-            byte[] heic = {0, 0, 0, 24, 'f', 't', 'y', 'p', 'h', 'e', 'i', 'c'};
-            check("payqr sniff magic bytes",
-                    PayQrCore.sniffExt(png).equals("png")
-                            && PayQrCore.sniffExt(jpg).equals("jpg")
-                            && PayQrCore.sniffExt(gif).equals("gif")
-                            && PayQrCore.sniffExt(webp).equals("webp")
-                            && PayQrCore.sniffExt(heic).isEmpty()
-                            && PayQrCore.sniffExt(new byte[0]).isEmpty()
-                            && PayQrCore.sniffExt(null).isEmpty(),
-                    "");
-            check("payqr validate size/type human errors",
-                    PayQrCore.validateImage("wechat", "png", 1024) == null
-                            && PayQrCore.validateImage("wechat", "png",
-                                    PayQrCore.MAX_IMAGE_BYTES) == null
-                            && PayQrCore.validateImage("wechat", "png",
-                                    6L * 1024 * 1024) == null
-                            && PayQrCore.validateImage("wechat", "png",
-                                    50L * 1024 * 1024) == null
-                            && PayQrCore.validateImage("wechat", "png",
-                                    PayQrCore.MAX_IMAGE_BYTES + 1)
-                                    .contains("200MB")
-                            && PayQrCore.validateImage("alipay", "", 1024)
-                                    .contains("PNG")
-                            && PayQrCore.validateImage("wechat", "png", 0)
-                                    != null
-                            && PayQrCore.validateImage("other", "png", 1024)
-                                    != null,
-                    "");
-            check("v4.1.7 big QR image compresses, never refused",
-                    PayQrCore.MAX_IMAGE_BYTES >= 100L * 1024 * 1024
-                            && PayQrCore.needsCompression(
-                                    6L * 1024 * 1024, 1080, 2400)
-                            && PayQrCore.needsCompression(
-                                    500 * 1024, 4000, 3000)
-                            && !PayQrCore.needsCompression(
-                                    500 * 1024, 1080, 1080)
-                            && PayQrCore.scaledDimensions(4000, 3000)[0]
-                                    == PayQrCore.MAX_STORED_DIMENSION
-                            && PayQrCore.scaledDimensions(4000, 3000)[1]
-                                    == 1200
-                            && PayQrCore.scaledDimensions(800, 600)[0]
-                                    == 800
-                            && PayQrCore.sampleSizeFor(8000, 6000) >= 4
-                            && PayQrCore.sampleSizeFor(1080, 1080) == 1,
-                    "");
-            {
-                String payWatch = Files.readString(Path.of(
-                        "app/src/main/java/com/phoneserver/app/"
-                                + "PayWatch.java"),
-                        StandardCharsets.UTF_8);
-                check("v4.1.7 save path streams + scales + jpeg",
-                        payWatch.contains("streamCapped")
-                                && payWatch.contains("compressToJpeg")
-                                && payWatch.contains("inSampleSize")
-                                && payWatch.contains("applyExifRotation")
-                                && !payWatch.contains("超过 5MB"),
-                        "");
-            }
-            check("v4.1.8 original bytes accepted without decode",
-                    PayQrCore.acceptOriginalBytes("png")
-                            && PayQrCore.acceptOriginalBytes("jpg")
-                            && PayQrCore.acceptOriginalBytes("webp")
-                            && !PayQrCore.acceptOriginalBytes("")
-                            && !PayQrCore.acceptOriginalBytes("heic")
-                            && PayQrCore.sniffBrand(heic)
-                                    .equals("HEIC/HEIF")
-                            && PayQrCore.sniffBrand(png).equals("PNG")
-                            && PayQrCore.headHex(png, 4)
-                                    .equals("89504E47"),
-                    "");
-            {
-                String reason = PayQrCore.decodeFailureReason(
-                        6L * 1024 * 1024, "image/heic", heic, -1, -1);
-                String payWatch = Files.readString(Path.of(
-                        "app/src/main/java/com/phoneserver/app/"
-                                + "PayWatch.java"),
-                        StandardCharsets.UTF_8);
-                String payUi = Files.readString(Path.of(
-                        "app/src/main/java/com/phoneserver/app/"
-                                + "PayWatchUi.java"),
-                        StandardCharsets.UTF_8);
-                check("v4.1.8 multi fallback + concrete reason",
-                        reason.contains("6.0MB")
-                                && reason.contains("image/heic")
-                                && reason.contains("HEIC/HEIF")
-                                && reason.contains("读不出宽高")
-                                && payWatch.contains("acceptOriginalBytes")
-                                && payWatch.contains("decodeMulti")
-                                && payWatch.contains("ImageDecoder")
-                                && payWatch.contains("probeBounds")
-                                && !payWatch.contains(
-                                        "可能不是图片")
-                                && payUi.contains(
-                                        "takePersistableUriPermission")
-                                && payUi.contains("openFileDescriptor"),
-                        reason);
-            }
-            check("payqr fixed file names",
-                    PayQrCore.privateFileName("wechat", "png")
-                                    .equals("wechat.png")
-                            && PayQrCore.siteFileName("wechat", "png")
-                                    .equals("app_wechat.png")
-                            && PayQrCore.siteFileName("alipay", "jpeg")
-                                    .equals("app_alipay.jpg")
-                            && PayQrCore.siteFileName("wechat", "heic")
-                                    .isEmpty()
-                            && PayQrCore.isValidSiteFileName("wechat",
-                                    "app_wechat.webp")
-                            && !PayQrCore.isValidSiteFileName("wechat",
-                                    "app_alipay.png")
-                            && !PayQrCore.isValidSiteFileName("wechat",
-                                    "../app_wechat.png")
-                            && !PayQrCore.isValidSiteFileName("wechat", ""),
-                    "");
-            String manifest = PayQrCore.manifestJson("app_wechat.png",
-                    "app_alipay.jpg", "张三", 1766620800L);
-            check("payqr manifest json exact format",
-                    manifest.equals("{\"wechat\":\"app_wechat.png\","
-                            + "\"alipay\":\"app_alipay.jpg\","
-                            + "\"payee\":\"张三\","
-                            + "\"updated_at\":1766620800,"
-                            + "\"source\":\"app\"}"),
-                    manifest);
-            String manifestEmpty = PayQrCore.manifestJson("", null, "  ",
-                    1766620800L);
-            String manifestBad = PayQrCore.manifestJson(
-                    "../../evil.png", "app_wechat.png",
-                    "a\"b\\c\nd", -5);
-            check("payqr manifest empty/invalid/escaping",
-                    manifestEmpty.equals("{\"wechat\":\"\",\"alipay\":\"\","
-                            + "\"payee\":\"\",\"updated_at\":1766620800,"
-                            + "\"source\":\"app\"}")
-                            && manifestBad.equals("{\"wechat\":\"\","
-                                    + "\"alipay\":\"\","
-                                    + "\"payee\":\"a\\\"b\\\\c\\nd\","
-                                    + "\"updated_at\":0,"
-                                    + "\"source\":\"app\"}"),
-                    manifestEmpty + " || " + manifestBad);
-            java.util.TimeZone tz8 =
-                    java.util.TimeZone.getTimeZone("GMT+08:00");
-            // 2025-12-25 00:30 in GMT+8 == 2025-12-24 16:30 UTC.
-            long ms = 1766593800000L;
-            PayQrCore.Today t0 = PayQrCore.decodeToday("");
-            PayQrCore.Today t1 = PayQrCore.add(t0, "2025-12-25", 1005);
-            PayQrCore.Today t2 = PayQrCore.add(t1, "2025-12-25", 200);
-            PayQrCore.Today tNext = PayQrCore.add(t2, "2025-12-26", 300);
-            check("payqr today totals + cross-day reset",
-                    PayQrCore.dayKey(ms, tz8).equals("2025-12-25")
-                            && t1.count == 1 && t1.cents == 1005
-                            && t2.count == 2 && t2.cents == 1205
-                            && t2.amountYuan().equals("12.05")
-                            && tNext.count == 1 && tNext.cents == 300
-                            && PayQrCore.forDay(t2, "2025-12-26").count == 0
-                            && PayQrCore.forDay(t2, "2025-12-25").count == 2
-                            && PayQrCore.add(t2, "2025-12-25", 0).count == 2,
-                    t2.date + "|" + t2.count + "|" + t2.cents);
-            PayQrCore.Today round = PayQrCore.decodeToday(
-                    PayQrCore.encodeToday(t2));
-            check("payqr today encode/decode tolerant",
-                    round.date.equals("2025-12-25") && round.count == 2
-                            && round.cents == 1205
-                            && PayQrCore.decodeToday(null).count == 0
-                            && PayQrCore.decodeToday("garbage").count == 0
-                            && PayQrCore.decodeToday("2025-12-25|x|y")
-                                    .count == 0
-                            && PayQrCore.decodeToday("2025-12-25|-1|-5")
-                                    .cents == 0,
-                    PayQrCore.encodeToday(t2));
-            check("payqr only real match counts as confirmed",
-                    PayQrCore.isAutoConfirmedResponse(
-                            "{\"ok\":true,\"matched\":true,"
-                                    + "\"order_no\":\"A1\"}")
-                            && PayQrCore.isAutoConfirmedResponse(
-                                    "{\"matched\": true}")
-                            && !PayQrCore.isAutoConfirmedResponse(
-                                    "{\"matched\":false}")
-                            && !PayQrCore.isAutoConfirmedResponse(
-                                    "{\"duplicate\":true}")
-                            && !PayQrCore.isAutoConfirmedResponse(
-                                    "{\"test\":true}")
-                            && !PayQrCore.isAutoConfirmedResponse(null),
-                    "");
-            String payUiSrc = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/PayWatchUi.java"),
-                    StandardCharsets.UTF_8);
-            String paySrc = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/PayWatch.java"),
-                    StandardCharsets.UTF_8);
-            String mainSrc5 = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/MainActivity.java"),
-                    StandardCharsets.UTF_8);
-            String toolsSrc = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/ToolsUi.java"),
-                    StandardCharsets.UTF_8);
-            check("payqr ui + entry + sync wired",
-                    payUiSrc.contains("收款中心（上传收款码·自动确认）")
-                            && payUiSrc.contains("ACTION_OPEN_DOCUMENT")
-                            && payUiSrc.contains("\"image/*\"")
-                            && payUiSrc.contains("保存收款人姓名")
-                            && payUiSrc.contains("收款统计")
-                            && payUiSrc.contains("payStats")
-                            && payUiSrc.contains("不用再去商城后台")
-                            && payUiSrc.contains("复制密钥")
-                            && payUiSrc.contains("测试回调")
-                            && paySrc.contains("syncToBoundSite")
-                            && paySrc.contains("PayQrCore.SITE_JSON_NAME")
-                            && paySrc.contains("PayQrCore.SITE_DIR_NAME")
-                            && paySrc.contains("recordConfirmed")
-                            && Files.readString(Path.of(
-                                    "app/src/main/java/com/"
-                                            + "phoneserver/app/"
-                                            + "PayCenterUi.java"),
-                                    StandardCharsets.UTF_8)
-                                    .contains("打开收款中心")
-                            && mainSrc5.contains("PayCenterUi")
-                            && mainSrc5.contains("PayWatchUi.isQrPickRequest")
-                            && mainSrc5.contains("PayWatchUi.onPickResult")
-                            && toolsSrc.contains(
-                                    "收款中心（上传收款码·自动确认）")
-                            && toolsSrc.contains("打开收款中心"),
-                    "");
-        }
+        // v6.0.0: payment QR upload removed; pure server.
 
         // ---- v2.6.3: tunnel speed race / health / renew ----
         {
@@ -3512,52 +3141,26 @@ public class TestMain {
 
         // ---- v2.6.4 setupnotify: must-enable checklist + notifications ----
         {
-            check("setupnotify items order and copy present",
-                    SetupCore.itemCount() == 6
-                            && SetupCore.Item.values()[0]
-                                    == SetupCore.Item.BATTERY
-                            && SetupCore.Item.values()[1]
-                                    == SetupCore.Item.NOTIFICATION
-                            && SetupCore.Item.values()[2]
-                                    == SetupCore.Item.PAY_LISTENER
-                            && SetupCore.Item.values()[3]
-                                    == SetupCore.Item.AUTOSTART
-                            && SetupCore.Item.values()[4]
-                                    == SetupCore.Item.WAKE_WIFI
-                            && SetupCore.Item.values()[5]
-                                    == SetupCore.Item.BACKGROUND_DATA
-                            && SetupCore.Item.BATTERY.title
-                                    .contains("电池优化")
-                            && SetupCore.Item.PAY_LISTENER.title
-                                    .contains("到账通知")
-                            && java.util.Arrays.stream(
+            check("setupnotify items order and copy present",SetupCore.itemCount() == 5 && SetupCore.Item.values()[0]
+                                    == SetupCore.Item.BATTERY && SetupCore.Item.values()[1]
+                                    == SetupCore.Item.NOTIFICATION && SetupCore.Item.values()[2]
+                                    == SetupCore.Item.AUTOSTART && SetupCore.Item.values()[3]
+                                    == SetupCore.Item.WAKE_WIFI && SetupCore.Item.values()[4]
+                                    == SetupCore.Item.BACKGROUND_DATA && SetupCore.Item.BATTERY.title
+                                    .contains("电池优化") && java.util.Arrays.stream(
                                             SetupCore.Item.values())
                                     .allMatch(i -> !i.title.isEmpty()
                                             && !i.why.isEmpty()
                                             && !i.actionLabel.isEmpty()),
                     "");
-            boolean[] none = new boolean[6];
-            boolean[] some = {true, true, false, false, false, false};
-            boolean[] all = {true, true, true, true, true, true};
-            check("setupnotify missing count and allDone",
-                    SetupCore.missingCount(none) == 6
-                            && SetupCore.missingCount(some) == 4
-                            && SetupCore.missingCount(all) == 0
-                            && SetupCore.missingCount(null) == 6
-                            && SetupCore.missingCount(
-                                    new boolean[]{true}) == 5
-                            && SetupCore.missingCount(new boolean[]{
-                                    true, true, true, true, true, true,
-                                    false}) == 0
-                            && !SetupCore.allDone(none)
-                            && !SetupCore.allDone(some)
-                            && SetupCore.allDone(all)
-                            && !SetupCore.allDone(null)
-                            && SetupCore.doneCount(some) == 2
-                            && SetupCore.isDone(some,
-                                    SetupCore.Item.BATTERY)
-                            && !SetupCore.isDone(some,
-                                    SetupCore.Item.PAY_LISTENER),
+            boolean[] none = new boolean[5];
+            boolean[] some = {true, true, false, false, false};
+            boolean[] all = {true, true, true, true, true};
+            check("setupnotify missing count and allDone",SetupCore.missingCount(none) == 5 && SetupCore.missingCount(some) == 3 && SetupCore.missingCount(all) == 0 && SetupCore.missingCount(null) == 5 && SetupCore.missingCount(
+                                    new boolean[]{true}) == 4 && SetupCore.missingCount(new boolean[]{
+                                    true, true, true, true, true,
+                                    false}) == 0 && !SetupCore.allDone(none) && !SetupCore.allDone(some) && SetupCore.allDone(all) && !SetupCore.allDone(null) && SetupCore.doneCount(some) == 2 && SetupCore.isDone(some,
+                                    SetupCore.Item.BATTERY),
                     "");
             check("setupnotify card title and progress",
                     SetupCore.cardTitle(4)
@@ -3569,9 +3172,9 @@ public class TestMain {
                             && SetupCore.cardTitle(-1)
                                     .equals("服务器稳定运行设置已就绪")
                             && SetupCore.progressText(some)
-                                    .equals("已完成 2/6 项")
+                                    .equals("已完成 2/5 项")
                             && SetupCore.progressText(null)
-                                    .equals("已完成 0/6 项"),
+                                    .equals("已完成 0/5 项"),
                     SetupCore.cardTitle(4));
             String setupBanned = null;
             for (String s : SetupCore.allCopy()) {
@@ -3587,23 +3190,11 @@ public class TestMain {
             }
             check("setupnotify notify copy has no banned terms",
                     notifyBanned == null, String.valueOf(notifyBanned));
-            check("setupnotify channel ids and names",
-                    NotifyCore.CHANNEL_SERVER_STATUS
-                                    .equals("server_status_v2")
-                            && NotifyCore.CHANNEL_PAY_EVENT
-                                    .equals("pay_event_v2")
-                            && NotifyCore.CHANNEL_ORDER_EVENT
-                                    .equals("order_event_v2")
-                            && NotifyCore.CHANNEL_CHANNEL_EVENT
-                                    .equals("channel_event_v2")
-                            && NotifyCore.CHANNEL_SYSTEM_EVENT
-                                    .equals("system_event_v2")
-                            && NotifyCore.ALL_CHANNEL_IDS.length == 5
-                            && NotifyCore.channelName("pay_event_v2")
-                                    .contains("收款")
-                            && NotifyCore.channelName("channel_event_v2")
-                                    .contains("网址")
-                            && !NotifyCore.channelName("nope").isEmpty(),
+            check("setupnotify channel ids and names",NotifyCore.CHANNEL_SERVER_STATUS
+                                    .equals("server_status_v2") && NotifyCore.CHANNEL_CHANNEL_EVENT
+                                    .equals("channel_event_v2") && NotifyCore.CHANNEL_SYSTEM_EVENT
+                                    .equals("system_event_v2") && NotifyCore.ALL_CHANNEL_IDS.length == 3 && NotifyCore.channelName("channel_event_v2")
+                                    .contains("网址") && !NotifyCore.channelName("nope").isEmpty(),
                     "");
             check("setupnotify uptime format bands",
                     NotifyCore.formatUptime(0).equals("不到 1 分钟")
@@ -3636,28 +3227,6 @@ public class TestMain {
                             && NotifyCore.formatMoney(-150).equals("-¥1.50")
                             && NotifyCore.formatMoney(-5).equals("-¥0.05"),
                     NotifyCore.formatMoney(1205));
-            String payTitle = NotifyCore.paymentTitle("wechat", 1000, "faka");
-            String payText = NotifyCore.paymentText("wechat", 1000, "faka");
-            check("setupnotify payment wechat faka has channel+money",
-                    payTitle.contains("微信") && payTitle.contains("¥10.00")
-                            && payTitle.contains("发卡")
-                            && payText.contains("微信")
-                            && payText.contains("¥10.00")
-                            && payText.contains("卡密"),
-                    payTitle + " | " + payText);
-            check("setupnotify payment alipay recharge and generic",
-                    NotifyCore.paymentTitle("alipay", 505, "recharge")
-                                    .contains("支付宝")
-                            && NotifyCore.paymentTitle("alipay", 505,
-                                            "recharge")
-                                    .contains("¥5.05")
-                            && NotifyCore.paymentText("支付宝", 505, "充值")
-                                    .contains("余额")
-                            && NotifyCore.paymentTitle(null, 100, null)
-                                    .contains("¥1.00")
-                            && NotifyCore.paymentText("wechat", 100, "???")
-                                    .contains("订单已处理"),
-                    NotifyCore.paymentText("alipay", 505, "recharge"));
             check("setupnotify address switched and expiry text",
                     NotifyCore.channelSwitchedText("https://a.example.com")
                                     .contains("https://a.example.com")
@@ -3690,51 +3259,27 @@ public class TestMain {
                                     .contains("进程池"),
                     NotifyCore.serverStoppedText("进程池已满"));
             long now = 1_700_000_000_000L;
-            String heart = NotifyCore.heartbeatText(
-                    true, now - 5 * 60_000L, true, 120, now);
+            String heart = NotifyCore.heartbeatText(true, 120, now);
             check("setupnotify heartbeat healthy line",
-                    heart.contains("收款监听正常")
-                            && heart.contains("5 分钟前")
-                            && heart.contains("120 毫秒"),
+                    heart.contains("网站能打开") && heart.contains("120 毫秒"),
                     heart);
             check("setupnotify heartbeat problem line",
-                    NotifyCore.heartbeatText(false, 0, false, -1, now)
-                                    .contains("收款监听没开")
-                            && NotifyCore.heartbeatText(false, 0, false,
-                                            -1, now)
-                                    .contains("还没收到过付款")
-                            && NotifyCore.heartbeatText(false, 0, false,
-                                            -1, now)
+                    NotifyCore.heartbeatText(false, -1, now)
                                     .contains("打不开")
-                            && NotifyCore.heartbeatText(true, now, true,
-                                            -1, now)
-                                    .contains("刚刚")
-                            && NotifyCore.heartbeatText(true,
-                                            now - 2 * 86_400_000L, true,
-                                            80, now)
-                                    .contains("2 天前"),
-                    NotifyCore.heartbeatText(false, 0, false, -1, now));
+                            && NotifyCore.heartbeatText(true, -1, now)
+                                    .contains("速度还没测"),
+                    NotifyCore.heartbeatText(false, -1, now));
             java.util.List<String> lines = NotifyCore.persistentLines(
                     "我的小店", "https://a.example.com", 120,
-                    2 * 3_600_000L + 5 * 60_000L, 12, 3, 3000);
-            check("setupnotify persistent lines content",
-                    lines.size() == 4
-                            && lines.get(0).contains("我的小店")
-                            && lines.get(0).contains("正在运行")
-                            && lines.get(1)
-                                    .equals("https://a.example.com")
-                            && lines.get(2).contains("120 毫秒")
-                            && lines.get(2).contains("2 小时 5 分钟")
-                            && lines.get(3).contains("访问 12 次")
-                            && lines.get(3).contains("收款 3 笔")
-                            && lines.get(3).contains("¥30.00")
-                            && NotifyCore.persistentText("我的小店",
+                    2 * 3_600_000L + 5 * 60_000L, 12);
+            check("setupnotify persistent lines content",lines.size() == 4 && lines.get(0).contains("我的小店") && lines.get(0).contains("正在运行") && lines.get(1)
+                                    .equals("https://a.example.com") && lines.get(2).contains("120 毫秒") && lines.get(2).contains("2 小时 5 分钟") && lines.get(3).contains("访问 12 次") && NotifyCore.persistentText("我的小店",
                                             "https://a.example.com", 120,
-                                            2 * 3_600_000L, 12, 3, 3000)
+                                            2 * 3_600_000L, 12)
                                     .contains("\n"),
                     lines.toString());
             java.util.List<String> unknown = NotifyCore.persistentLines(
-                    null, null, -1, 0, -1, -1, 0);
+                    null, null, -1, 0, -1);
             check("setupnotify persistent lines unknown values",
                     unknown.size() == 4
                             && unknown.get(0).equals("网站正在运行")
@@ -4076,9 +3621,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"5.4.1\"")
+                                    "android:versionName=\"6.0.0\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"108\"")
+                                    "android:versionCode=\"109\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4099,39 +3644,27 @@ public class TestMain {
                     new com.phoneserver.app.core.GuideCore.Facts();
             com.phoneserver.app.core.GuideCore.State gs =
                     new com.phoneserver.app.core.GuideCore.State();
-            check("guide step order and count",
-                    com.phoneserver.app.core.GuideCore.STEPS.length == 13
-                            && gs.workStepCount() == 12
-                            && com.phoneserver.app.core.GuideCore
+            check("guide step order and count",com.phoneserver.app.core.GuideCore.STEPS.length == 11 && gs.workStepCount() == 10 && com.phoneserver.app.core.GuideCore
                                     .STEPS[0] == com.phoneserver.app
-                                    .core.GuideCore.Step.SOURCE
-                            && com.phoneserver.app.core.GuideCore
+                                    .core.GuideCore.Step.SOURCE && com.phoneserver.app.core.GuideCore
                                     .STEPS[1] == com.phoneserver.app
-                                    .core.GuideCore.Step.DOMAIN
-                            && com.phoneserver.app.core.GuideCore
+                                    .core.GuideCore.Step.DOMAIN && com.phoneserver.app.core.GuideCore
                                     .STEPS[2] == com.phoneserver.app
-                                    .core.GuideCore.Step.START
-                            && com.phoneserver.app.core.GuideCore
+                                    .core.GuideCore.Step.START && com.phoneserver.app.core.GuideCore
                                     .STEPS[10] == com.phoneserver.app
-                                    .core.GuideCore.Step.PAY_QR
-                            && com.phoneserver.app.core.GuideCore
-                                    .STEPS[12] == com.phoneserver.app
-                                    .core.GuideCore.Step.DONE
-                            && com.phoneserver.app.core.GuideCore
-                                    .Step.SOURCE.title.contains("源码")
-                            && com.phoneserver.app.core.GuideCore
-                                    .Step.PAY_QR.title.contains("收款码"),
+                                    .core.GuideCore.Step.DONE && com.phoneserver.app.core.GuideCore
+                                    .Step.SOURCE.title.contains("源码"),
                     "");
             check("guide fresh state starts at source",
                     gs.nextUnsettled(0, gf) == 0
                             && gs.settledCount(gf) == 0
-                            && gs.progressText(gf).equals("已完成 0/12 步"),
+                            && gs.progressText(gf).equals("已完成 0/10 步"),
                     gs.progressText(gf));
             // Auto-done from real state skips settled steps.
             gf.hasSite = true;
             gf.running = true;
             gf.setupDone = new boolean[]{true, true, false, false,
-                    false, false};
+                    false};
             check("guide auto-done skips settled",
                     com.phoneserver.app.core.GuideCore.autoDone(
                             com.phoneserver.app.core.GuideCore
@@ -4155,10 +3688,7 @@ public class TestMain {
                     String.valueOf(gs.index));
             // Skip + back + resume serialisation round-trip.
             gs.skipCurrent(gf);
-            check("guide skip advances",
-                    gs.index == 6 && gs.skipped.contains(
-                            com.phoneserver.app.core.GuideCore.Step
-                                    .SETUP_PAY_LISTENER),
+            check("guide skip advances",gs.index == 6,
                     String.valueOf(gs.index));
             gs.back();
             check("guide back one screen", gs.index == 5,
@@ -4178,7 +3708,7 @@ public class TestMain {
                             999, "SOURCE,BOGUS,DONE", "DOMAIN,SOURCE",
                             true);
             check("guide corrupt state sanitised",
-                    corrupt.index == 12
+                    corrupt.index == 10
                             && corrupt.done.size() == 1
                             && corrupt.skipped.size() == 1
                             && corrupt.finished,
@@ -4189,18 +3719,17 @@ public class TestMain {
                     new com.phoneserver.app.core.GuideCore.Facts();
             all.hasSite = all.hasDomain = all.running = true;
             all.setupDone = new boolean[]{true, true, true, true,
-                    true, true};
-            all.publicOn = all.adminReady = all.hasQr = true;
-            all.payEnabled = all.hasBackup = true;
+                    true};
+            all.publicOn = all.adminReady = all.hasBackup = true;
             com.phoneserver.app.core.GuideCore.State fin =
                     new com.phoneserver.app.core.GuideCore.State();
             fin.index = fin.nextUnsettled(0, all);
             check("guide all settled lands on done",
-                    fin.index == 12 && fin.settledCount(all) == 12
+                    fin.index == 10 && fin.settledCount(all) == 10
                             && com.phoneserver.app.core.GuideCore
                                     .summaryLines(all,
                                             "https://x.example", "商城")
-                                    .size() == 6,
+                                    .size() == 5,
                     String.valueOf(fin.index));
             fin.restart();
             check("guide restart clears",
@@ -4225,18 +3754,7 @@ public class TestMain {
             int ebG = mainSrcG.indexOf("EASY-UI-BEGIN");
             int eeG = mainSrcG.indexOf("EASY-UI-END");
             String easyBlockG = mainSrcG.substring(ebG, eeG);
-            check("guide entries wired + template bundled",
-                    easyBlockG.contains("\"新手开店向导\"")
-                            && easyBlockG.contains("buildGuideCard(root)")
-                            && easyBlockG.contains("openGuide()")
-                            && easyBlockG.contains("maybePromptGuide()")
-                            && easyBlockG.contains(
-                                    "templates/faka-app-ready.zip")
-                            && easyBlockG.contains("renderGuideIntro")
-                            && EasyCore.bannedTermIn(easyBlockG) == null
-                            && Files.exists(Path.of(
-                                    "app/src/main/assets/templates/"
-                                            + "faka-app-ready.zip")),
+            check("guide entries wired",easyBlockG.contains("\"新手向导\"") && easyBlockG.contains("buildGuideCard(root)") && easyBlockG.contains("openGuide()") && easyBlockG.contains("maybePromptGuide()") && easyBlockG.contains("renderGuideIntro") && EasyCore.bannedTermIn(easyBlockG) == null,
                     String.valueOf(EasyCore.bannedTermIn(easyBlockG)));
         }
 
@@ -4253,14 +3771,16 @@ public class TestMain {
                     "app/src/main/java/com/phoneserver/app/DatabaseUi.java"),
                     StandardCharsets.UTF_8) + Files.readString(Path.of(
                     "app/src/main/java/com/phoneserver/app/DomainUi.java"),
+                    StandardCharsets.UTF_8) + Files.readString(Path.of(
+                    "app/src/main/java/com/phoneserver/app/MonitorCenterUi.java"),
                     StandardCharsets.UTF_8);
             String[] features = {"上传源码 zip", "进入网站后台",
                     "看数据库", "备份 / 恢复", "固定网址（域名）",
-                    "收款中心", "PHP 版本", "Java 网站", "服务器引擎",
+                    "AI管家", "PHP 版本", "Java 网站", "服务器引擎",
                     "传文件（FTP）", "代码编辑器", "Composer",
-                    "发邮件（SMTP）", "浏览器管理页", "监控记录（运行日志）",
+                    "发邮件（SMTP）", "浏览器管理页", "监控记录",
                     "软件更新", "检查更新", "稳定运行检查", "通知开关",
-                    "新手开店向导", "常见问题", "关于", "高级设置",
+                    "新手向导", "常见问题", "关于", "高级设置",
                     "数据库（MySQL", "多个网站同时开"};
             StringBuilder missing = new StringBuilder();
             for (String f : features) {
@@ -4348,32 +3868,6 @@ public class TestMain {
                                     .equals("-¥3.00"),
                     com.phoneserver.app.core.DashboardCore
                             .formatMoneyCents(3650));
-            check("v4.1.2 header pay cell state + note text",
-                    com.phoneserver.app.core.DashboardCore
-                            .LABEL_HEAD_PAY.equals("收款系统")
-                            && com.phoneserver.app.core.DashboardCore
-                                    .headPayStateText(false, true, true)
-                                    .equals("未开启")
-                            && com.phoneserver.app.core.DashboardCore
-                                    .headPayStateText(true, false, true)
-                                    .equals("未授权")
-                            && com.phoneserver.app.core.DashboardCore
-                                    .headPayStateText(true, true, false)
-                                    .equals("监听未连")
-                            && com.phoneserver.app.core.DashboardCore
-                                    .headPayStateText(true, true, true)
-                                    .equals("监听正常")
-                            && com.phoneserver.app.core.DashboardCore
-                                    .headPayNoteText(3650, 3, 0)
-                                    .equals("今日 ¥36.50 · 3 笔")
-                            && com.phoneserver.app.core.DashboardCore
-                                    .headPayNoteText(0, 0, 0)
-                                    .equals("今日 ¥0.00 · 0 笔")
-                            && com.phoneserver.app.core.DashboardCore
-                                    .headPayNoteText(3650, 3, 2)
-                                    .equals("待处理 2 笔"),
-                    com.phoneserver.app.core.DashboardCore
-                            .headPayNoteText(3650, 3, 0));
             check("dashboard latency rating boundaries",
                     com.phoneserver.app.core.DashboardCore
                             .latencyRating(-1).equals("—")
@@ -4451,30 +3945,24 @@ public class TestMain {
             // 今日小结: full data, zeros are real, missing omitted.
             check("dashboard today summary full",
                     com.phoneserver.app.core.DashboardCore
-                            .todaySummary(128, 3650, 210)
-                            .equals("今天已有 128 次外部访问，自动确认收款 ¥36.50，"
-                                    + "打开速度很快（延迟约 210 毫秒）。"),
+                            .todaySummary(128, 210)
+                            .equals("今天已有 128 次外部访问，打开速度很快"
+                                    + "（延迟约 210 毫秒）。")
+                            && com.phoneserver.app.core.DashboardCore
+                                    .todaySummary(0, -1)
+                                    .equals("今天还没有外部访问。"),
                     com.phoneserver.app.core.DashboardCore
-                            .todaySummary(128, 3650, 210));
-            check("dashboard today summary zeros + missing omitted",
-                    com.phoneserver.app.core.DashboardCore
-                            .todaySummary(0, 0, -1)
-                            .equals("今天还没有外部访问，还没自动确认收款。")
-                            && com.phoneserver.app.core.DashboardCore
-                                    .todaySummary(-1, 1200, -1)
-                                    .equals("今天自动确认收款 ¥12.00。")
-                            && com.phoneserver.app.core.DashboardCore
-                                    .todaySummary(50, -1, -1)
-                                    .equals("今天已有 50 次外部访问。")
-                            && com.phoneserver.app.core.DashboardCore
-                                    .todaySummary(-1, -1, 900)
+                            .todaySummary(128, 210));
+            check("dashboard today summary zeros + missing omitted",com.phoneserver.app.core.DashboardCore
+                                    .todaySummary(50, -1)
+                                    .equals("今天已有 50 次外部访问。") && com.phoneserver.app.core.DashboardCore
+                                    .todaySummary(-1, 900)
                                     .equals("今天打开速度偏慢"
-                                            + "（延迟约 900 毫秒）。")
-                            && com.phoneserver.app.core.DashboardCore
-                                    .todaySummary(-1, -1, -1)
+                                            + "（延迟约 900 毫秒）。") && com.phoneserver.app.core.DashboardCore
+                                    .todaySummary(-1, -1)
                                     .contains("还没出来"),
                     com.phoneserver.app.core.DashboardCore
-                            .todaySummary(-1, -1, -1));
+                            .todaySummary(-1, -1));
             String dashBanned = null;
             for (String copy : com.phoneserver.app.core.DashboardCore
                     .allCopy()) {
@@ -4505,67 +3993,37 @@ public class TestMain {
                     String.valueOf(EasyCore.bannedTermIn(easy28)));
             // v3.4.11: quick grid ordered by use, upload first.
             int qUp = easy28.indexOf("\"上传源码\", \"启动网站\"");
-            check("quick grid upload first, usage order",
-                    qUp >= 0
-                            && easy28.indexOf("\"打开网站\"", qUp) > qUp
-                            && easy28.indexOf("\"进入后台\"", qUp)
-                                    > easy28.indexOf("\"打开网站\"", qUp)
-                            && easy28.indexOf("\"备份恢复\"", qUp)
-                                    > easy28.indexOf("\"收款中心\"", qUp)
-                            && easy28.contains("case 8: openInBrowser()")
-                            && easy28.contains("case 9: togglePublicAccess()"),
+            check("quick grid upload first, usage order",qUp >= 0 && easy28.indexOf("\"打开网站\"", qUp) > qUp && easy28.indexOf("\"进入后台\"", qUp)
+                                    > easy28.indexOf("\"打开网站\"", qUp) && easy28.contains("case 8: openInBrowser()") && easy28.contains("case 9: togglePublicAccess()"),
                     String.valueOf(qUp));
-            check("small tabs group every page, last one remembered",
-                    java.util.Arrays.equals(
+            check("small tabs group every page, last one remembered",java.util.Arrays.equals(
                             com.phoneserver.app.core.SubTabCore
                                     .labels(EasyCore.TAB_HOME),
-                            new String[]{"工作台", "网址", "向导"})
-                            && java.util.Arrays.equals(
+                            new String[]{"工作台", "网址", "向导"}) && java.util.Arrays.equals(
                                     com.phoneserver.app.core.SubTabCore
                                             .labels(EasyCore.TAB_MY_SITES),
                                     new String[]{"我的网站", "数据库",
-                                            "域名", "备份"})
-                            && java.util.Arrays.equals(
+                                            "域名", "备份"}) && java.util.Arrays.equals(
                                     com.phoneserver.app.core.SubTabCore
-                                            .labels(EasyCore.TAB_MONITOR),
+                                            .labels(EasyCore.TAB_SERVER),
                                     new String[]{"概览", "运行环境",
                                             "文件", "监控记录"})
                             && com.phoneserver.app.core.SubTabCore
-                                            .labels(EasyCore.TAB_PAY)
+                                            .labels(EasyCore.TAB_AI)
                                             .length == 0
                             && java.util.Arrays.equals(
                                     com.phoneserver.app.core.SubTabCore
                                             .labels(EasyCore.TAB_MINE),
                                     new String[]{"常用", "检查", "外观",
-                                            "帮助", "关于"})
-                            && com.phoneserver.app.core.SubTabCore
-                                    .clamp(EasyCore.TAB_HOME, 99) == 0
-                            && com.phoneserver.app.core.SubTabCore
-                                    .clamp(EasyCore.TAB_MONITOR, 2) == 2
-                            && !com.phoneserver.app.core.SubTabCore
+                                            "帮助", "关于"}) && com.phoneserver.app.core.SubTabCore
+                                    .clamp(EasyCore.TAB_HOME, 99) == 0 && com.phoneserver.app.core.SubTabCore
+                                    .clamp(EasyCore.TAB_SERVER, 2) == 2 && !com.phoneserver.app.core.SubTabCore
                                     .prefKey(EasyCore.TAB_HOME).equals(
                                             com.phoneserver.app.core
                                                     .SubTabCore.prefKey(
-                                                            EasyCore.TAB_MINE))
-                            && main28.contains("buildSubTabBars(outer)")
-                            && main28.contains("registerPanelSubTabs(idx)")
-                            && main28.contains("applySubTabs(idx)")
-                            && !main28.contains("buildFeatureSearch")
-                            && !main28.contains("collapseWhole"),
+                                                            EasyCore.TAB_MINE)) && main28.contains("buildSubTabBars(outer)") && main28.contains("registerPanelSubTabs(idx)") && main28.contains("applySubTabs(idx)") && !main28.contains("buildFeatureSearch") && !main28.contains("collapseWhole"),
                     "subtabs");
-            check("v4.1 workbench/pay/monitor/appearance wired",
-                    main28.contains("Phone Server")
-                            && main28.contains("ServerVisualView")
-                            && main28.contains("buildPayPanel")
-                            && main28.contains("buildMonitorPanel")
-                            && main28.contains("buildAppearanceCard")
-                            && main28.contains("buildSitesOverview(root)")
-                            && main28.contains("buildPayOverview(root)")
-                            && main28.contains("buildAiOverview(root)")
-                            && main28.contains("暂不可用")
-                            && main28.contains("quick_group_open_")
-                            && main28.contains("ICON_WALLET")
-                            && main28.contains("ICON_ACTIVITY"),
+            check("v6.0.0 workbench/server/ai/appearance wired",main28.contains("Phone Server") && main28.contains("ServerVisualView") && main28.contains("buildMonitorPanel") && main28.contains("buildAppearanceCard") && main28.contains("buildSitesOverview(root)") && main28.contains("buildAiOverview(root)") && main28.contains("暂不可用") && main28.contains("quick_group_open_") && main28.contains("ICON_ACTIVITY"),
                     "v41wiring");
         }
 
@@ -4779,10 +4237,6 @@ public class TestMain {
                     "app/src/main/java/com/phoneserver/app/"
                             + "MainActivity.java"),
                     StandardCharsets.UTF_8);
-            String pay292 = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/"
-                            + "PayWatchUi.java"),
-                    StandardCharsets.UTF_8);
             String db292 = Files.readString(Path.of(
                     "app/src/main/java/com/phoneserver/app/"
                             + "DatabaseUi.java"),
@@ -4793,8 +4247,6 @@ public class TestMain {
                             && !main292.contains(
                                     "readLogLines(this, 80)")
                             && !main292.contains("logs-usage")
-                            && pay292.contains("RECORDS_COLLAPSED")
-                            && pay292.contains("recordsToggle")
                             && db292.contains("TABLES_COLLAPSED")
                             && db292.contains("tablesExpanded"),
                     "wired");
@@ -4847,12 +4299,7 @@ public class TestMain {
                     retriesUsed++;
                 }
             }
-            check("update download break-resume simulation completes",
-                    complete
-                            && java.util.Arrays.equals(
-                                    got.toByteArray(), payload)
-                            && retriesUsed == 4
-                            && retriesUsed <= com.phoneserver.app.core
+            check("update download break-resume simulation completes",complete && java.util.Arrays.equals(got.toByteArray(), payload) && retriesUsed == 4 && retriesUsed <= com.phoneserver.app.core
                                     .UpdateCore.MAX_DOWNLOAD_RETRIES,
                     "retries=" + retriesUsed);
             check("update retry cap and backoff",
@@ -4984,92 +4431,8 @@ public class TestMain {
 
 
 
-        // ---- v2.10 收款开通检查 + 快捷直达 + 英文报错清扫 ----
+        // ---- v2.10 快捷直达 + 英文报错清扫 ----
         {
-            com.phoneserver.app.core.PaySetupCore.Item[] items =
-                    com.phoneserver.app.core.PaySetupCore.Item.values();
-            boolean[] none = new boolean[items.length];
-            boolean[] all = new boolean[items.length];
-            java.util.Arrays.fill(all, true);
-            check("pay setup checklist 13 items, none done",
-                    items.length == 13
-                            && com.phoneserver.app.core.PaySetupCore
-                                    .missingCount(none, none) == 13
-                            && com.phoneserver.app.core.PaySetupCore
-                                    .cardTitle(none, none)
-                                    .contains("还差 13 项")
-                            && com.phoneserver.app.core.PaySetupCore
-                                    .summaryLine(none, none)
-                                    .contains("先做：上传微信收款码"),
-                    com.phoneserver.app.core.PaySetupCore
-                            .summaryLine(none, none));
-            check("pay setup all done green",
-                    com.phoneserver.app.core.PaySetupCore
-                            .allDone(all, none)
-                            && com.phoneserver.app.core.PaySetupCore
-                                    .cardTitle(all, none)
-                                    .equals("收款已开通，可自动确认")
-                            && com.phoneserver.app.core.PaySetupCore
-                                    .anyChannelReady(all, none),
-                    com.phoneserver.app.core.PaySetupCore
-                            .cardTitle(all, none));
-            boolean[] skipAlipay = new boolean[items.length];
-            skipAlipay[com.phoneserver.app.core.PaySetupCore.Item
-                    .QR_ALIPAY.ordinal()] = true;
-            skipAlipay[com.phoneserver.app.core.PaySetupCore.Item
-                    .ALIPAY_NOTICE.ordinal()] = true;
-            boolean[] wechatOnly = all.clone();
-            wechatOnly[com.phoneserver.app.core.PaySetupCore.Item
-                    .QR_ALIPAY.ordinal()] = false;
-            wechatOnly[com.phoneserver.app.core.PaySetupCore.Item
-                    .ALIPAY_NOTICE.ordinal()] = false;
-            check("pay setup single channel via skip is complete",
-                    com.phoneserver.app.core.PaySetupCore
-                            .allDone(wechatOnly, skipAlipay)
-                            && com.phoneserver.app.core.PaySetupCore
-                                    .anyChannelReady(wechatOnly, skipAlipay),
-                    "wechat only");
-            boolean[] skipBoth = skipAlipay.clone();
-            skipBoth[com.phoneserver.app.core.PaySetupCore.Item
-                    .QR_WECHAT.ordinal()] = true;
-            skipBoth[com.phoneserver.app.core.PaySetupCore.Item
-                    .WECHAT_NOTICE.ordinal()] = true;
-            boolean[] noChannel = all.clone();
-            noChannel[com.phoneserver.app.core.PaySetupCore.Item
-                    .QR_WECHAT.ordinal()] = false;
-            noChannel[com.phoneserver.app.core.PaySetupCore.Item
-                    .QR_ALIPAY.ordinal()] = false;
-            check("pay setup both channels skipped is not ready",
-                    !com.phoneserver.app.core.PaySetupCore
-                            .anyChannelReady(noChannel, skipBoth)
-                            && com.phoneserver.app.core.PaySetupCore
-                                    .cardTitle(noChannel, skipBoth)
-                                    .contains("至少上传一个收款码"),
-                    com.phoneserver.app.core.PaySetupCore
-                            .cardTitle(noChannel, skipBoth));
-            check("pay setup non-skippable cannot be skipped away",
-                    com.phoneserver.app.core.PaySetupCore
-                            .missingCount(none, all) == 9,
-                    "missing=" + com.phoneserver.app.core.PaySetupCore
-                            .missingCount(none, all));
-            String banned210 = null;
-            for (String copy : com.phoneserver.app.core.PaySetupCore
-                    .allCopy()) {
-                String hit = com.phoneserver.app.core.EasyCore
-                        .bannedTermIn(copy);
-                if (hit != null) banned210 = hit + " in: " + copy;
-            }
-            check("pay setup copy has no banned terms",
-                    banned210 == null
-                            && com.phoneserver.app.core.PaySetupCore
-                                    .WECHAT_STEPS.contains("二维码收款")
-                            && com.phoneserver.app.core.PaySetupCore
-                                    .ALIPAY_STEPS.contains("收钱")
-                            && com.phoneserver.app.core.PaySetupCore
-                                    .TEST_GUIDE.contains("一分不差")
-                            && com.phoneserver.app.core.PaySetupCore
-                                    .TROUBLESHOOT.contains("手动"),
-                    String.valueOf(banned210));
             String plainNet = com.phoneserver.app.core.ErrorCore.plain(
                     "下载失败", new java.io.IOException(
                             "unexpected end of stream"));
@@ -5095,114 +4458,27 @@ public class TestMain {
                     "app/src/main/java/com/phoneserver/app/"
                             + "MainActivity.java"),
                     StandardCharsets.UTF_8);
-            String payUi210 = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/"
-                            + "PayWatchUi.java"),
-                    StandardCharsets.UTF_8);
-            String payCheck210 = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/"
-                            + "PaySetupCheck.java"),
-                    StandardCharsets.UTF_8);
-            String payWatch210 = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/"
-                            + "PayWatch.java"),
-                    StandardCharsets.UTF_8);
-            check("v2.10 eight shortcuts open the thing itself",
-                    main210.contains("case 4: showTab(EasyCore.TAB_PAY);")
-                            && main210.contains(
-                                    "case 7: checkForUpdate(true);")
-                            && main210.contains("case 1: pickZip(null);")
-                            && main210.contains("openSiteAdmin(site)")
-                            && main210.contains("case 3: copyEasyAddress();")
-                            && main210.contains("showBackupDialog(site)")
-                            && main210.contains("case 6: openGuide();")
-                            && main210.contains("startSitePlain()")
-                            && !main210.contains(
-                                    "case 4: showTab(EasyCore.TAB_TOOLS)")
-                            && !main210.contains(
-                                    "case 7: showTab(EasyCore.TAB_MINE)")
-                            && Files.readString(Path.of(
-                                    "app/src/main/java/com/"
-                                            + "phoneserver/app/"
-                                            + "PayCenterUi.java"),
-                                    StandardCharsets.UTF_8)
-                                    .contains("打开收款中心")
-                            && main210.contains("只有同一 Wi-Fi 的人能打开"),
+            check("v2.10 eight shortcuts open the thing itself",main210.contains("case 4: showTab(EasyCore.TAB_AI);") && main210.contains(
+                                    "case 7: checkForUpdate(true);") && main210.contains("case 1: pickZip(null);") && main210.contains("openSiteAdmin(site)") && main210.contains("case 3: copyEasyAddress();") && main210.contains("showBackupDialog(site)") && main210.contains("case 6: openGuide();") && main210.contains("startSitePlain()") && !main210.contains(
+                                    "case 4: showTab(EasyCore.TAB_TOOLS)") && !main210.contains(
+                                    "case 7: showTab(EasyCore.TAB_MINE)") && main210.contains("只有同一 Wi-Fi 的人能打开"),
                     "quick210");
-            check("v2.10 pay checklist real detection wired",
-                    payUi210.contains("收款开通检查")
-                            && payUi210.contains("buildChecklist")
-                            && payUi210.contains("com.tencent.mm")
-                            && payUi210.contains(
-                                    "com.eg.android.AlipayGphone")
-                            && payUi210.contains("我开好了")
-                            && payUi210.contains("我不用这个")
-                            && payUi210.contains("测试一笔怎么做")
-                            && payUi210.contains("付了没自动确认")
-                            && payCheck210.contains("qrSyncedToSite")
-                            && payCheck210.contains(
-                                    "notificationAccessGranted")
-                            && payCheck210.contains("testPassedAt")
-                            && payCheck210.contains("TunnelState.ON")
-                            && payCheck210.contains(
-                                    "isIgnoringBatteryOptimizations")
-                            && payWatch210.contains("qrSyncedToSite")
-                            && payWatch210.contains("PREF_TEST_OK_AT")
-                            && !payWatch210.contains(
-                                    "\"连不上商城\" + lastError"),
-                    "paycheck210");
-            check("v2.10 no english exception in main toasts",
-                    !main210.contains("：\" + e.getMessage()")
-                            && !payUi210.contains("e.getMessage()"),
+            check("v2.10 no english exception in main toasts",!main210.contains("：\" + e.getMessage()"),
                     "english210");
         }
 
 
         // ---- v2.10.1 audit follow-up fixes ----
         {
-            check("duplicate callback not double counted",
-                    com.phoneserver.app.core.PayQrCore
-                            .isAutoConfirmedResponse(
-                                    "{\"ok\":true,\"matched\":true}")
-                            && !com.phoneserver.app.core.PayQrCore
-                                    .isAutoConfirmedResponse(
-                                            "{\"duplicate\":true,"
-                                                    + "\"matched\":true}")
-                            && !com.phoneserver.app.core.PayQrCore
-                                    .isAutoConfirmedResponse(
-                                            "{\"duplicate\": true,"
-                                                    + "\"matched\":true}")
-                            && com.phoneserver.app.core.PayQrCore
-                                    .isDuplicateResponse(
-                                            "{\"duplicate\":true,"
-                                                    + "\"matched\":false}"),
-                    "dup2101");
             String manifest2101 = Files.readString(Path.of(
                     "app/src/main/AndroidManifest.xml"),
-                    StandardCharsets.UTF_8);
-            String payWatch2101 = Files.readString(Path.of(
-                    "app/src/main/java/com/phoneserver/app/"
-                            + "PayWatch.java"),
                     StandardCharsets.UTF_8);
             String main2101 = Files.readString(Path.of(
                     "app/src/main/java/com/phoneserver/app/"
                             + "MainActivity.java"),
                     StandardCharsets.UTF_8);
-            check("v2.10.1 queries + dedupe-after-processed + heartbeat",
-                    manifest2101.contains("<queries>")
-                            && manifest2101.contains("com.tencent.mm")
-                            && manifest2101.contains(
-                                    "com.eg.android.AlipayGphone")
-                            && payWatch2101.contains("enqueueReceipt")
-                            && payWatch2101.contains("PayOutboxCore")
-                            && payWatch2101.contains(
-                                    "listenerHeartbeatLine")
-                            && payWatch2101.contains("还没自动确认")
-                            && main2101.contains("refreshDashboard("
-                                    + "currentSiteCached())")
-                            && main2101.contains("toolsUi.refresh()")
-                            && main2101.contains("installCrashLogger")
-                            && !main2101.contains("\"v2.6.1\""),
+            check("v2.10.1 heartbeat wiring",main2101.contains("refreshDashboard("
+                                    + "currentSiteCached())") && main2101.contains("toolsUi.refresh()") && main2101.contains("installCrashLogger") && !main2101.contains("\"v2.6.1\""),
                     "wire2101");
         }
 
@@ -5310,9 +4586,6 @@ public class TestMain {
             String main2103 = Files.readString(Path.of(
                     appBase + "MainActivity.java"),
                     StandardCharsets.UTF_8);
-            String payUi2103 = Files.readString(Path.of(
-                    appBase + "PayWatchUi.java"),
-                    StandardCharsets.UTF_8);
             String tools2103 = Files.readString(Path.of(
                     appBase + "ToolsUi.java"),
                     StandardCharsets.UTF_8);
@@ -5334,18 +4607,15 @@ public class TestMain {
             String javaMgr2103 = Files.readString(Path.of(
                     appBase + "JavaManager.java"),
                     StandardCharsets.UTF_8);
-            String paySvc2103 = Files.readString(Path.of(
-                    appBase + "PayWatchService.java"),
-                    StandardCharsets.UTF_8);
             String upd2103 = Files.readString(Path.of(
                     appBase + "UpdateManager.java"),
                     StandardCharsets.UTF_8);
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"5.4.1\"")
+                            "android:versionName=\"6.0.0\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"108\"")
+                                    "android:versionCode=\"109\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
@@ -5367,48 +4637,19 @@ public class TestMain {
                             && svc2103.contains(
                                     "外网探活出错"),
                     "fgs2103");
-            check("v2.10.3 prefs type poison guarded",
-                    appState2103.contains("safeBoolean")
-                            && appState2103.contains("safeInt")
-                            && appState2103.contains("safeLong")
-                            && appState2103.contains("safeString")
-                            && appState2103.contains(
-                                    "catch (ClassCastException")
-                            && migration2103.contains("expectedType")
-                            && !main2103.contains(
-                                    "AppState.prefs(this).get")
-                            && !payUi2103.contains(".getBoolean("),
+            check("v2.10.3 prefs type poison guarded",appState2103.contains("safeBoolean") && appState2103.contains("safeInt") && appState2103.contains("safeLong") && appState2103.contains("safeString") && appState2103.contains(
+                                    "catch (ClassCastException") && migration2103.contains("expectedType") && !main2103.contains(
+                                    "AppState.prefs(this).get"),
                     "prefs2103");
-            check("v2.10.3 async dialogs check destroyed",
-                    payUi2103.contains("测试回调出错（已拦下）")
-                            && payUi2103.contains(
-                                    "activity.isDestroyed()")
-                            && payUi2103.contains(
-                                    "收款页刷新出错（已拦下）")
-                            && tools2103.contains(
-                                    "监控页刷新出错（已拦下）")
-                            && main2103.contains(
+            check("v2.10.3 async dialogs check destroyed",tools2103.contains(
+                                    "监控页刷新出错（已拦下）") && main2103.contains(
                                     "打开页面出错（已拦下）"),
                     "async2103");
-            check("v2.10.3 clipboard only via guarded helper",
-                    uiKit2103.contains(
-                            "public static boolean copyText")
-                            && uiKit2103.contains("cm.setPrimaryClip")
-                            && !main2103.contains("setPrimaryClip")
-                            && !payUi2103.contains("setPrimaryClip")
-                            && main2103.contains("UiKit.copyText"),
+            check("v2.10.3 clipboard only via guarded helper",uiKit2103.contains(
+                            "public static boolean copyText") && uiKit2103.contains("cm.setPrimaryClip") && !main2103.contains("setPrimaryClip") && main2103.contains("UiKit.copyText"),
                     "clip2103");
-            check("v2.10.3 big-file OOM paths capped/guarded",
-                    dbUi2103.contains("当前网站找不到了")
-                            && dbUi2103.contains("64L * 1024 * 1024")
-                            && main2103.contains("64L * 1024 * 1024")
-                            && !main2103.contains(
-                                    "256L * 1024 * 1024")
-                            && v2mgr2103.contains("RandomAccessFile")
-                            && javaMgr2103.contains("RandomAccessFile")
-                            && paySvc2103.contains(
-                                    "到账处理出错（已拦下")
-                            && upd2103.contains(
+            check("v2.10.3 big-file OOM paths capped/guarded",dbUi2103.contains("当前网站找不到了") && dbUi2103.contains("64L * 1024 * 1024") && main2103.contains("64L * 1024 * 1024") && !main2103.contains(
+                                    "256L * 1024 * 1024") && v2mgr2103.contains("RandomAccessFile") && javaMgr2103.contains("RandomAccessFile") && upd2103.contains(
                                     "更新检查回调出错（已拦下）"),
                     "oom2103");
         }
@@ -5699,22 +4940,14 @@ public class TestMain {
                         "app/src/main/java/com/phoneserver/app/core/"
                                 + "NotifyCore.java"),
                         StandardCharsets.UTF_8);
-                check("v2.10.9 no monochrome, _v2 channels, migration",
-                        !launchXml.contains("<monochrome")
-                                && !roundXml.contains("<monochrome")
-                                && !new java.io.File(
+                check("v2.10.9 no monochrome, _v2 channels, migration",!launchXml.contains("<monochrome") && !roundXml.contains("<monochrome") && !new java.io.File(
                                         "app/src/main/res/drawable/"
                                                 + "ic_launcher_"
                                                 + "monochrome.xml")
-                                        .exists()
-                                && core2109.contains(
-                                        "\"server_status_v2\"")
-                                && core2109.contains(
-                                        "\"pay_event_v2\"")
-                                && notify2106.contains(
+                                        .exists() && core2109.contains(
+                                        "\"server_status_v2\"") && notify2106.contains(
                                         "deleteNotificationChannel("
-                                                + "LEGACY_CHANNELS_V1")
-                                && notify2106.contains(
+                                                + "LEGACY_CHANNELS_V1") && notify2106.contains(
                                         "old.getImportance()"),
                         "icon2109");
             }
@@ -5912,46 +5145,30 @@ public class TestMain {
         // ---- v2.10.7 visit stats: today + total, persistent ----
         {
             // Counting rule: pages count, static assets / probes /
-            // pay callback / HEAD / OPTIONS do not.
-            check("v2.10.7 visit rule pages count static+probes not",
-                    com.phoneserver.app.core.VisitStatsCore.shouldCount(
-                            "GET", "/", "Mozilla/5.0")
-                            && com.phoneserver.app.core.VisitStatsCore
+            // HEAD / OPTIONS do not.
+            check("v2.10.7 visit rule pages count static+probes not",com.phoneserver.app.core.VisitStatsCore.shouldCount(
+                            "GET", "/", "Mozilla/5.0") && com.phoneserver.app.core.VisitStatsCore
                                     .shouldCount("GET",
                                             "/index.php?id=3",
-                                            "Mozilla/5.0")
-                            && com.phoneserver.app.core.VisitStatsCore
+                                            "Mozilla/5.0") && com.phoneserver.app.core.VisitStatsCore
                                     .shouldCount("POST", "/order",
-                                            "Mozilla/5.0")
-                            && !com.phoneserver.app.core.VisitStatsCore
+                                            "Mozilla/5.0") && !com.phoneserver.app.core.VisitStatsCore
                                     .shouldCount("GET", "/style.css",
-                                            "Mozilla/5.0")
-                            && !com.phoneserver.app.core.VisitStatsCore
+                                            "Mozilla/5.0") && !com.phoneserver.app.core.VisitStatsCore
                                     .shouldCount("GET", "/img/a.PNG?v=2",
-                                            "Mozilla/5.0")
-                            && !com.phoneserver.app.core.VisitStatsCore
+                                            "Mozilla/5.0") && !com.phoneserver.app.core.VisitStatsCore
                                     .shouldCount("GET", "/app.js",
-                                            "Mozilla/5.0")
-                            && !com.phoneserver.app.core.VisitStatsCore
+                                            "Mozilla/5.0") && !com.phoneserver.app.core.VisitStatsCore
                                     .shouldCount("GET", "/favicon.ico",
-                                            "Mozilla/5.0")
-                            && !com.phoneserver.app.core.VisitStatsCore
+                                            "Mozilla/5.0") && !com.phoneserver.app.core.VisitStatsCore
                                     .shouldCount("GET", "/",
-                                            "PhoneServer-Health/1.0")
-                            && !com.phoneserver.app.core.VisitStatsCore
+                                            "PhoneServer-Health/1.0") && !com.phoneserver.app.core.VisitStatsCore
                                     .shouldCount("GET", "/",
-                                            "PhoneServer-Prewarm/1.0")
-                            && !com.phoneserver.app.core.VisitStatsCore
+                                            "PhoneServer-Prewarm/1.0") && !com.phoneserver.app.core.VisitStatsCore
                                     .shouldCount("GET", "/",
-                                            "PhoneServer-SelfCheck")
-                            && !com.phoneserver.app.core.VisitStatsCore
-                                    .shouldCount("POST",
-                                            "/api/vmq_notify.php",
-                                            "Mozilla/5.0")
-                            && !com.phoneserver.app.core.VisitStatsCore
+                                            "PhoneServer-SelfCheck") && !com.phoneserver.app.core.VisitStatsCore
                                     .shouldCount("HEAD", "/",
-                                            "Mozilla/5.0")
-                            && !com.phoneserver.app.core.VisitStatsCore
+                                            "Mozilla/5.0") && !com.phoneserver.app.core.VisitStatsCore
                                     .shouldCount("OPTIONS", "/",
                                             "Mozilla/5.0"),
                     "visit-rule");
