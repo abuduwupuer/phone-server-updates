@@ -21,9 +21,7 @@ public final class SubTabCore {
     public static final int SITES_DOMAIN = 2;
     public static final int SITES_BACKUP = 3;
 
-    // v4.1 monitor page absorbs the old tools page: overview on
-    // top, then runtime / files / records. Payment moved to its
-    // own bottom tab (no small tabs there).
+    // 服务器 page: overview on top, then runtime / files / records.
     public static final int MONITOR_OVERVIEW = 0;
     public static final int MONITOR_RUNTIME = 1;
     public static final int MONITOR_FILES = 2;
