@@ -11,7 +11,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.phoneserver.app.core.AutoShopCore;
-import com.phoneserver.app.core.PaySetupCore;
 import com.phoneserver.app.core.SiteConfig;
 import com.phoneserver.app.core.SiteStore;
 
@@ -27,10 +26,8 @@ import java.util.List;
  * exists yet) → detect + set PHP version → start → public
  * address → fixed-address sync when already configured
  * (otherwise the free address is used and fixed-address setup
- * is guided once, never faked) → payment setup (bind shop,
- * secret, QR sync and test callback automatically; system
- * switches only the user can flip are listed with a jump) →
- * notification + finish dialog with copy/share.
+ * is guided once, never faked) → notification + finish
+ * dialog with copy/share.
  *
  * Diagnosis stays read-only; this flow only acts because the
  * user tapped 「一键全自动开店」. Every wait is bounded and
@@ -60,8 +57,6 @@ public final class AutoShopUi {
     private static final List<String> needUserLines = new ArrayList<>();
     private static boolean phpChanged;
     private static boolean domainSyncOk;
-    private static boolean payNeedUser;
-    private static boolean payNoQr;
 
     // ---- entry ---------------------------------------------------
 
@@ -77,8 +72,6 @@ public final class AutoShopUi {
         waitingDeploy = false;
         phpChanged = false;
         domainSyncOk = false;
-        payNeedUser = false;
-        payNoQr = false;
         needUserLines.clear();
         for (int i = 0; i < states.length; i++) {
             states[i] = AutoShopCore.State.WAITING;
@@ -110,7 +103,7 @@ public final class AutoShopUi {
         activity = a;
         fail(AutoShopCore.Step.DEPLOY, "还没选源码",
                 "点「一键全自动开店」重新开始，这次选好源码 zip；"
-                        + "没有源码可以选现成的发卡商城模板。");
+                        + "没有源码可以选现成的网站模板。");
         return true;
     }
 
@@ -143,7 +136,7 @@ public final class AutoShopUi {
         waitingDeploy = true;
         set(AutoShopCore.Step.DEPLOY, AutoShopCore.State.NEED_USER,
                 "还没有网站。选你的源码 zip，剩下的管家自己做；"
-                        + "没有源码就用现成的发卡商城模板。");
+                        + "没有源码就用现成的网站模板。");
         render();
     }
 
@@ -317,7 +310,7 @@ public final class AutoShopUi {
                     AutoShopCore.domainDetail(false, "", false, ""));
             needUserLines.add("配固定网址（可选，填一次网址就一直"
                     + "不变；不配就先用免费网址）");
-            stepPay();
+            stepDone();
             return;
         }
         set(AutoShopCore.Step.DOMAIN, AutoShopCore.State.RUNNING,
@@ -338,7 +331,7 @@ public final class AutoShopUi {
                         needUserLines.add("固定网址这次没同步上，"
                                 + "先用免费网址营业，稍后会自动再同步");
                     }
-                    stepPay();
+                    stepDone();
                 }));
         MAIN.postDelayed(() -> {
             if (answered[0] || !alive() || cancelled) return;
@@ -350,57 +343,8 @@ public final class AutoShopUi {
                             FreeDomainSync.domain(activity), false,
                             "同步超时"));
             needUserLines.add("固定网址同步超时，先用免费网址营业");
-            stepPay();
+            stepDone();
         }, DOMAIN_TIMEOUT_MS);
-    }
-
-    private static void stepPay() {
-        set(AutoShopCore.Step.PAY, AutoShopCore.State.RUNNING,
-                "正在自动绑商城、配密钥、同步收款码…");
-        final MainActivity a = activity;
-        // Bind shop / secret / listener switch / QR sync kick.
-        boolean hasQr = PayHeal.autoSetup(a);
-        payNoQr = !hasQr;
-        new Thread(() -> {
-            String testResult = "";
-            try {
-                // Make sure the QR + secret actually landed in
-                // the shop before judging the checklist.
-                PayWatch.syncToBoundSite(a);
-            } catch (Throwable ignored) { }
-            if (hasQr && ServerService.isRunning()) {
-                try {
-                    testResult = PayWatch.testCallback(a);
-                } catch (Throwable ignored) { }
-            }
-            final String test = testResult;
-            MAIN.post(() -> {
-                if (!alive() || cancelled) return;
-                boolean[] done = PaySetupCheck.doneStates(a);
-                boolean[] skipped = PaySetupCheck.skippedStates(a);
-                AutoShopCore.PayPlan plan =
-                        AutoShopCore.payPlan(done, skipped);
-                payNeedUser = !hasQr || !plan.allSettled();
-                String detail = AutoShopCore.payDetail(hasQr, plan);
-                if (hasQr && !test.isEmpty()
-                        && !"商城已收到，密钥和网址都对".equals(test)) {
-                    detail = detail + "（测试回调：" + test + "）";
-                }
-                set(AutoShopCore.Step.PAY,
-                        payNeedUser ? AutoShopCore.State.NEED_USER
-                                : AutoShopCore.State.OK,
-                        detail);
-                if (!hasQr) {
-                    needUserLines.add("上传一张微信或支付宝收款码，"
-                            + "传好再点一次「一键全自动开店」");
-                } else {
-                    for (PaySetupCore.Item item : plan.needUser) {
-                        needUserLines.add(item.title);
-                    }
-                }
-                stepDone();
-            });
-        }, "autoshop-pay").start();
     }
 
     private static void stepDone() {
@@ -510,7 +454,7 @@ public final class AutoShopUi {
             });
             box.addView(pick);
             Button template = UiKit.secondaryBigButton(activity,
-                    "没有源码，用现成的发卡商城模板");
+                    "没有源码，用现成的网站模板");
             template.setOnClickListener(v -> {
                 if (dialog != null) dialog.dismiss();
                 activity.autoShopInstallTemplate();
@@ -553,17 +497,6 @@ public final class AutoShopUi {
                 AutoShopCore.shareText(siteName, address),
                 "把网址发给顾客"));
         root.addView(share);
-        if (payNoQr) {
-            Button qr = UiKit.secondaryBigButton(activity,
-                    "上传收款码");
-            qr.setOnClickListener(v -> PayWatchUi.show(activity));
-            root.addView(qr);
-        } else if (payNeedUser) {
-            Button go = UiKit.secondaryBigButton(activity,
-                    "去开还差的开关");
-            go.setOnClickListener(v -> PayWatchUi.show(activity));
-            root.addView(go);
-        }
         if (!configured) {
             Button domain = UiKit.secondaryBigButton(activity,
                     "配固定网址（填一次，网址一直不变）");
