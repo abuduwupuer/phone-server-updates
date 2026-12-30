@@ -386,7 +386,7 @@ public final class FreeDomainCore {
             + " ? undefined : req.body, redirect: 'manual',"
             + " duplex: 'half'});\n"
             + "} catch (e) {\n"
-            + "return new Response('商城暂时连不上，请稍后再试。',"
+            + "return new Response('网站暂时连不上，请稍后再试。',"
             + " {status: 502, headers: {'content-type':"
             + " 'text/plain; charset=utf-8'}});\n"
             + "}\n"
