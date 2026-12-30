@@ -150,10 +150,12 @@ public final class AutoShopCore {
             return pickForNeed(feature,
                     "源码用了 PHP " + feature + " 才有的写法");
         }
+        // v4.3.0: default PHP 8.3; old-code hints do not downgrade.
         if (usesRemovedInPhp8) {
-            return new PhpPick("7.4",
-                    "源码用了新版 PHP 已删掉的老写法，已选 7.4",
-                    true, "");
+            return new PhpPick(PhpVersionCore.DEFAULT_ID,
+                    "默认用 PHP " + PhpVersionCore.DEFAULT_ID
+                            + "（8.0 以上）",
+                    false, "");
         }
         return new PhpPick(PhpVersionCore.DEFAULT_ID,
                 "没看出特殊要求，用推荐的 PHP "
@@ -303,14 +305,7 @@ public final class AutoShopCore {
                 ? scanCodeFeatureNeed(siteRoot) : null;
         boolean removed = constraint == null
                 && EasyCore.siteUsesRemovedInPhp8(siteRoot);
-        // Old source can use 7.4-era syntax AND functions PHP 8
-        // deleted: the deleted functions win, pin to 7.4.
-        if (removed && phpNeedFromError(errorText) == null
-                && (feature == null || compare(feature, "8.0") < 0)) {
-            return new PhpPick("7.4",
-                    "源码用了新版 PHP 已删掉的老写法，已选 7.4",
-                    true, "");
-        }
+        // v4.3.0: default 8.3, no silent downgrade to 7.4.
         // Reuse detectPhp ordering: error > composer > feature.
         if (feature != null && phpNeedFromError(errorText) == null) {
             return pickForNeed(feature,
