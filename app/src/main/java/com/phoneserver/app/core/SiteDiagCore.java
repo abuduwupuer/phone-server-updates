@@ -96,7 +96,7 @@ public final class SiteDiagCore {
                 if (text.contains("sqlite")) mentionsSqlite = true;
             } catch (Exception ignored) { }
         }
-        // v2.5.2: some packages (e.g. 自动发卡商城) never write the
+        // v2.5.2: some packages never write the
         // word "mysql" in their config -- config/database.php only
         // holds db_host/db_name/... and the MySQL requirement lives
         // in the install wizard / DB layer. The old scan missed
