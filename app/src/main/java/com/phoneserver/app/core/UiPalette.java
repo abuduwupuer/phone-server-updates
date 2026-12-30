@@ -148,19 +148,28 @@ public final class UiPalette {
 
     public static final int WHITE = 0xFFFFFFFF;
 
-    // ---- type scale (sp): one step smaller, strict hierarchy ----
-    public static final float TEXT_PAGE_TITLE = 20f;
-    public static final float TEXT_CARD_TITLE = 15.5f;
+    // ---- v6.1 design tokens: one spacing / radius / type system ----
+    public static final int PAGE_PADDING_DP = 16;
+    public static final int CARD_PADDING_DP = 16;
+    public static final int CARD_RADIUS_DP = 20;
+    public static final int CARD_SPACING_DP = 12;
+    public static final int BUTTON_HEIGHT_DP = 48;
+    public static final int BUTTON_SMALL_HEIGHT_DP = 44;
+    public static final int BUTTON_RADIUS_DP = 16;
+    public static final int ICON_SIZE_DP = 24;
+    public static final float TEXT_PAGE_TITLE = 22f;
+    public static final float TEXT_CARD_TITLE = 16f;
     public static final float TEXT_BODY = 14f;
-    public static final float TEXT_AUX = 12.5f;
-    public static final float TEXT_MAX = 20f;
-    public static final float TEXT_METRIC = 17f;
-    public static final float TEXT_CAPTION = 11.5f;
+    public static final float TEXT_AUX = 12f;
+    public static final float TEXT_MAX = 22f;
+    public static final float TEXT_METRIC = 28f;
+    public static final float TEXT_CAPTION = 12f;
 
     /** Normalize any legacy requested size onto the v2.5 scale so no
         call site can render poster-sized letters again. */
     public static float normalizeTextSize(float requested) {
-        if (requested >= 21f) return TEXT_PAGE_TITLE;
+        if (requested >= 24f) return TEXT_METRIC;
+        if (requested >= 20f) return TEXT_PAGE_TITLE;
         if (requested >= 18.5f) return 17f;
         if (requested >= 17f) return 16f;
         if (requested >= 16f) return TEXT_CARD_TITLE;
