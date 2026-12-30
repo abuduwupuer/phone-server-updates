@@ -1,0 +1,446 @@
+package com.phoneserver.app;
+
+import android.content.Context;
+
+import com.phoneserver.app.core.EpayCore;
+import com.phoneserver.app.core.HttpServerCore;
+import com.phoneserver.app.core.PayQrCore;
+import com.phoneserver.app.core.PayWatchCore;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+/**
+ * v5.2.0: the phone as a built-in 易支付（彩虹）gateway.
+ *
+ * Two steps for the owner: 1) 开通到账通知检测， 2) 上传收款码.
+ * Then copy 驱动/API地址/商户ID/商户密钥/支付类型 into the
+ * shop backend's 支付通道 page. The shop creates orders against
+ * /__epay/submit.php or /__epay/mapi.php exactly like a real
+ * epay provider; the buyer sees the owner's own collection QR
+ * with a unique payable amount; the existing notification
+ * listener matches the arrival and we send the signed
+ * TRADE_SUCCESS notify to the shop. No third-party payment
+ * platform in between, so confirmation is as fast as the
+ * arrival notification itself.
+ */
+public final class PayEpay {
+
+    private static final String PREF_PID = "epayPid";
+    private static final Object LOCK = new Object();
+    private static final Random RANDOM = new Random();
+
+    private PayEpay() { }
+
+    // ---- merchant parameters shown to the owner ----
+
+    public static String pid(Context ctx) {
+        String pid = AppState.prefs(ctx).getString(PREF_PID, "");
+        if (pid == null || pid.isEmpty()) {
+            pid = String.valueOf(10000 + RANDOM.nextInt(90000));
+            AppState.prefs(ctx).edit().putString(PREF_PID, pid).apply();
+        }
+        return pid;
+    }
+
+    /** Merchant key = the existing payment secret (one secret). */
+    public static String key(Context ctx) {
+        return PayWatch.ensureSecret(ctx);
+    }
+
+    /** Public API base the shop backend should be given. */
+    public static String apiBase(Context ctx) {
+        String domain = FreeDomainSync.domain(ctx);
+        if (domain != null && !domain.trim().isEmpty()) {
+            return "https://" + domain.trim() + EpayCore.PATH_PREFIX;
+        }
+        String tunnel = ServerService.tunnelUrl();
+        if (tunnel != null && tunnel.startsWith("http")) {
+            String t = tunnel.endsWith("/")
+                    ? tunnel.substring(0, tunnel.length() - 1) : tunnel;
+            return t + EpayCore.PATH_PREFIX;
+        }
+        return "http://127.0.0.1:" + AppState.port(ctx)
+                + EpayCore.PATH_PREFIX;
+    }
+
+    public static String allParamsText(Context ctx) {
+        return "名称：手机收款\n"
+                + "驱动：易支付(彩虹)\n"
+                + "API地址：" + apiBase(ctx) + "\n"
+                + "商户ID：" + pid(ctx) + "\n"
+                + "商户密钥：" + key(ctx) + "\n"
+                + "支付类型：alipay（微信填 wxpay，两个都要就建两个通道）\n"
+                + "排序：0\n状态：启用";
+    }
+
+    // ---- order store ----
+
+    private static File storeFile(Context ctx) {
+        return new File(ctx.getFilesDir(), "epay-orders.txt");
+    }
+
+    private static List<EpayCore.Order> loadLocked(Context ctx) {
+        List<EpayCore.Order> out = new ArrayList<>();
+        File f = storeFile(ctx);
+        if (!f.isFile()) return out;
+        try (FileInputStream in = new FileInputStream(f)) {
+            String text = new String(readAll(in),
+                    StandardCharsets.UTF_8);
+            for (String line : text.split("\n")) {
+                EpayCore.Order o = EpayCore.Order.decode(line.trim());
+                if (o != null) out.add(o);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private static void saveLocked(Context ctx,
+            List<EpayCore.Order> orders) {
+        long now = System.currentTimeMillis();
+        StringBuilder sb = new StringBuilder();
+        for (EpayCore.Order o : orders) {
+            // Keep paid orders a day for status queries; drop
+            // expired unpaid ones.
+            if (o.expired(now)) continue;
+            if (o.paid && now - o.paidAtMs > 24L * 3600_000L) continue;
+            sb.append(o.encode()).append('\n');
+        }
+        try (FileOutputStream out = new FileOutputStream(
+                storeFile(ctx))) {
+            out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) { }
+    }
+
+    // ---- arrival matching (called from PayWatch) ----
+
+    /** Match an arrival notification to a pending epay order. */
+    public static void onArrival(Context ctx, String channel,
+            long amountCents) {
+        EpayCore.Order matched = null;
+        synchronized (LOCK) {
+            List<EpayCore.Order> orders = loadLocked(ctx);
+            long now = System.currentTimeMillis();
+            for (EpayCore.Order o : orders) {
+                if (!o.paid && !o.expired(now)
+                        && o.channel.equals(channel)
+                        && o.payCents == amountCents) {
+                    o.paid = true;
+                    o.paidAtMs = now;
+                    matched = o;
+                    break;
+                }
+            }
+            if (matched != null) saveLocked(ctx, orders);
+        }
+        if (matched != null) {
+            AppState.appendLog(ctx, "易支付订单 " + matched.outTradeNo
+                    + " 已到账 ¥" + EpayCore.centsToMoney(amountCents)
+                    + "，正在通知网站确认。");
+            notifyShop(ctx.getApplicationContext(), matched);
+        }
+    }
+
+    private static void notifyShop(Context ctx, EpayCore.Order o) {
+        if (o.notifyUrl == null || o.notifyUrl.isEmpty()) return;
+        new Thread(() -> {
+            String url = o.notifyUrl
+                    + (o.notifyUrl.contains("?") ? "&" : "?")
+                    + EpayCore.buildQuery(EpayCore.notifyParams(
+                            o, pid(ctx), key(ctx)));
+            long[] waits = {0, 2000, 5000, 15000, 30000, 60000};
+            for (long wait : waits) {
+                try {
+                    if (wait > 0) Thread.sleep(wait);
+                    HttpURLConnection c = (HttpURLConnection)
+                            new URL(url).openConnection();
+                    c.setConnectTimeout(5000);
+                    c.setReadTimeout(8000);
+                    c.setRequestProperty("User-Agent", "PhoneServer-Epay");
+                    int code = c.getResponseCode();
+                    String resp = "";
+                    try (java.io.InputStream in = code >= 400
+                            ? c.getErrorStream() : c.getInputStream()) {
+                        if (in != null) {
+                            resp = new String(readAll(in),
+                                    StandardCharsets.UTF_8);
+                        }
+                    }
+                    c.disconnect();
+                    if (code == 200 && resp.trim().equalsIgnoreCase(
+                            "success")) {
+                        synchronized (LOCK) {
+                            List<EpayCore.Order> orders =
+                                    loadLocked(ctx);
+                            for (EpayCore.Order cur : orders) {
+                                if (cur.tradeNo.equals(o.tradeNo)) {
+                                    cur.notified = true;
+                                }
+                            }
+                            saveLocked(ctx, orders);
+                        }
+                        AppState.appendLog(ctx, "易支付订单 "
+                                + o.outTradeNo + " 网站已确认。");
+                        return;
+                    }
+                } catch (Exception ignored) { }
+            }
+            AppState.appendLog(ctx, "易支付订单 " + o.outTradeNo
+                    + " 通知网站没成功，网站查单时仍能看到已支付。");
+        }, "epay-notify").start();
+    }
+
+    // ---- HTTP gateway ----
+
+    public static HttpServerCore.EpayHandler handler(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        return (method, path, query, body, headers) -> {
+            try {
+                return handle(app, method, path, query, body);
+            } catch (Exception e) {
+                return text(500, "error");
+            }
+        };
+    }
+
+    private static HttpServerCore.EpayResponse handle(Context ctx,
+            String method, String path, String query, byte[] body) {
+        String sub = path.substring(EpayCore.PATH_PREFIX.length());
+        Map<String, String> params = EpayCore.parseForm(query);
+        if (body != null && body.length > 0) {
+            params.putAll(EpayCore.parseForm(
+                    new String(body, StandardCharsets.UTF_8)));
+        }
+        if (sub.equals("/submit.php") || sub.equals("/submit")
+                || sub.equals("") || sub.equals("/")) {
+            EpayCore.Order o = createOrder(ctx, params);
+            if (o == null) return html(400, errorPage(params));
+            return html(200, payPage(ctx, o));
+        }
+        if (sub.equals("/mapi.php") || sub.equals("/mapi")) {
+            EpayCore.Order o = createOrder(ctx, params);
+            if (o == null) {
+                return json("{\"code\":-1,\"msg\":\"参数或签名不对\"}");
+            }
+            String base = apiBase(ctx);
+            return json("{\"code\":1,\"msg\":\"success\",\"trade_no\":\""
+                    + o.tradeNo + "\",\"payurl\":\"" + base
+                    + "/pay?trade_no=" + o.tradeNo
+                    + "\",\"qrcode\":\"" + base + "/qr?channel="
+                    + o.channel + "\",\"money\":\""
+                    + EpayCore.centsToMoney(o.payCents) + "\"}");
+        }
+        if (sub.equals("/pay")) {
+            EpayCore.Order o = find(ctx, params.get("trade_no"));
+            if (o == null) return html(404, simplePage("订单不存在或已过期"));
+            return html(200, payPage(ctx, o));
+        }
+        if (sub.equals("/qr")) {
+            String channel = params.getOrDefault("channel", "");
+            File qr = PayWatch.qrFile(ctx, channel);
+            if (qr == null) return text(404, "no qr");
+            try {
+                byte[] bytes = java.nio.file.Files.readAllBytes(
+                        qr.toPath());
+                String name = qr.getName().toLowerCase();
+                String type = name.endsWith(".png") ? "image/png"
+                        : name.endsWith(".webp") ? "image/webp"
+                        : "image/jpeg";
+                return new HttpServerCore.EpayResponse(200, type, bytes);
+            } catch (Exception e) {
+                return text(500, "error");
+            }
+        }
+        if (sub.equals("/status")) {
+            EpayCore.Order o = find(ctx, params.get("trade_no"));
+            if (o == null) return json("{\"paid\":false}");
+            String ret = "";
+            if (o.paid && o.returnUrl != null && !o.returnUrl.isEmpty()) {
+                ret = o.returnUrl
+                        + (o.returnUrl.contains("?") ? "&" : "?")
+                        + EpayCore.buildQuery(EpayCore.notifyParams(
+                                o, pid(ctx), key(ctx)));
+            }
+            return json("{\"paid\":" + o.paid + ",\"return_url\":\""
+                    + ret.replace("\\", "\\\\").replace("\"", "\\\"")
+                    + "\"}");
+        }
+        if (sub.equals("/api.php")) {
+            // Order query some drivers use: act=order&pid&key&out_trade_no
+            if (!key(ctx).equals(params.get("key"))
+                    || !pid(ctx).equals(params.get("pid"))) {
+                return json("{\"code\":-1,\"msg\":\"商户信息不对\"}");
+            }
+            EpayCore.Order o = findByOut(ctx, params.get("out_trade_no"));
+            if (o == null) {
+                return json("{\"code\":-1,\"msg\":\"订单不存在\"}");
+            }
+            return json("{\"code\":1,\"trade_no\":\"" + o.tradeNo
+                    + "\",\"out_trade_no\":\"" + o.outTradeNo
+                    + "\",\"type\":\"" + o.type + "\",\"money\":\""
+                    + EpayCore.centsToMoney(o.moneyCents)
+                    + "\",\"status\":" + (o.paid ? 1 : 0) + "}");
+        }
+        return text(404, "not found");
+    }
+
+    private static EpayCore.Order createOrder(Context ctx,
+            Map<String, String> p) {
+        if (!pid(ctx).equals(p.get("pid"))) return null;
+        if (!EpayCore.verify(p, key(ctx))) return null;
+        String channel = EpayCore.channelOfType(p.getOrDefault(
+                "type", ""));
+        if (channel.isEmpty()) return null;
+        if (!PayWatch.hasQr(ctx, channel)) return null;
+        long cents = EpayCore.moneyToCents(p.get("money"));
+        String outTradeNo = p.getOrDefault("out_trade_no", "");
+        if (cents < 0 || outTradeNo.isEmpty()) return null;
+        synchronized (LOCK) {
+            List<EpayCore.Order> orders = loadLocked(ctx);
+            long now = System.currentTimeMillis();
+            for (EpayCore.Order o : orders) {
+                if (o.outTradeNo.equals(outTradeNo) && !o.expired(now)) {
+                    return o; // same order re-submitted
+                }
+            }
+            List<EpayCore.Order> pending = new ArrayList<>();
+            for (EpayCore.Order o : orders) {
+                if (!o.paid && !o.expired(now)) pending.add(o);
+            }
+            long payCents = EpayCore.allocatePayCents(cents, pending,
+                    channel);
+            if (payCents < 0) return null;
+            EpayCore.Order o = new EpayCore.Order();
+            o.tradeNo = now + String.format("%04d",
+                    RANDOM.nextInt(10000));
+            o.outTradeNo = outTradeNo;
+            o.type = p.get("type");
+            o.channel = channel;
+            o.name = p.getOrDefault("name", "商品");
+            o.moneyCents = cents;
+            o.payCents = payCents;
+            o.notifyUrl = p.getOrDefault("notify_url", "");
+            o.returnUrl = p.getOrDefault("return_url", "");
+            o.createdAtMs = now;
+            orders.add(o);
+            saveLocked(ctx, orders);
+            return o;
+        }
+    }
+
+    private static EpayCore.Order find(Context ctx, String tradeNo) {
+        if (tradeNo == null) return null;
+        synchronized (LOCK) {
+            for (EpayCore.Order o : loadLocked(ctx)) {
+                if (o.tradeNo.equals(tradeNo)) return o;
+            }
+        }
+        return null;
+    }
+
+    private static EpayCore.Order findByOut(Context ctx, String out) {
+        if (out == null) return null;
+        synchronized (LOCK) {
+            for (EpayCore.Order o : loadLocked(ctx)) {
+                if (o.outTradeNo.equals(out)) return o;
+            }
+        }
+        return null;
+    }
+
+    // ---- pages ----
+
+    private static String payPage(Context ctx, EpayCore.Order o) {
+        String label = PayQrCore.channelLabel(o.channel);
+        String money = EpayCore.centsToMoney(o.payCents);
+        return "<!doctype html><html lang=\"zh\"><head><meta charset="
+                + "\"utf-8\"><meta name=\"viewport\" content=\"width="
+                + "device-width,initial-scale=1\"><title>" + label
+                + "支付</title><style>body{font-family:sans-serif;"
+                + "text-align:center;padding:24px;background:#f5f7fb}"
+                + ".card{background:#fff;border-radius:16px;padding:24px;"
+                + "max-width:360px;margin:auto;box-shadow:0 4px 24px "
+                + "rgba(0,0,0,.08)}img{width:260px;max-width:90%}"
+                + ".money{font-size:34px;font-weight:700;color:#1677ff}"
+                + ".tip{color:#666;font-size:14px;line-height:1.7}"
+                + "</style></head><body><div class=\"card\">"
+                + "<div class=\"tip\">" + escape(o.name) + "</div>"
+                + "<div class=\"money\">¥" + money + "</div>"
+                + "<img src=\"" + EpayCore.PATH_PREFIX
+                + "/qr?channel=" + o.channel + "\" alt=\"收款码\">"
+                + "<div class=\"tip\">请用" + label + "扫码，付 <b>¥"
+                + money + "</b>（金额带尾数，别改）<br>"
+                + "付完不用点什么，这里会自动确认。</div>"
+                + "<div class=\"tip\" id=\"st\">等待付款…</div></div>"
+                + "<script>var t=setInterval(function(){fetch('"
+                + EpayCore.PATH_PREFIX + "/status?trade_no="
+                + o.tradeNo + "').then(function(r){return r.json()})"
+                + ".then(function(d){if(d.paid){clearInterval(t);"
+                + "document.getElementById('st').textContent="
+                + "'支付成功，正在返回…';if(d.return_url)"
+                + "location.href=d.return_url;}}).catch(function(){})"
+                + "},1500);</script></body></html>";
+    }
+
+    private static String errorPage(Map<String, String> p) {
+        return simplePage("支付参数不对或该渠道还没上传收款码，"
+                + "请联系商家。");
+    }
+
+    private static String simplePage(String msg) {
+        return "<!doctype html><html lang=\"zh\"><head><meta charset="
+                + "\"utf-8\"><meta name=\"viewport\" content=\"width="
+                + "device-width,initial-scale=1\"></head><body style="
+                + "\"font-family:sans-serif;text-align:center;padding:"
+                + "40px\"><p>" + escape(msg) + "</p></body></html>";
+    }
+
+    private static String escape(String s) {
+        return s == null ? "" : s.replace("&", "&amp;")
+                .replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;");
+    }
+
+    private static HttpServerCore.EpayResponse html(int status,
+            String body) {
+        return new HttpServerCore.EpayResponse(status,
+                "text/html; charset=utf-8",
+                body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static HttpServerCore.EpayResponse json(String body) {
+        return new HttpServerCore.EpayResponse(200,
+                "application/json; charset=utf-8",
+                body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static HttpServerCore.EpayResponse text(int status,
+            String body) {
+        return new HttpServerCore.EpayResponse(status,
+                "text/plain; charset=utf-8",
+                body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static byte[] readAll(java.io.InputStream in)
+            throws java.io.IOException {
+        java.io.ByteArrayOutputStream buf =
+                new java.io.ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+        int n;
+        while ((n = in.read(chunk)) >= 0) buf.write(chunk, 0, n);
+        return buf.toByteArray();
+    }
+
+    // Referenced so the channel constants stay in one place.
+    @SuppressWarnings("unused")
+    private static final String[] CHANNELS = {
+            PayWatchCore.CHANNEL_WECHAT, PayWatchCore.CHANNEL_ALIPAY};
+}
