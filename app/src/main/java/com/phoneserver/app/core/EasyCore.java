@@ -305,8 +305,9 @@ public final class EasyCore {
                                              String framework) {
         String fromConstraint = pickForConstraint(composerPhpConstraint);
         if (fromConstraint != null) return fromConstraint;
-        if (usesRemovedInPhp8) return "7.4";
-        if ("Discuz!".equals(framework)) return "7.4";
+        // v4.3.0: new sites default to PHP 8.3 (8.0+). Only an
+        // explicit composer constraint above may pick an older version;
+        // old-code hints no longer silently downgrade a new site.
         return PhpVersionCore.DEFAULT_ID;
     }
 
