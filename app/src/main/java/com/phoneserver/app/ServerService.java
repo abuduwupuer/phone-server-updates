@@ -202,9 +202,6 @@ public class ServerService extends Service {
 
     public static void start(Context ctx) {
         send(ctx, ACTION_START, true);
-        // v4.1.4:开站顺带拉起收款监听，像服务器一样省心。
-        try { PayHeal.ensureConnected(ctx, "启动网站"); }
-        catch (Throwable ignored) { }
     }
 
     public static void stop(Context ctx) {
@@ -443,8 +440,6 @@ public class ServerService extends Service {
     private void startServerInner() {
         if (isRunning()) {
             updateNotification();
-            // v3.5.0: site is up - flush persisted receipts.
-            PayWatch.kickOutbox(this);
             return;
         }
         lastError = "";
@@ -493,7 +488,6 @@ public class ServerService extends Service {
                         AppState.appendLog(this, extraErr);
                     }
                     updateNotification();
-                    PayWatch.kickOutbox(this);
                     startAnomalyMonitor();
                     return;
                 }
@@ -502,7 +496,6 @@ public class ServerService extends Service {
             }
             HttpServerCore.Config cfg = new HttpServerCore.Config();
             cfg.visitObserver = VisitStats.observer(this);
-            cfg.epayHandler = PayEpay.handler(this);
             cfg.visitorSecret = FreeDomainSync.visitorSecret(this);
             cfg.rootDir = site.filesDir;
             cfg.port = AppState.port(this);
@@ -609,9 +602,6 @@ public class ServerService extends Service {
             AppState.setWasRunning(this, true);
             acquireWakeLockIfNeeded();
             updateNotification();
-            // v3.5.0: site just came up - deliver any receipts
-            // that arrived while it was down.
-            PayWatch.kickOutbox(this);
             startAnomalyMonitor();
         } catch (Exception e) {
             String msg = e.getMessage() != null ? e.getMessage() : String.valueOf(e);
@@ -636,7 +626,7 @@ public class ServerService extends Service {
     /**
      * v3.7.0 anomaly monitor: while the server runs, watch the
      * two silent-failure spots the user otherwise discovers
-     * from a broken shop - MariaDB dying under a running site,
+     * from a broken site - MariaDB dying under a running site,
      * and the tunnelmole free quota running out. Each alerts
      * once per incident (quota at most once an hour), lands in
      * history, and MariaDB gets one automatic restart attempt.
@@ -695,7 +685,7 @@ public class ServerService extends Service {
                     "MariaDB 已自动重启成功");
             Notify.system(this, "数据库已自动恢复",
                     "MariaDB 刚才停了，APP 已自动重启成功，"
-                            + "商城可以继续用。");
+                            + "网站可以继续用。");
         } else {
             HistoryLog.record(this,
                     com.phoneserver.app.core.HistoryCore.ANOMALY,
@@ -2086,19 +2076,6 @@ public class ServerService extends Service {
         return "正在探活…";
     }
 
-    /** 收款监听 heartbeat line for the ongoing notification. */
-    private String payWatchText() {
-        if (!PayWatch.enabled(this)) return "收款监听：未开启";
-        if (!PayWatch.notificationAccessGranted(this)) {
-            return "收款监听：已开启但没给通知读取权限，到账不会自动确认";
-        }
-        long last = PayWatch.lastConfirmedAt(this);
-        if (last <= 0) return "收款监听：已开启，今天还没到账";
-        String when = new java.text.SimpleDateFormat("HH:mm",
-                java.util.Locale.ROOT).format(new java.util.Date(last));
-        return "收款监听：已开启，最后到账 " + when;
-    }
-
     /** One-line summary shown collapsed. */
     private String notificationSummary() {
         String site = runningSiteName.isEmpty()
@@ -2146,18 +2123,12 @@ public class ServerService extends Service {
         sb.append("\n本机：").append(addressText());
         // v2.10.7: persistent 今日访问 / 总访问 (page visits, static
         // assets and our own probes excluded; see VisitStatsCore).
-        com.phoneserver.app.core.PayQrCore.Today today =
-                PayWatch.todaySummary(this);
         sb.append("\n运行 ").append(formatUptime(uptimeMs()))
                 .append(" · 今日外部访问 ")
                 .append(VisitStats.todayExternal(this))
                 .append(" 次 · 总共 ")
                 .append(VisitStats.totalExternal(this))
-                .append(" 次")
-                .append(" · 今日自动确认收款 ¥")
-                .append(today.amountYuan())
-                .append("（").append(today.count).append(" 笔）");
-        sb.append("\n").append(payWatchText());
+                .append(" 次");
         return sb.toString();
     }
 
