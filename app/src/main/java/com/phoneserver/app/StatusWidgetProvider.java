@@ -10,7 +10,7 @@ import android.widget.RemoteViews;
 
 /**
  * v4.1 stage 2: home-screen widget — server online state,
- * current site, payment-listener state. Reads the snapshot
+ * current site. Reads the snapshot
  * MetricsStore writes (plus live service state when the
  * process is alive); tapping opens the workbench. Shows
  * 未知/暂不可用 rather than guessing when no snapshot exists.
@@ -35,16 +35,12 @@ public class StatusWidgetProvider extends AppWidgetProvider {
         boolean tunnelOn = AppState.safeBoolean(ctx,
                 "widget_tunnel_on", false);
         String site = AppState.safeString(ctx, "widget_site", "");
-        boolean payOn = AppState.safeBoolean(ctx, "widget_pay_on",
-                false);
         views.setTextViewText(R.id.widget_server,
                 "服务器：" + (serverOn
                         ? (tunnelOn ? "运行中 · 外网已开" : "运行中")
                         : "已停止"));
         views.setTextViewText(R.id.widget_site,
                 "网站：" + (site.isEmpty() ? "还没有网站" : site));
-        views.setTextViewText(R.id.widget_pay,
-                "收款监听：" + (payOn ? "监听中" : "未开启/未连接"));
         Intent open = new Intent(ctx, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP);
