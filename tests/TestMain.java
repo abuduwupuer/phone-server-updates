@@ -3019,7 +3019,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"6.2.1\"")
+                                    "android:versionName=\"6.3.0\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3621,9 +3621,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"6.2.1\"")
+                                    "android:versionName=\"6.3.0\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"112\"")
+                                    "android:versionCode=\"113\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4023,7 +4023,7 @@ public class TestMain {
                                                     .SubTabCore.prefKey(
                                                             EasyCore.TAB_MINE)) && main28.contains("buildSubTabBars(outer)") && main28.contains("registerPanelSubTabs(idx)") && main28.contains("applySubTabs(idx)") && !main28.contains("buildFeatureSearch") && !main28.contains("collapseWhole"),
                     "subtabs");
-            check("v6.0.0 workbench/server/ai/appearance wired",main28.contains("Phone Server") && main28.contains("ServerVisualView") && main28.contains("buildMonitorPanel") && main28.contains("buildAppearanceCard") && main28.contains("buildSitesOverview(root)") && main28.contains("buildAiOverview(root)") && main28.contains("暂不可用") && main28.contains("quick_group_open_") && main28.contains("ICON_ACTIVITY"),
+            check("v6.0.0 workbench/server/ai/appearance wired",main28.contains("VEYR Server") && main28.contains("ServerVisualView") && main28.contains("buildMonitorPanel") && main28.contains("buildAppearanceCard") && main28.contains("buildSitesOverview(root)") && main28.contains("buildAiOverview(root)") && main28.contains("暂不可用") && main28.contains("quick_group_open_") && main28.contains("ICON_ACTIVITY"),
                     "v41wiring");
         }
 
@@ -4613,9 +4613,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"6.2.1\"")
+                            "android:versionName=\"6.3.0\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"112\"")
+                                    "android:versionCode=\"113\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
