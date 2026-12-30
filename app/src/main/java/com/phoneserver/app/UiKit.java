@@ -32,6 +32,7 @@ import android.widget.Toast;
 
 import com.phoneserver.app.core.HelpCore;
 import com.phoneserver.app.core.HoloCore;
+import com.phoneserver.app.core.I18nCore;
 import com.phoneserver.app.core.QrCore;
 import com.phoneserver.app.core.TextCore;
 import com.phoneserver.app.core.UiPalette;
@@ -70,6 +71,20 @@ public final class UiKit {
                 .apply();
     }
 
+    public static final String PREF_LANG = "ui_language";
+    public static String language(Activity a) {
+        String saved = AppState.safeString(a, PREF_LANG, "");
+        if (saved == null || saved.isEmpty()) {
+            java.util.Locale loc = java.util.Locale.getDefault();
+            saved = I18nCore.fromSystem(loc.getLanguage(), loc.getCountry());
+        }
+        I18nCore.setCurrent(saved);
+        return I18nCore.current();
+    }
+    public static void setLanguage(Activity a, String code) {
+        I18nCore.setCurrent(code);
+        AppState.prefs(a).edit().putString(PREF_LANG, I18nCore.current()).apply();
+    }
     public static int themeMode(Activity a) {
         return UiPalette.clampThemeMode(AppState.safeInt(a,
                 PREF_THEME_MODE, UiPalette.THEME_DEFAULT));
@@ -220,9 +235,10 @@ public final class UiKit {
             case "查看备份/恢复": return "备份恢复";
             case "保存并立即同步": return "保存同步";
             case "导入替换当前数据库（文件或 SQL）": return "导入数据库";
-            default: return t;
+            default: return I18nCore.t(t);
         }
     }
+    public static String tr(String t){return I18nCore.t(t);}
 
     public static TextView label(Activity a, String text, float size,
                                  boolean bold, int color) {
@@ -260,9 +276,10 @@ public final class UiKit {
         same value still triggers a full relayout of the scrolling page. */
     public static void setTextIfChanged(TextView tv, String text) {
         if (tv == null) return;
+        String shown = text == null ? null : I18nCore.t(text);
         CharSequence cur = tv.getText();
-        if (cur == null ? text != null : !cur.toString().equals(text)) {
-            tv.setText(text);
+        if (cur == null ? shown != null : !cur.toString().equals(shown)) {
+            tv.setText(shown);
         }
     }
 
@@ -1409,6 +1426,11 @@ public final class UiKit {
             invalidate();
             queueFrame();
         }
+        /** v6.2: bind animation to real public probe latency. */
+        public void setNetwork(boolean connected, long latencyMs) {
+            engine.setNetwork(connected, latencyMs);
+            invalidate(); queueFrame();
+        }
 
         /**
          * v4.2.0: show the current site's own icon (favicon or
@@ -1631,6 +1653,39 @@ public final class UiKit {
             }
         }
 
+        /** v6.2 high-res vector server core: layered glass slabs,
+         * gradient, status lights. No bitmap stretch, no blur. */
+        private void drawServerCore(Canvas c, float cx, float cy,
+                float plate, float energy, boolean dark) {
+            float w = plate * 0.62f, h = plate * 0.20f, gap = plate * 0.055f;
+            float top = cy - (h * 3 + gap * 2) / 2f;
+            for (int i = 0; i < 3; i++) {
+                float y = top + i * (h + gap);
+                RectF rct = new RectF(cx - w/2, y, cx + w/2, y + h);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setShader(new android.graphics.LinearGradient(
+                    rct.left, rct.top, rct.right, rct.bottom,
+                    new int[]{withAlpha(BLUE, 0.55f+0.45f*energy),
+                              withAlpha(VIOLET, 0.45f+0.45f*energy),
+                              withAlpha(CYAN, 0.55f+0.45f*energy)},
+                    null, android.graphics.Shader.TileMode.CLAMP));
+                c.drawRoundRect(rct, h*0.32f, h*0.32f, paint);
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1f, plate*0.006f));
+                paint.setColor(withAlpha(Color.WHITE, dark?0.35f:0.65f));
+                c.drawRoundRect(rct, h*0.32f, h*0.32f, paint);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(withAlpha(Color.WHITE, 0.85f));
+                c.drawCircle(rct.left + w*0.14f, y + h/2, h*0.13f, paint);
+                paint.setColor(withAlpha(CYAN, 0.35f+0.65f*energy));
+                c.drawCircle(rct.left + w*0.28f, y + h/2, h*0.10f, paint);
+                paint.setColor(withAlpha(Color.WHITE, 0.55f));
+                RectF slot = new RectF(cx + w*0.05f, y + h*0.38f,
+                        rct.right - w*0.10f, y + h*0.62f);
+                c.drawRoundRect(slot, h*0.12f, h*0.12f, paint);
+            }
+        }
         @Override protected void onDraw(Canvas c) {
             frameQueued = false;
             advanceFrame();
@@ -1640,7 +1695,8 @@ public final class UiKit {
             float r = Math.min(w, h) / 2f;
             boolean dark = isDark(activity);
             int state = engine.state();
-            float energy = (float) engine.energy();
+            float energy = (float) (engine.energy()
+                    * (0.35 + 0.65 * Math.min(1.0, engine.netFactor())));
             float breath = (float) engine.breath() * energy;
             int glow = state == STATE_ERROR ? ERROR_ORANGE
                     : state == STATE_CONNECTING
@@ -1667,6 +1723,19 @@ public final class UiKit {
                 c.drawCircle(cx, cy,
                         r * (0.34f + 0.62f * ripple), paint);
             }
+            // Radar sweep while public network is up.
+            if (engine.netConnected() && energy > 0.05f
+                    && state != STATE_ERROR) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1f, r * 0.008f));
+                for (int k = 1; k <= 2; k++) {
+                    float rr = r * (0.55f + 0.22f * k)
+                            * (0.7f + 0.3f * (float) engine.radar());
+                    paint.setColor(withAlpha(CYAN,
+                            0.10f * energy / k));
+                    c.drawCircle(cx, cy, rr, paint);
+                }
+            }
             // Far halves of the orbits pass behind the plate.
             for (int i = 0; i < ORBITS.length; i++) {
                 drawOrbit(c, i, false, cx, cy, r, energy, dark);
@@ -1689,7 +1758,8 @@ public final class UiKit {
             c.drawRoundRect(plateRect, corner, corner, paint);
             // v4.2.0: site icon replaces the launcher art inside
             // the same glass plate; contain-fit, never stretched.
-            Bitmap bmp = siteIcon != null ? siteIcon : art();
+            Bitmap bmp = siteIcon;
+            if (bmp == null) drawServerCore(c, cx, cy, plate, energy, dark);
             if (bmp != null) {
                 float inset = plate * (siteIcon != null
                         ? 0.13f : 0.07f);
