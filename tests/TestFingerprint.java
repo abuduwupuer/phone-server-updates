@@ -51,10 +51,10 @@ public class TestFingerprint {
 
         String manifest = new String(Files.readAllBytes(Paths.get(
                 "app/src/main/AndroidManifest.xml")), "UTF-8");
-        check("version 4.3.0/99",
-                manifest.contains("android:versionName=\"4.3.0\"")
+        check("version 5.0.0/101",
+                manifest.contains("android:versionName=\"5.0.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"99\""));
+                                "android:versionCode=\"101\""));
         check("USE_BIOMETRIC permission",
                 manifest.contains("android.permission.USE_BIOMETRIC"));
         check("fingerprint feature not required",
