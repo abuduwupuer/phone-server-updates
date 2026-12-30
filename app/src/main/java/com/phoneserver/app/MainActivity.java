@@ -76,6 +76,10 @@ public class MainActivity extends Activity {
     private static final int REQ_PHONE_MOVE_EXPORT = 51;
     private static final int REQ_PHONE_MOVE_IMPORT = 52;
     private static final int REQ_PICK_SITE_ICON = 53;
+    private static final int REQ_SCAN_MOVE = 54;
+    private com.phoneserver.app.core.PhoneMoveLanCore.Payload
+            pendingLanMovePayload;
+    private File pendingLanMovePart;
     private String pendingIconSiteId = null;
     private String pendingPhoneMovePassword = "";
     private String pendingSqlDatabase = null;
@@ -3682,11 +3686,22 @@ public class MainActivity extends Activity {
                         + "数据都能搬，打包和导入都有真实进度、"
                         + "能取消。只有通知使用权、电池优化、"
                         + "自启动这些系统开关要在新手机重新打开。");
-        Button exportBtn = UiKit.bigButton(this, "打包发到新手机", 0);
+        // v4.2.5 扫码搬家 first: same Wi-Fi direct transfer, no
+        // file picking (the route that kept failing the user).
+        Button scanSendBtn = UiKit.bigButton(this,
+                "扫码搬家：我是旧手机，生成二维码", 0);
+        scanSendBtn.setOnClickListener(v -> startLanMoveSend());
+        card.addView(scanSendBtn);
+        Button scanRecvBtn = UiKit.secondaryBigButton(this,
+                "扫码搬家：我是新手机，扫码接收");
+        scanRecvBtn.setOnClickListener(v -> startLanMoveScan());
+        card.addView(scanRecvBtn);
+        Button exportBtn = UiKit.secondaryBigButton(this,
+                "打包发到新手机（搬家包文件）");
         exportBtn.setOnClickListener(v -> showPhoneMoveExportDialog());
         card.addView(exportBtn);
         Button importBtn = UiKit.secondaryBigButton(this,
-                "从旧手机导入");
+                "从旧手机导入（选搬家包文件）");
         importBtn.setOnClickListener(v -> pickFile(REQ_PHONE_MOVE_IMPORT, "*/*"));
         card.addView(importBtn);
         // v2.10.6: 分享这个软件本身到另一台手机（扫码/蓝牙/微信），
@@ -4394,6 +4409,247 @@ public class MainActivity extends Activity {
                 });
             }
         }, "phone-move-import").start();
+    }
+
+    // ---- v4.2.5 扫码搬家 (same Wi-Fi direct transfer) ----
+
+    /** Old phone: pack encrypted, serve on LAN, show QR. */
+    private void startLanMoveSend() {
+        if (!alive()) return;
+        if (PhoneMoveManager.sites(store).isEmpty()) {
+            UiKit.toast(this, "还没有自己的网站，有网站了再搬家。");
+            return;
+        }
+        NetCore.LanPick pick = AppState.lanPick();
+        if (pick == null || pick.vpnOnly) {
+            new AlertDialog.Builder(this)
+                    .setTitle("先连上 Wi-Fi")
+                    .setMessage("这台手机现在没连 Wi-Fi（或者只有"
+                            + " VPN 地址），新手机扫码也连不上。\n\n"
+                            + "把两台手机连到同一个 Wi-Fi 再试。"
+                            + "没有 Wi-Fi 就用下面的「打包发到"
+                            + "新手机」发搬家包文件。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+        final String host = pick.ip;
+        final String password = com.phoneserver.app.core
+                .PhoneMoveLanCore.newPassword(null);
+        PhoneMoveProgress progress =
+                new PhoneMoveProgress("正在打包（加密）");
+        new Thread(() -> {
+            File pack = new File(getCacheDir(),
+                    "phone-move-lan-" + System.nanoTime() + ".pack");
+            try {
+                try (OutputStream os = new FileOutputStream(pack)) {
+                    PhoneMoveManager.exportPack(
+                            this, store, os, password, progress);
+                }
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    if (!alive()) { pack.delete(); return; }
+                    showLanMoveQr(pack, host, password);
+                });
+            } catch (Throwable e) {
+                pack.delete();
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    if (alive()) UiKit.toast(this,
+                            ErrorCore.plain("打包失败", e)
+                                    + "。清一清手机空间再试。");
+                });
+            }
+        }, "phone-move-lan-pack").start();
+    }
+
+    private void showLanMoveQr(File pack, String host,
+                               String password) {
+        LinearLayout box = shareDialogBox();
+        addShareNote(box, "让新手机连同一个 Wi-Fi，打开手机服务器"
+                + "「我的 → 换手机搬家」，点「我是新手机，扫码接收」"
+                + "扫下面的码，就会直接传过去，不用选文件。"
+                + "数据是加密传输的，二维码 30 分钟内有效、"
+                + "只能用一次，别让别人扫。");
+        TextView state = UiKit.label(this,
+                "等待新手机扫码…（约 "
+                        + HttpServerCore.humanSize(pack.length())
+                        + "）",
+                14.5f, true, UiKit.textPrimary(this));
+        state.setPadding(0, dp(10), 0, 0);
+        final com.phoneserver.app.core.PhoneMoveLanCore.MoveServer[]
+                holder = new com.phoneserver.app.core
+                        .PhoneMoveLanCore.MoveServer[1];
+        com.phoneserver.app.core.PhoneMoveLanCore.Listener listener =
+                new com.phoneserver.app.core.PhoneMoveLanCore
+                        .Listener() {
+                    @Override
+                    public void onState(String text) {
+                        runOnUiThread(() -> {
+                            if (alive()) state.setText(text);
+                        });
+                    }
+
+                    @Override
+                    public void onSent(long sent, long total) {
+                        int pct = total > 0
+                                ? (int) (sent * 100 / total) : 0;
+                        runOnUiThread(() -> {
+                            if (alive()) state.setText(
+                                    "正在传输 " + pct + "%（"
+                                            + HttpServerCore
+                                                    .humanSize(sent)
+                                            + " / "
+                                            + HttpServerCore
+                                                    .humanSize(total)
+                                            + "），别关这个窗口。");
+                        });
+                    }
+                };
+        com.phoneserver.app.core.PhoneMoveLanCore.MoveServer server =
+                new com.phoneserver.app.core.PhoneMoveLanCore
+                        .MoveServer(pack, host,
+                                com.phoneserver.app.core
+                                        .PhoneMoveLanCore.TTL_MS,
+                                listener);
+        holder[0] = server;
+        try {
+            server.start();
+        } catch (Exception e) {
+            pack.delete();
+            UiKit.toast(this, ErrorCore.plain("直传没开起来", e)
+                    + "。确认连着 Wi-Fi 再试。");
+            return;
+        }
+        android.widget.ImageView qr = UiKit.qrImage(
+                this, server.qrText(host, password), 240);
+        if (qr != null) box.addView(qr);
+        box.addView(state);
+        addShareNote(box, "传到一半断了不用重来：新手机会自动"
+                + "重试续传；实在不行让新手机再扫一次这个码。"
+                + "关掉这个窗口传输就停了。");
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("扫码搬家（旧手机）")
+                .setView(scroll)
+                .setNegativeButton("关闭", null)
+                .create();
+        dialog.setOnDismissListener(d -> {
+            server.close();
+            pack.delete();
+        });
+        dialog.show();
+    }
+
+    /** New phone: open scanner. */
+    private void startLanMoveScan() {
+        if (!alive()) return;
+        try {
+            startActivityForResult(
+                    new Intent(this, QrScanActivity.class),
+                    REQ_SCAN_MOVE);
+        } catch (Exception e) {
+            UiKit.toast(this, ErrorCore.plain("扫码打不开", e));
+        }
+    }
+
+    private void handleLanMoveScanned(String text) {
+        com.phoneserver.app.core.PhoneMoveLanCore.Payload payload =
+                com.phoneserver.app.core.PhoneMoveLanCore
+                        .parsePayload(text);
+        if (payload == null) {
+            new AlertDialog.Builder(this)
+                    .setTitle("这不是搬家二维码")
+                    .setMessage("请扫旧手机上「扫码搬家：我是旧手机，"
+                            + "生成二维码」刚生成的那个码。")
+                    .setPositiveButton("重新扫码",
+                            (d, w) -> startLanMoveScan())
+                    .setNegativeButton("取消", null)
+                    .show();
+            return;
+        }
+        pendingLanMovePayload = payload;
+        pendingLanMovePart = new File(getCacheDir(),
+                "phone-move-lan-recv.part");
+        downloadLanMove();
+    }
+
+    private void downloadLanMove() {
+        final com.phoneserver.app.core.PhoneMoveLanCore.Payload
+                payload = pendingLanMovePayload;
+        final File part = pendingLanMovePart;
+        if (payload == null || part == null) return;
+        PhoneMoveProgress progress =
+                new PhoneMoveProgress("正在接收搬家数据");
+        new Thread(() -> {
+            try {
+                com.phoneserver.app.core.PhoneMoveLanCore.download(
+                        payload, part,
+                        new com.phoneserver.app.core.PhoneMoveLanCore
+                                .Progress() {
+                            @Override
+                            public boolean isCancelled() {
+                                return progress.isCancelled();
+                            }
+
+                            @Override
+                            public void onProgress(long done,
+                                                   long total) {
+                                progress.onProgress("正在接收",
+                                        done, total);
+                            }
+                        }, 8, 1500);
+                File pack = new File(getCacheDir(),
+                        "phone-move-lan-recv.pack");
+                if (pack.exists()) pack.delete();
+                if (!part.renameTo(pack)) {
+                    throw new java.io.IOException(
+                            "接收完了但保存不了，清一清空间再重试。");
+                }
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    if (!alive()) { pack.delete(); return; }
+                    pendingLanMovePayload = null;
+                    pendingLanMovePart = null;
+                    doPhoneMoveImport(pack, payload.password,
+                            "来源：扫码直传（同一 Wi-Fi）\n大小："
+                                    + HttpServerCore.humanSize(
+                                            pack.length()));
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    if (!alive()) return;
+                    boolean cancelled = e.getMessage() != null
+                            && e.getMessage().startsWith("已取消");
+                    if (cancelled) {
+                        part.delete();
+                        pendingLanMovePayload = null;
+                        pendingLanMovePart = null;
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("接收没成功")
+                            .setMessage(ErrorCore.plain("没成功", e)
+                                    + "\n\n现在的数据没有动。")
+                            .setPositiveButton("重试接收",
+                                    (d, w) -> downloadLanMove())
+                            .setNeutralButton("重新扫码", (d, w) -> {
+                                part.delete();
+                                pendingLanMovePayload = null;
+                                pendingLanMovePart = null;
+                                startLanMoveScan();
+                            })
+                            .setNegativeButton("取消", (d, w) -> {
+                                part.delete();
+                                pendingLanMovePayload = null;
+                                pendingLanMovePart = null;
+                            })
+                            .show();
+                });
+            }
+        }, "phone-move-lan-recv").start();
     }
 
     /** v2.7 我的: update, setup checklist, backup overview, help,
@@ -6923,6 +7179,12 @@ public class MainActivity extends Activity {
         // a QR pick touches nothing else.
         if (PayWatchUi.isQrPickRequest(requestCode)) {
             PayWatchUi.onPickResult(this, requestCode, resultCode, data);
+            return;
+        }
+        if (requestCode == REQ_SCAN_MOVE) {
+            if (resultCode == RESULT_OK && data != null) {
+                handleLanMoveScanned(data.getStringExtra("payload"));
+            }
             return;
         }
         if (requestCode == REQ_PICK_SITE_ICON) {
