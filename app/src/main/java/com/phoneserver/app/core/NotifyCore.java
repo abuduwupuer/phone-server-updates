@@ -7,7 +7,7 @@ import java.util.Locale;
 /**
  * v2.6.4 notification copy: pure-Java logic for everything the app
  * tells the user through Android notifications — the always-on
- * server status, money received, the public address changing or
+ * server status, the public address changing or
  * about to expire, backups finishing, the server stopping, and the
  * periodic "still alive" heartbeat line.
  *
@@ -32,10 +32,6 @@ public final class NotifyCore {
     // the old ids. In-app switches are preferences, unaffected.
     /** Always-on "server is running" status. */
     public static final String CHANNEL_SERVER_STATUS = "server_status_v2";
-    /** Money received and auto-confirmed. */
-    public static final String CHANNEL_PAY_EVENT = "pay_event_v2";
-    /** Order delivered / topped up. */
-    public static final String CHANNEL_ORDER_EVENT = "order_event_v2";
     /** Public address changed or about to expire. */
     public static final String CHANNEL_CHANNEL_EVENT = "channel_event_v2";
     /** Backup done, server stopped, and other system news. */
@@ -43,14 +39,12 @@ public final class NotifyCore {
 
     /** Every channel id, in creation order. */
     public static final String[] ALL_CHANNEL_IDS = {
-            CHANNEL_SERVER_STATUS, CHANNEL_PAY_EVENT, CHANNEL_ORDER_EVENT,
-            CHANNEL_CHANNEL_EVENT, CHANNEL_SYSTEM_EVENT};
+            CHANNEL_SERVER_STATUS, CHANNEL_CHANNEL_EVENT,
+            CHANNEL_SYSTEM_EVENT};
 
     /** Beginner-facing channel name shown in the phone's settings. */
     public static String channelName(String channelId) {
         if (CHANNEL_SERVER_STATUS.equals(channelId)) return "服务器状态";
-        if (CHANNEL_PAY_EVENT.equals(channelId)) return "收款提醒";
-        if (CHANNEL_ORDER_EVENT.equals(channelId)) return "订单提醒";
         if (CHANNEL_CHANNEL_EVENT.equals(channelId)) return "网址变化提醒";
         if (CHANNEL_SYSTEM_EVENT.equals(channelId)) return "重要提醒";
         return "提醒";
@@ -86,54 +80,6 @@ public final class NotifyCore {
         long fen = abs % 100;
         return (cents < 0 ? "-¥" : "¥") + yuan + "."
                 + (fen < 10 ? "0" : "") + fen;
-    }
-
-    /** "wechat" / "微信" -&gt; "微信", "alipay" / "支付宝" -&gt; "支付宝". */
-    public static String payChannelLabel(String channel) {
-        if (channel == null) return "收款";
-        String c = channel.trim().toLowerCase(Locale.ROOT);
-        if (c.equals("wechat") || c.equals("wx") || c.equals("微信")) {
-            return "微信";
-        }
-        if (c.equals("alipay") || c.equals("支付宝")) return "支付宝";
-        return channel.trim().isEmpty() ? "收款" : channel.trim();
-    }
-
-    /**
-     * Order kind label: "faka" / "card" / "发卡" -&gt; "发卡",
-     * "recharge" / "充值" -&gt; "充值", anything else -&gt; "" (unknown,
-     * wording stays generic instead of guessing).
-     */
-    public static String payKindLabel(String kind) {
-        if (kind == null) return "";
-        String k = kind.trim().toLowerCase(Locale.ROOT);
-        if (k.equals("faka") || k.equals("card") || k.equals("发卡")) {
-            return "发卡";
-        }
-        if (k.equals("recharge") || k.equals("充值")) return "充值";
-        return "";
-    }
-
-    // ---- money received ------------------------------------------------------
-
-    /** e.g. "微信到账 ¥10.00（发卡）". Kind may be null/unknown. */
-    public static String paymentTitle(String channel, long cents,
-                                      String kind) {
-        String title = payChannelLabel(channel) + "到账 "
-                + formatMoney(cents);
-        String label = payKindLabel(kind);
-        return label.isEmpty() ? title : title + "（" + label + "）";
-    }
-
-    /** Body line under {@link #paymentTitle}; stands on its own too. */
-    public static String paymentText(String channel, long cents,
-                                     String kind) {
-        String head = payChannelLabel(channel) + "收款 "
-                + formatMoney(cents) + " 已确认";
-        String label = payKindLabel(kind);
-        if (label.equals("发卡")) return head + "，卡密已发给客人。";
-        if (label.equals("充值")) return head + "，余额已充到客人账户。";
-        return head + "，订单已处理。";
     }
 
     // ---- public address -------------------------------------------------------
@@ -184,30 +130,16 @@ public final class NotifyCore {
     // ---- heartbeat ---------------------------------------------------------------
 
     /**
-     * One "still alive" line: is payment listening on, when did money
-     * last arrive, and does the site open (and how fast).
+     * One "still alive" line: does the site open, and how fast.
      *
-     * @param lastPayAtMs epoch ms of the last confirmed payment,
-     *                    &lt;= 0 when none has arrived yet
-     * @param latencyMs   how long the site took to open, &lt; 0 when
-     *                    not measured yet
+     * @param latencyMs how long the site took to open, &lt; 0
+     *                  when not measured yet
+     * @param nowMs     kept for signature stability / future use
      */
-    public static String heartbeatText(boolean payListening,
-                                       long lastPayAtMs,
-                                       boolean healthOk,
+    public static String heartbeatText(boolean healthOk,
                                        long latencyMs,
                                        long nowMs) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(payListening
-                ? "收款监听正常"
-                : "收款监听没开，客人付款不会自己确认");
-        sb.append(" · ");
-        if (lastPayAtMs <= 0) {
-            sb.append("还没收到过付款");
-        } else {
-            sb.append("最近到账 ").append(agoText(nowMs - lastPayAtMs));
-        }
-        sb.append(" · ");
+        StringBuilder sb = new StringBuilder("服务器运行中 · ");
         if (!healthOk) {
             sb.append("网站现在打不开，请打开 APP 看一下");
         } else if (latencyMs < 0) {
@@ -233,16 +165,14 @@ public final class NotifyCore {
     /**
      * Lines for the always-on status notification, top to bottom:
      * what is running, the address to share, speed + uptime, and
-     * today's visits / takings. Unknown values (null url, negative
+     * today's visits. Unknown values (null url, negative
      * latency or counts) read as "not yet" instead of fake numbers.
      */
     public static List<String> persistentLines(String siteName,
                                                String publicUrl,
                                                long latencyMs,
                                                long uptimeMs,
-                                               int todayVisits,
-                                               int todayPayCount,
-                                               long todayPayCents) {
+                                               int todayVisits) {
         List<String> lines = new ArrayList<>();
         String name = siteName == null ? "" : siteName.trim();
         lines.add(name.isEmpty() ? "网站正在运行"
@@ -261,12 +191,6 @@ public final class NotifyCore {
             today.append("访问 ").append(todayVisits).append(" 次");
             any = true;
         }
-        if (todayPayCount >= 0) {
-            if (any) today.append(" · ");
-            today.append("收款 ").append(todayPayCount).append(" 笔，共 ")
-                    .append(formatMoney(Math.max(0, todayPayCents)));
-            any = true;
-        }
         lines.add(any ? today.toString() : "今天的情况打开 APP 就能看到");
         return lines;
     }
@@ -274,11 +198,10 @@ public final class NotifyCore {
     /** {@link #persistentLines} joined with newlines. */
     public static String persistentText(String siteName, String publicUrl,
                                         long latencyMs, long uptimeMs,
-                                        int todayVisits, int todayPayCount,
-                                        long todayPayCents) {
+                                        int todayVisits) {
         StringBuilder sb = new StringBuilder();
         for (String line : persistentLines(siteName, publicUrl, latencyMs,
-                uptimeMs, todayVisits, todayPayCount, todayPayCents)) {
+                uptimeMs, todayVisits)) {
             if (sb.length() > 0) sb.append('\n');
             sb.append(line);
         }
@@ -293,26 +216,20 @@ public final class NotifyCore {
         out.add(formatUptime(5 * 60_000L));
         out.add(formatUptime(2 * 3_600_000L + 5 * 60_000L));
         out.add(formatUptime(3 * 86_400_000L + 4 * 3_600_000L));
-        out.add(paymentTitle("wechat", 1000, "faka"));
-        out.add(paymentText("wechat", 1000, "faka"));
-        out.add(paymentTitle("alipay", 505, "recharge"));
-        out.add(paymentText("alipay", 505, "recharge"));
-        out.add(paymentTitle(null, 100, null));
-        out.add(paymentText(null, 100, null));
         out.add(channelSwitchedText("https://example.com"));
         out.add(channelSwitchedText(null));
         out.add(expiryText(10));
         out.add(expiryText(0));
-        out.add(backupDoneText("我的小店"));
+        out.add(backupDoneText("我的网站"));
         out.add(backupDoneText(null));
         out.add(serverStoppedText(null));
         out.add(serverStoppedText("手机没电关机了"));
         long now = 1_700_000_000_000L;
-        out.add(heartbeatText(true, now - 5 * 60_000L, true, 120, now));
-        out.add(heartbeatText(false, 0, false, -1, now));
-        out.addAll(persistentLines("我的小店", "https://example.com",
-                120, 2 * 3_600_000L, 12, 3, 3000));
-        out.addAll(persistentLines(null, null, -1, 0, -1, -1, 0));
+        out.add(heartbeatText(true, 120, now));
+        out.add(heartbeatText(false, -1, now));
+        out.addAll(persistentLines("我的网站", "https://example.com",
+                120, 2 * 3_600_000L, 12));
+        out.addAll(persistentLines(null, null, -1, 0, -1));
         return out;
     }
 }
