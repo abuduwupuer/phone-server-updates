@@ -1300,17 +1300,27 @@ public final class UiKit {
         }
     }
 
-    /** Brand logo: the existing aurora glass-cabinet launcher art,
-        rounded. Rendered from the mipmap so brand and desktop icon
-        always match. */
+    /** Brand logo: the v4.2.1 launcher art (cloud + server +
+        phone + WeChat/Alipay shield), rounded. Rendered from
+        @mipmap/ic_launcher so the brand bar, the v4.2.7 lock
+        page and the desktop icon always show the same new icon
+        -- never the old hand-drawn cabinet glyph. */
     public static ImageView logoView(Activity a, int sizeDp) {
         ImageView iv = new ImageView(a);
         try {
             iv.setImageDrawable(a.getDrawable(R.mipmap.ic_launcher));
         } catch (Exception ignored) { }
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        final float corner = dp(a, Math.max(8, sizeDp / 5));
+        iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View view,
+                                             android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(),
+                        view.getHeight(), corner);
+            }
+        });
         iv.setClipToOutline(true);
-        iv.setBackground(glass(a, 14));
+        iv.setBackground(glass(a, Math.max(8, sizeDp / 5)));
         iv.setLayoutParams(new LinearLayout.LayoutParams(
                 dp(a, sizeDp), dp(a, sizeDp)));
         return iv;
