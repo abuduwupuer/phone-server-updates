@@ -221,6 +221,9 @@ public final class DatabaseUi {
             if (DbCore.isSensitiveKey(f[0])) {
                 e.setInputType(InputType.TYPE_CLASS_TEXT
                         | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                // Prefilled masked; empty on save deletes, so
+                // hiding must keep the value (clearOnHide=false).
+                UiKit.addSecretEye(activity, e, null, false);
             }
             envEdits.put(f[0], e);
             envCard.addView(e);
