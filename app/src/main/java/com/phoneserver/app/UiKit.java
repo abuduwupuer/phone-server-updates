@@ -15,7 +15,10 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.InputType;
+import android.view.MotionEvent;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
@@ -859,6 +862,90 @@ public final class UiKit {
         et.setLayoutParams(lp);
         et.setOnFocusChangeListener((v, hasFocus) ->
                 et.setBackground(inputBg(a, hasFocus)));
+    }
+
+    /**
+     * v6.2.1: show/hide eye inside every secret field (domain
+     * Token, database password, AI key, WebDAV/FTP/SMTP password,
+     * access passwords, app-lock and move passwords). Hidden by
+     * default. When the field is empty and a saved value exists,
+     * tapping the eye decrypts the saved value into the field;
+     * hiding again clears it back to empty (留空不改) when
+     * clearOnHide, unless the user edited it. Fields whose save
+     * treats empty as delete (database env) pass clearOnHide=false
+     * and keep the masked value. The value is never logged.
+     */
+    public static void addSecretEye(final Activity a, final EditText et,
+            final java.util.function.Supplier<String> saved,
+            final boolean clearOnHide) {
+        et.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        final Drawable eye = a.getDrawable(android.R.drawable.ic_menu_view);
+        if (eye == null) return;
+        eye.mutate();
+        final int size = dp(a, 24);
+        eye.setBounds(0, 0, size, size);
+        eye.setTint(textMuted(a));
+        et.setCompoundDrawablesRelative(null, null, eye, null);
+        et.setCompoundDrawablePadding(dp(a, 8));
+        et.setPadding(et.getPaddingLeft(), et.getPaddingTop(),
+                Math.max(et.getPaddingRight(), dp(a, 12)),
+                et.getPaddingBottom());
+        final boolean[] shown = {false};
+        final boolean[] fromSaved = {false};
+        et.setOnTouchListener((v, ev) -> {
+            if (ev.getAction() != MotionEvent.ACTION_UP) return false;
+            boolean rtl = et.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            float x = ev.getX();
+            boolean onEye = rtl
+                    ? x <= et.getPaddingLeft() + size + dp(a, 16)
+                    : x >= et.getWidth() - et.getPaddingRight()
+                            - size - dp(a, 16);
+            if (!onEye) return false;
+            Typeface face = et.getTypeface();
+            if (!shown[0]) {
+                if (et.getText().toString().isEmpty() && saved != null) {
+                    String v0 = saved.get();
+                    if (v0 != null && !v0.isEmpty()) {
+                        et.setText(v0);
+                        fromSaved[0] = true;
+                    }
+                }
+                et.setInputType(InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+                shown[0] = true;
+                eye.setTint(accent(a));
+                et.setContentDescription("隐藏已保存的密钥");
+            } else {
+                et.setInputType(InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                shown[0] = false;
+                eye.setTint(textMuted(a));
+                et.setContentDescription("显示已保存的密钥");
+                if (clearOnHide && fromSaved[0] && saved != null) {
+                    String v0 = saved.get();
+                    if (v0 != null && et.getText().toString().equals(v0)) {
+                        et.setText("");
+                    }
+                    fromSaved[0] = false;
+                }
+            }
+            et.setCompoundDrawablesRelative(null, null, eye, null);
+            if (face != null) et.setTypeface(face);
+            et.setSelection(et.getText().length());
+            v.performClick();
+            return true;
+        });
+    }
+
+    public static void addSecretEye(Activity a, EditText et,
+            java.util.function.Supplier<String> saved) {
+        addSecretEye(a, et, saved, true);
+    }
+
+    /** Eye for a field with no saved value to reveal (new password). */
+    public static void addSecretEye(Activity a, EditText et) {
+        addSecretEye(a, et, null, true);
     }
 
     private static GradientDrawable inputBg(Activity a, boolean focused) {
