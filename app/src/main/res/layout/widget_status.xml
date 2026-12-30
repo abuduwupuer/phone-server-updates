@@ -13,7 +13,7 @@
         android:id="@+id/widget_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="手机服务器"
+        android:text="VEYR"
         android:textColor="#F2F7FB"
         android:textSize="15sp"
         android:textStyle="bold" />
