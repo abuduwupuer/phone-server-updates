@@ -460,10 +460,10 @@ public class TestPhoneMove {
                 "wiring");
         String manifest = Files.readString(Path.of(
                 "app/src/main/AndroidManifest.xml"));
-        check("version 4.2.5/94",
-                manifest.contains("android:versionName=\"4.2.5\"")
+        check("version 4.2.6/94",
+                manifest.contains("android:versionName=\"4.2.6\"")
                         && manifest.contains(
-                                "android:versionCode=\"94\""),
+                                "android:versionCode=\"95\""),
                 "version");
         check("copy plain language",
                 PhoneMoveCore.intro().contains("搬家包")
