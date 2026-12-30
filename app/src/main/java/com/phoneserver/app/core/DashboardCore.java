@@ -4,18 +4,14 @@ import java.util.List;
 
 /**
  * v2.8.0 dashboard tiles: pure-Java formatting (no Android)
- * behind the home-page numbers — how long the shop has been
- * running, storage used, money in, opening speed, battery,
+ * behind the home-page numbers — how long the site has been
+ * running, storage used, opening speed, battery,
  * memory — plus the one-line 「今日小结」.
  *
  * Missing-data contract, same everywhere: a negative number (or
  * a zero/negative total for a percentage) means "not measured
  * yet" and renders as {@link #MISSING} ("—"), never as a made-up
- * zero. Zero itself is real data and renders as zero. Money is
- * the one exception: negative cents are a real amount (a refund)
- * and format as such; callers that do not know today's income
- * yet pass a negative sentinel only to {@link #todaySummary},
- * which then leaves income out of the sentence.
+ * zero. Zero itself is real data and renders as zero.
  *
  * Thresholds and wording match the rest of the app on purpose:
  * speed ratings follow {@link TunnelCore#ratingFor}, money
@@ -35,22 +31,19 @@ public final class DashboardCore {
 
     // v3.7.0 metric names say exactly what is counted, so the
     // number cannot be read as more than it is: visits are
-    // external page opens, money is only what the app
-    // auto-confirmed (manual shop confirmations are not in
-    // it), memory is the whole phone (not this app), speed is
-    // the tunnel probe round trip with its measure time.
+    // external page opens, memory is the whole phone (not
+    // this app), speed is the tunnel probe round trip with
+    // its measure time.
     public static final String LABEL_VISITS = "今日 / 总外部访问";
-    public static final String LABEL_PAY = "今日自动确认收款";
     public static final String LABEL_SPEED = "外网打开速度";
     public static final String LABEL_MEMORY = "整机内存占用";
     public static final String LABEL_HEAD_VISITS = "今日外部访问";
     public static final String LABEL_HEAD_SPEED = "打开速度";
-    public static final String LABEL_HEAD_PAY = "收款系统";
 
     // ---- run time ----
 
     /**
-     * Seconds the shop has been up, in plain words:
+     * Seconds the site has been up, in plain words:
      * "不到 1 分钟" / "45 分钟" / "3 小时 12 分钟" / "2 天 5 小时".
      * Negative (not started / unknown) is {@link #MISSING}.
      */
@@ -194,27 +187,18 @@ public final class DashboardCore {
     /**
      * One sentence about today, built only from what is known:
      * a negative argument means "no data yet" and that part is
-     * left out rather than guessed. Zero is real ("还没有访问",
-     * "还没收款"). When nothing is known at all, say so plainly.
+     * left out rather than guessed. Zero is real ("还没有访问").
+     * When nothing is known at all, say so plainly.
      *
-     * e.g. "今天已有 128 次访问，收款 ¥36.50，打开速度很快
-     * （延迟约 210 毫秒）。"
+     * e.g. "今天已有 128 次访问，打开速度很快（延迟约 210 毫秒）。"
      */
-    public static String todaySummary(long visits, long incomeCents,
-                                      long latencyMs) {
+    public static String todaySummary(long visits, long latencyMs) {
         StringBuilder sb = new StringBuilder();
         if (visits >= 0) {
             sb.append(visits == 0
                     ? "今天还没有外部访问"
                     : "今天已有 " + formatCount(visits)
                             + " 次外部访问");
-        }
-        if (incomeCents >= 0) {
-            if (sb.length() > 0) sb.append("，");
-            else sb.append("今天");
-            sb.append(incomeCents == 0
-                    ? "还没自动确认收款"
-                    : "自动确认收款 " + formatMoneyCents(incomeCents));
         }
         if (latencyMs >= 0) {
             if (sb.length() > 0) sb.append("，");
@@ -227,32 +211,6 @@ public final class DashboardCore {
             return "今天的数据还没出来，等网站有人访问后再看。";
         }
         return sb.append("。").toString();
-    }
-
-    // ---- v4.1.2 header payment cell ----
-
-    /** Payment state for the header cell, worst problem first:
-     *  switch off, then notification access missing, then the
-     *  listener service not connected, else healthy. "监听正常"
-     *  implies the switch is on, so one short value answers both
-     *  "is it on" and "is listening healthy". */
-    public static String headPayStateText(boolean enabled,
-            boolean accessGranted, boolean listenerConnected) {
-        if (!enabled) return "未开启";
-        if (!accessGranted) return "未授权";
-        if (!listenerConnected) return "监听未连";
-        return "监听正常";
-    }
-
-    /** Note under the payment state: anything still waiting to
-     *  be handled (waiting + manual + failed, summed by the
-     *  caller) outranks today's auto-confirmed total, because
-     *  it needs the user; otherwise today's real amount/count. */
-    public static String headPayNoteText(long todayCents,
-            int todayCount, int pending) {
-        if (pending > 0) return "待处理 " + pending + " 笔";
-        return "今日 " + formatMoneyCents(todayCents)
-                + " · " + Math.max(0, todayCount) + " 笔";
     }
 
     /** Every beginner-facing string, for the banned-term scan. */
@@ -290,24 +248,15 @@ public final class DashboardCore {
         out.add(memoryDetailText(1200L * 1024 * 1024,
                 2L * 1024 * 1024 * 1024));
         out.add(memoryDetailText(-1, -1));
-        out.add(todaySummary(128, 3650, 210));
-        out.add(todaySummary(0, 0, -1));
-        out.add(todaySummary(-1, -1, -1));
-        out.add(todaySummary(-1, 1200, -1));
-        out.add(todaySummary(-1, -1, 900));
+        out.add(todaySummary(128, 210));
+        out.add(todaySummary(0, -1));
+        out.add(todaySummary(-1, -1));
+        out.add(todaySummary(-1, 900));
         out.add(LABEL_VISITS);
-        out.add(LABEL_PAY);
         out.add(LABEL_SPEED);
         out.add(LABEL_MEMORY);
         out.add(LABEL_HEAD_VISITS);
         out.add(LABEL_HEAD_SPEED);
-        out.add(LABEL_HEAD_PAY);
-        out.add(headPayStateText(false, false, false));
-        out.add(headPayStateText(true, false, false));
-        out.add(headPayStateText(true, true, false));
-        out.add(headPayStateText(true, true, true));
-        out.add(headPayNoteText(3650, 3, 0));
-        out.add(headPayNoteText(3650, 3, 2));
         out.add(measuredAtText(1_000_000L, 1_030_000L));
         out.add(measuredAtText(1_000_000L, 1_000_000L + 5 * 60_000L));
         out.add(speedNoteText(210, "", 1_000_000L, 1_030_000L));
