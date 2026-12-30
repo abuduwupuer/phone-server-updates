@@ -65,11 +65,11 @@ public final class AiWorkspaceUi {
     public void build(LinearLayout root) {
         LinearLayout head = UiKit.card(activity, root, "AI 工作空间");
         TextView intro = UiKit.label(activity,
-                "只读诊断：本地规则不联网就能用；自己的 AI 默认关，"
-                        + "开启后只发送白名单脱敏状态。管家只给步骤，"
-                        + "不执行命令、不改设置、不确认收款、"
-                        + "不发送密钥和密码。AI 不可用时网站、收款、"
-                        + "外网照常。",
+                "AI Butler 2.0：本地规则不联网就能用；自己的 AI 默认关，"
+                        + "开启后只发送白名单脱敏状态。管家可分析源码、"
+                        + "生成部署计划，经你授权后调用注册工具自动部署与运维；"
+                        + "不执行任意命令、不自动删数据、不发送密钥和密码。"
+                        + "AI 不可用时网站、收款、外网照常。",
                 13.5f, false, UiKit.textMuted(activity));
         intro.setSingleLine(false);
         intro.setPadding(0, dp(8), 0, 0);
@@ -101,6 +101,9 @@ public final class AiWorkspaceUi {
             autoBtn.setOnClickListener(v -> onAutoShop.run());
             auto.addView(autoBtn);
         }
+
+        // ---- V5.0 AI Butler 2.0 ----
+        new AiButler2Ui(activity, onAutoShop).build(root);
 
         // ---- quick diagnosis ----
         LinearLayout quick = UiKit.card(activity, root, "快捷诊断");
@@ -152,7 +155,7 @@ public final class AiWorkspaceUi {
         chatBox = new LinearLayout(activity);
         chatBox.setOrientation(LinearLayout.VERTICAL);
         chatCard.addView(chatBox);
-        addBubble(false, "你好，我是只读诊断管家。点上面的快捷诊断，"
+        addBubble(false, "你好，我是 AI Butler 2.0。点上面的分析/部署计划，或快捷诊断；"
                 + "或直接问我：网站为什么打不开？收款为什么没确认？");
         questionInput = new EditText(activity);
         questionInput.setHint("输入问题，比如：外网为什么打不开");
@@ -229,6 +232,12 @@ public final class AiWorkspaceUi {
         }
         questionInput.setText("");
         addBubble(true, AiWorkspaceCore.sanitizeQuestion(q));
+        if (q.contains("部署") || q.contains("建站") || q.contains("开店")) {
+            addBubble(false, "可以。先点上方「分析当前源码」看报告，"
+                    + "再点「查看部署计划」确认范围，最后「授权并执行计划」。"
+                    + "没有网站时点一键全自动开店上传源码 zip。");
+            return;
+        }
         if (AiWorkspaceCore.asksToExecute(q)) {
             addBubble(false, AiWorkspaceCore.REFUSAL_TEXT);
             return;
