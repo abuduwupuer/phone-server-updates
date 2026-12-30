@@ -170,10 +170,10 @@ public class TestPhoneMoveLan {
         String manifest = new String(Files.readAllBytes(new File(
                 "app/src/main/AndroidManifest.xml").toPath()),
                 "UTF-8");
-        check("version 4.3.0/99",
-                manifest.contains("android:versionName=\"4.3.0\"")
+        check("version 5.0.0/101",
+                manifest.contains("android:versionName=\"5.0.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"99\""));
+                                "android:versionCode=\"101\""));
         check("camera permission declared",
                 manifest.contains("android.permission.CAMERA"));
         check("scan activity declared",
