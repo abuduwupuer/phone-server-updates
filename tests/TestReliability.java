@@ -359,9 +359,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"5.3.1\"")
-                && manifest.contains("android:versionCode=\"106\""),
-                "version 5.3.1/106");
+        check(manifest.contains("android:versionName=\"5.4.0\"")
+                && manifest.contains("android:versionCode=\"107\""),
+                "version 5.4.0/107");
         String payWatch = read(
                 "app/src/main/java/com/phoneserver/app/PayWatch.java");
         check(payWatch.contains("pay_outbox.txt")
