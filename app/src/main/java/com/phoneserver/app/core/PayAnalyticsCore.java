@@ -101,7 +101,7 @@ public final class PayAnalyticsCore {
         if (!enabled) return "收款还没打开，顾客付了钱不会自动确认。";
         if (!accessGranted) return "还没允许 APP 看到账通知，收了钱它也不知道。";
         if (!listenerConnected) return "收款没连上，暂时听不到到账通知。";
-        return "收款正常，顾客付款后会自动确认，不用你管。";
+        return "监听已连接，但还没有收到真实到账测试，暂时不能说收款正常。请测一笔小额到账。";
     }
 
     /** Button under the status line; empty when healthy. */
