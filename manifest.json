@@ -1,17 +1,17 @@
 {
-  "versionCode": 98,
-  "versionName": "4.2.9",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.9/phone-server-debug.apk",
+  "versionCode": 99,
+  "versionName": "4.3.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.9/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.9/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.9/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.9/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.9/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.9/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.0/phone-server-debug.apk"
   ],
-  "sha256": "7f968f8a3235f6b10f9e651960f617ca5c05c4f3cdae461055dd7334befff28a",
+  "sha256": "eb6147f84b403ed1bd19b29b7e0c3236a271ccccac21fbcb69821af5339887b3",
   "size": 127644500,
-  "notes": "AI管家全自动开店：工作台开店向导卡、AI管家卡和AI工作空间新增「一键全自动开店」。上传源码+收款码后管家按顺序自己做：放好网站、自动检测源码PHP版本需求（composer.json/代码写法/报错提示，需>=8.0自动选8.3）并设置、自动启动、自动生成别人能打开的网址、已配固定网址自动同步（没配用免费网址并引导填一次）、收款开通检查（绑商城/密钥/同步收款码/测试回调自动做，通知使用权等系统开关引导一次），进度逐步显示，失败写明原因和下一步；完成后发通知并弹窗给可分享网址（复制/发给别人）。覆盖安装不要卸载，数据保留。",
+  "notes": "PHP 默认版本改为 8.3（8.0 以上）：新站自动用 PHP 8.3，不再被自动降到 7.4；原来卡在 7.3/7.4 的站点升级后自动切到 8.3 一次，之后手动切回旧版会保留。运行环境里 8.3 标为默认。覆盖安装不要卸载，数据保留。",
   "minVersionCode": 40
 }
