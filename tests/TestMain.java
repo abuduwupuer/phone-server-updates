@@ -3133,7 +3133,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"4.2.0\"")
+                                    "android:versionName=\"4.2.1\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -4057,9 +4057,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"4.2.0\"")
+                                    "android:versionName=\"4.2.1\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"89\"")
+                                    "android:versionCode=\"90\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -5875,9 +5875,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"4.2.0\"")
+                            "android:versionName=\"4.2.1\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"89\"")
+                                    "android:versionCode=\"90\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
@@ -6220,9 +6220,11 @@ public class TestMain {
 
         // ---- v2.10.6 share this app; icon redone v2.10.8 ----
         {
-            // v2.10.8 icon: FULL-COLOR opaque aurora tile. Pixel
-            // proof per density: alpha 255 everywhere, most pixels
-            // blue/purple-dominant, ~no green-dominant pixels.
+            // v2.10.8 icon, artwork replaced v4.2.1 with the
+            // user's own image (blue server art + WeChat green
+            // badge ~1.5% of pixels): FULL-COLOR opaque tile.
+            // Pixel proof per density: alpha 255 everywhere, most
+            // pixels blue/purple-dominant, green only the badge.
             // (v2.10.6 claimed a baked tile but pixels were white+
             // transparent; vivo rendered that green.)
             boolean baked = true;
@@ -6254,7 +6256,7 @@ public class TestMain {
                 }
                 boolean ok = opaque == total
                         && bluePurple > total * 9 / 10
-                        && greenDom <= Math.max(2, total / 500)
+                        && greenDom <= Math.max(2, total / 20)
                         && sumB > sumG && sumB > sumR;
                 baked &= ok;
                 iconDetail.append(d).append('=')
