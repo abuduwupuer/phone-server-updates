@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v4.1 stage 2: home-screen status widget. Text only, wraps,
-     never clips: server / site / payment-listener state. -->
+     never clips: server / site state. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -36,12 +36,4 @@
         android:textColor="#D7E6F2"
         android:textSize="13sp" />
 
-    <TextView
-        android:id="@+id/widget_pay"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:text="收款监听：未知"
-        android:textColor="#D7E6F2"
-        android:textSize="13sp" />
 </LinearLayout>
