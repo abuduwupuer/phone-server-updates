@@ -4215,7 +4215,35 @@ public class MainActivity extends Activity {
         }, "phone-move-export").start();
     }
 
+    /** Name/size/type of a picked file, for failure dialogs+log. */
+    private String pickedInfo(Uri uri, File localCopy) {
+        String name = queryDisplayName(uri);
+        long size = localCopy != null && localCopy.isFile()
+                ? localCopy.length() : uriSize(uri);
+        String type = null;
+        try { type = getContentResolver().getType(uri); }
+        catch (Exception ignored) { }
+        StringBuilder sb = new StringBuilder();
+        sb.append("文件：").append(name == null || name.isEmpty()
+                ? "（没名字）" : name);
+        sb.append("\n大小：").append(size > 0
+                ? HttpServerCore.humanSize(size) : "不知道");
+        sb.append("\n类型：").append(type == null || type.isEmpty()
+                ? "文件管理器没报" : type);
+        if (localCopy != null && localCopy.isFile()) {
+            sb.append("\n实际格式：").append(
+                    com.phoneserver.app.core.PhoneMoveCore.kindText(
+                            com.phoneserver.app.core.PhoneMoveCore
+                                    .sniff(localCopy)));
+        }
+        return sb.toString();
+    }
+
     private void handlePhoneMovePicked(Uri uri) {
+        try {
+            getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) { }
         PhoneMoveProgress progress = new PhoneMoveProgress("正在读取搬家包");
         new Thread(() -> {
             File tmp = null;
@@ -4251,27 +4279,42 @@ public class MainActivity extends Activity {
                                 .setView(box)
                                 .setPositiveButton("导入", (d, w) ->
                                         doPhoneMoveImport(pack,
-                                                pwEt.getText().toString()))
+                                                pwEt.getText().toString(),
+                                                pickedInfo(uri, pack)))
                                 .setNegativeButton("取消",
                                         (d, w) -> pack.delete())
                                 .setOnCancelListener(d -> pack.delete())
                                 .show();
                     } else {
-                        doPhoneMoveImport(pack, "");
+                        doPhoneMoveImport(pack, "",
+                                pickedInfo(uri, pack));
                     }
                 });
             } catch (Exception e) {
+                String info = pickedInfo(uri, tmp);
+                try {
+                    AppState.appendLog(this, "搬家导入失败（读取文件"
+                            + "这一步）：" + info.replace('\n', ' ')
+                            + "；" + e);
+                } catch (Exception ignored) { }
                 if (tmp != null) tmp.delete();
                 runOnUiThread(() -> {
                     progress.dismiss();
-                    if (alive()) UiKit.toast(this,
-                            ErrorCore.plain("读搬家包失败", e));
+                    if (!alive()) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("搬家包读不了")
+                            .setMessage(info
+                                    + "\n卡在哪一步：读取文件\n\n"
+                                    + ErrorCore.plain("没成功", e))
+                            .setPositiveButton("知道了", null)
+                            .show();
                 });
             }
         }, "phone-move-pick").start();
     }
 
-    private void doPhoneMoveImport(File pack, String password) {
+    private void doPhoneMoveImport(File pack, String password,
+                                   String info) {
         PhoneMoveProgress progress = new PhoneMoveProgress("正在导入搬家包");
         new Thread(() -> {
             try {
@@ -4331,13 +4374,21 @@ public class MainActivity extends Activity {
                             .show();
                 });
             } catch (Exception e) {
+                try {
+                    AppState.appendLog(this, "搬家导入失败："
+                            + info.replace('\n', ' ') + "；" + e);
+                } catch (Exception ignored) { }
                 runOnUiThread(() -> {
                     progress.dismiss();
                     pack.delete();
                     if (!alive()) return;
                     new AlertDialog.Builder(this)
                             .setTitle("搬家包导入不了")
-                            .setMessage(ErrorCore.plain("没成功", e))
+                            .setMessage(info + "\n\n"
+                                    + ErrorCore.plain("没成功", e)
+                                    + "\n\n现在的数据没有动。"
+                                    + "把这个弹窗截图发我，"
+                                    + "我照着上面写的原因修。")
                             .setPositiveButton("知道了", null)
                             .show();
                 });
@@ -7092,6 +7143,33 @@ public class MainActivity extends Activity {
                 }
                 String pickError = EasyCore.zipPickError(displayName,
                         java.util.Arrays.copyOf(head, headLen));
+                // A move pack picked here used to be extracted as
+                // a "site" and fail with a generic 处理不了 after
+                // copying 100+ MB. Recognise it up front and
+                // point at the right entry instead.
+                try (InputStream sin = getContentResolver()
+                        .openInputStream(uri)) {
+                    if (sin != null) {
+                        String kind = com.phoneserver.app.core
+                                .PhoneMoveCore.sniffStream(sin);
+                        String route = com.phoneserver.app.core
+                                .PhoneMoveCore.kindRouteText(kind);
+                        if (!route.isEmpty()) {
+                            throw new IllegalArgumentException(
+                                    "「" + displayName + "」"
+                                            + route);
+                        }
+                        if (pickError == null
+                                && com.phoneserver.app.core
+                                        .PhoneMoveCore
+                                        .KIND_NOT_ZIP.equals(kind)) {
+                            pickError = EasyCore.zipPickError(
+                                    displayName, new byte[4]);
+                        }
+                    }
+                } catch (IllegalArgumentException e) {
+                    throw e;
+                } catch (Exception ignored) { }
                 if (pickError != null) {
                     throw new IllegalArgumentException(pickError);
                 }
@@ -7600,6 +7678,16 @@ showTab(EasyCore.TAB_HOME);
         AlertDialog progress = loadingDialog("正在检查备份文件…", 120_000);
         new Thread(() -> {
             try {
+                String kind = com.phoneserver.app.core.PhoneMoveCore
+                        .sniff(backupZip);
+                String route = com.phoneserver.app.core.PhoneMoveCore
+                        .kindRouteText(kind);
+                if (com.phoneserver.app.core.PhoneMoveCore
+                        .KIND_MOVE_ZIP.equals(kind)
+                        || com.phoneserver.app.core.PhoneMoveCore
+                                .KIND_MOVE_ENCRYPTED.equals(kind)) {
+                    throw new java.io.IOException(route);
+                }
                 BackupCore.Preview pv = BackupCore.inspect(backupZip);
                 enrichPreview(backupZip, pv);
                 runOnUiThread(() -> {
