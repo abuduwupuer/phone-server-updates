@@ -353,6 +353,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        UiKit.language(this);
         UiKit.applyAppTheme(this);
         installCrashLogger();
         LegacyCleanup.runOnce(this);
@@ -2241,6 +2242,10 @@ public class MainActivity extends Activity {
                                                             .STATE_RUNNING
                                             : UiKit.ServerVisualView
                                                     .STATE_STOPPED);
+            heroVisual.setNetwork(
+                    ServerService.tunnelState()
+                            == ServerService.TunnelState.ON,
+                    ServerService.tunnelLatencyMs());
             updateHeroSiteIcon(site);
         }
         if (heroStateText != null) {
@@ -4661,6 +4666,26 @@ public class MainActivity extends Activity {
             themeRow.addView(b);
         }
         card.addView(themeRow);
+        TextView langTitle = UiKit.label(this, "语言", 14, true,
+                UiKit.textPrimary(this));
+        langTitle.setPadding(0, dp(14), 0, 0);
+        card.addView(langTitle);
+        LinearLayout langRow = UiKit.row(this);
+        String curLang = UiKit.language(this);
+        for (int i = 0; i < com.phoneserver.app.core.I18nCore.CODES.length; i++) {
+            final String code = com.phoneserver.app.core.I18nCore.CODES[i];
+            Button b = UiKit.smallButton(this,
+                    com.phoneserver.app.core.I18nCore.LABELS[i]);
+            UiKit.setChipSelected(this, b, code.equals(curLang));
+            b.setOnClickListener(v -> {
+                if (code.equals(UiKit.language(this))) return;
+                UiKit.setLanguage(this, code);
+                UiKit.toast(this, "语言已切换。");
+                recreate();
+            });
+            langRow.addView(b);
+        }
+        card.addView(langRow);
         TextView accentTitle = UiKit.label(this, "强调色", 14, true,
                 UiKit.textPrimary(this));
         accentTitle.setPadding(0, dp(14), 0, 0);
