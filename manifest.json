@@ -1,17 +1,17 @@
 {
-  "versionCode": 100,
-  "versionName": "4.3.1",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
+  "versionCode": 101,
+  "versionName": "5.0.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.3.1/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.0.0/phone-server-debug.apk"
   ],
-  "sha256": "b6bfc420cc4b971dc10f8cb35b5b1c8c3c56d2a8867933e1620c2b645a0508c5",
-  "size": 127644500,
-  "notes": "修商城外网链接写死本机地址，底部导航样式恢复，隧道断开自动恢复",
-  "minVersionCode": 0
+  "sha256": "db88bf189f4fdedc1dae487f9bd2813acffbd1249e891a29e4043c42b17f1f21",
+  "size": 127660884,
+  "notes": "V5.0 AI Butler 2.0：首次手动/AI配置向导、源码分析、部署计划授权执行、工具注册风险审计、数据库自动部署、域名收款诊断、巡检运维设置。覆盖安装，不要卸载。",
+  "minVersionCode": 40
 }
