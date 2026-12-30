@@ -2318,22 +2318,37 @@ public class MainActivity extends Activity {
                 && !lastErr.isEmpty();
         boolean publicFailed = step == EasyCore.Step.PUBLIC_FAILED;
         if (heroVisual != null) {
+            // v4.2.8: hologram bound to the real phase --
+            // starting wakes up, stopping decelerates, a failed
+            // start never shows the running animation.
             heroVisual.setState(failed || publicFailed
                     ? UiKit.ServerVisualView.STATE_ERROR
-                    : running
-                            ? ServerService.tunnelState()
-                                    == ServerService.TunnelState
-                                            .CONNECTING
+                    : ServerService.isStopping()
+                            ? UiKit.ServerVisualView.STATE_STOPPING
+                            : ServerService.isStarting()
                                     ? UiKit.ServerVisualView
-                                            .STATE_CONNECTING
-                                    : UiKit.ServerVisualView
-                                            .STATE_RUNNING
-                            : UiKit.ServerVisualView.STATE_STOPPED);
+                                            .STATE_STARTING
+                                    : running
+                                            ? ServerService
+                                                    .tunnelState()
+                                                    == ServerService
+                                                            .TunnelState
+                                                            .CONNECTING
+                                                    ? UiKit
+                                                            .ServerVisualView
+                                                            .STATE_CONNECTING
+                                                    : UiKit
+                                                            .ServerVisualView
+                                                            .STATE_RUNNING
+                                            : UiKit.ServerVisualView
+                                                    .STATE_STOPPED);
             updateHeroSiteIcon(site);
         }
         if (heroStateText != null) {
             UiKit.setTextIfChanged(heroStateText, failed
                     ? "启动失败" : publicFailed ? "公网没开起来"
+                    : ServerService.isStopping() ? "停止中"
+                    : ServerService.isStarting() ? "启动中"
                     : running ? "运行中"
                     : noSite ? "还没有网站" : "已停止");
         }
@@ -2348,7 +2363,9 @@ public class MainActivity extends Activity {
         if (heroStartBtn != null) {
             UiKit.setTextIfChanged(heroStartBtn,
                     running ? "已启动" : "启动");
-            heroStartBtn.setEnabled(!running && !noSite);
+            heroStartBtn.setEnabled(!running && !noSite
+                    && !ServerService.isStarting()
+                    && !ServerService.isStopping());
         }
         if (heroStopBtn != null) {
             heroStopBtn.setEnabled(running);
