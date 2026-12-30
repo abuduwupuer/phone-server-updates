@@ -93,14 +93,14 @@ public final class AccountUi {
         plateLp.gravity = Gravity.CENTER_HORIZONTAL;
         plate.setLayoutParams(plateLp);
         ImageView logo = UiKit.logoView(activity, 92);
-        logo.setContentDescription("手机服务器图标");
+        logo.setContentDescription("VEYR 图标");
         FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(
                 dp(92), dp(92), Gravity.CENTER);
         logo.setLayoutParams(logoLp);
         plate.addView(logo);
         root.addView(plate);
 
-        TextView title = UiKit.label(activity, "手机服务器", 20, true,
+        TextView title = UiKit.label(activity, "VEYR", 20, true,
                 UiKit.textPrimary(activity));
         title.setGravity(Gravity.CENTER);
         title.setSingleLine(false);
@@ -341,7 +341,7 @@ public final class AccountUi {
         if (fpPrompting || activity.isFinishing()) return;
         fpPrompting = true;
         BiometricLock.prompt(activity, "指纹解锁",
-                "按一下指纹打开手机服务器，不行就点「用密码」",
+                "按一下指纹打开 VEYR，不行就点「用密码」",
                 new BiometricLock.Callback() {
                     @Override public void onSuccess() {
                         fpPrompting = false;
