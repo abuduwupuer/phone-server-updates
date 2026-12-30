@@ -23,6 +23,19 @@ public final class PayWatchService extends NotificationListenerService {
         // Also flushes the outbox: receipts persisted while the
         // listener was disconnected get delivered now.
         PayWatch.noteListenerConnected(this);
+        // v5.1.1: a receipt posted while the listener was dead
+        // (vivo kills it in background) never fired
+        // onNotificationPosted. Scan still-active notifications
+        // and enqueue any missed receipt; event ids dedupe.
+        try {
+            StatusBarNotification[] active =
+                    getActiveNotifications();
+            if (active != null) {
+                for (StatusBarNotification sbn : active) {
+                    onNotificationPosted(sbn);
+                }
+            }
+        } catch (Throwable ignored) { }
     }
 
     @Override
@@ -65,6 +78,17 @@ public final class PayWatchService extends NotificationListenerService {
             }
             String sub = charSeq(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
             if (!sub.isEmpty()) text.append(' ').append(sub);
+            // v5.1.1: amount sometimes only in big title / info /
+            // ticker on some ROMs.
+            String bt = charSeq(ex.getCharSequence(
+                    Notification.EXTRA_TITLE_BIG));
+            if (!bt.isEmpty()) text.append(' ').append(bt);
+            String info = charSeq(ex.getCharSequence(
+                    Notification.EXTRA_INFO_TEXT));
+            if (!info.isEmpty()) text.append(' ').append(info);
+            if (n.tickerText != null) {
+                text.append(' ').append(n.tickerText);
+            }
             CharSequence[] lines =
                     ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
             if (lines != null) {
