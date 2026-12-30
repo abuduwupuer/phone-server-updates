@@ -411,6 +411,10 @@ public final class PayWatch {
             tmp.delete();
         }
         syncToBoundSite(ctx);
+        // v5.3.0 一体化: uploading the QR is the last manual
+        // step - auto-bind the site and auto-fill its payment
+        // channels in the background.
+        PayAuto.runAsync(ctx);
         return null;
     }
 
