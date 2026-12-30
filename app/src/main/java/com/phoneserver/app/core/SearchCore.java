@@ -8,9 +8,9 @@ import java.util.Locale;
  * v4.1 stage 2: global search + notification centre (pure Java).
  *
  * Search indexes what the user actually has — sites, domains,
- * databases, payment orders, log lines and settings entries —
- * and ranks exact/prefix matches first. The notification centre
- * unifies real events (server/site/payment anomalies, backup
+ * databases, log lines and settings entries — and ranks
+ * exact/prefix matches first. The notification centre
+ * unifies real events (server/site anomalies, backup
  * failures, network/channel drops, security warnings) from the
  * persisted history plus current-state alerts, de-duplicated,
  * with read state. Nothing here invents entries.
@@ -22,7 +22,6 @@ public final class SearchCore {
     public static final String CAT_SITE = "网站";
     public static final String CAT_DOMAIN = "域名";
     public static final String CAT_DATABASE = "数据库";
-    public static final String CAT_ORDER = "收款订单";
     public static final String CAT_LOG = "日志";
     public static final String CAT_SETTING = "设置";
 
@@ -87,7 +86,6 @@ public final class SearchCore {
                 {"固定域名与外网", "网站 → 域名", "sites-domain"},
                 {"数据库管理", "网站 → 数据库", "sites-db"},
                 {"整站备份与恢复", "网站 → 备份", "sites-backup"},
-                {"收款中心与开通检查", "收款页", "pay"},
                 {"AI 工作空间", "工作台 → AI 智能管家", "ai"},
                 {"能力中心（定时/WebDAV/告警等）", "工作台入口", "capability"},
                 {"监控与运行环境", "监控 → 运行环境", "monitor-runtime"},
@@ -105,7 +103,6 @@ public final class SearchCore {
 
     public static final String N_SERVER = "服务器";
     public static final String N_SITE = "网站";
-    public static final String N_PAY = "收款异常";
     public static final String N_BACKUP = "备份失败";
     public static final String N_NETWORK = "网络中断";
     public static final String N_SECURITY = "安全警告";
@@ -120,7 +117,7 @@ public final class SearchCore {
 
     /**
      * Build notices from persisted history lines. Only anomaly-
-     * class events become notices (visits/normal pay stay out).
+     * class events become notices (plain visits stay out).
      * Newest first, de-duplicated by type+minute+detail.
      */
     public static List<Notice> noticesFromHistory(
@@ -159,8 +156,6 @@ public final class SearchCore {
         String d = detail == null ? "" : detail;
         if (HistoryCore.ANOMALY.equals(type)) {
             if (d.contains("备份")) return N_BACKUP;
-            if (d.contains("收款") || d.contains("回调")
-                    || d.contains("发卡")) return N_PAY;
             if (d.contains("通道") || d.contains("外网")
                     || d.contains("网络") || d.contains("额度")) {
                 return N_NETWORK;
@@ -182,15 +177,10 @@ public final class SearchCore {
                 && d.contains("失败")) {
             return N_BACKUP;
         }
-        if (HistoryCore.PAY.equals(type)
-                && (d.contains("失败") || d.contains("待人工")
-                        || d.contains("异常"))) {
-            return N_PAY;
-        }
         return null;
     }
 
-    /** Current-state alert (e.g. pay manual waiting now). */
+    /** Current-state alert (e.g. tunnel down right now). */
     public static Notice currentAlert(String category, String title,
                                       long nowMs) {
         Notice n = new Notice();
