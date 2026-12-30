@@ -14,6 +14,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.phoneserver.app.core.AiButler2Core;
+import com.phoneserver.app.core.AiEditCore;
 import com.phoneserver.app.core.AiDiagCore;
 import com.phoneserver.app.core.SiteStore;
 
@@ -40,9 +41,15 @@ import java.util.Map;
 public final class AiButler2Ui {
     private final Activity activity;
     private final Runnable onAutoShop;
-    private TextView statusBox, reportBox, auditBox;
+    private TextView statusBox, reportBox, auditBox, editPreviewBox;
+    private EditText editRequirement;
     private AiButler2Core.Analysis lastAnalysis;
+    private AiEditCore.Proposal pendingProposal;
+    private String pendingSiteId = "";
     private boolean busy;
+    static final String PREF_EDIT_BACKUP = "ai_edit_last_backup";
+    static final String PREF_EDIT_FILES = "ai_edit_last_files";
+    static final String PREF_EDIT_SITE = "ai_edit_last_site";
 
     static final String PREF_SETUP_DONE = "ai_butler2_setup_done";
     static final String PREF_AUDIT = "ai_butler2_audit";
@@ -79,6 +86,29 @@ public final class AiButler2Ui {
                 + "回调与风险，再生成部署计划。上传新源码用上面的一键全自动开店。", 13, true);
         reportBox.setPadding(0, dp(8), 0, 0);
         card.addView(reportBox);
+
+        LinearLayout edit = UiKit.card(activity, root,
+                "AI 编辑源码（改功能 / 设计 / 收款）");
+        edit.addView(label("用一句话说需求，管家用你接入的 AI 改当前网站源码："
+                + "先生成预览，你确认后才应用；应用前整站备份+逐文件留底，"
+                + "应用后测首页，可一键回滚。含密钥的配置文件不会发给 AI，"
+                + "也不会让 AI 改。", 12.5f, true));
+        editRequirement = new EditText(activity);
+        editRequirement.setHint("例如：首页改成深色玻璃风；收款页加微信/支付宝切换；"
+                + "商品卡片加库存显示");
+        editRequirement.setSingleLine(false);
+        editRequirement.setMinLines(2);
+        UiKit.styleInput(activity, editRequirement);
+        edit.addView(editRequirement);
+        LinearLayout erow = UiKit.row(activity);
+        erow.addView(btn("生成改动预览", v -> generateEdit()));
+        erow.addView(btn("确认应用改动", v -> confirmApplyEdit()));
+        erow.addView(btn("回滚上次改动", v -> confirmRollback()));
+        edit.addView(erow);
+        editPreviewBox = label("还没有改动预览。先在上面写需求，点「生成改动预览」。",
+                12.5f, true);
+        editPreviewBox.setPadding(0, dp(8), 0, 0);
+        edit.addView(editPreviewBox);
 
         LinearLayout tools = UiKit.card(activity, root, "工具注册中心（风险分级）");
         StringBuilder tb = new StringBuilder();
@@ -405,6 +435,359 @@ public final class AiButler2Ui {
         StringBuilder s = new StringBuilder();
         for (int i = 0; i < 24; i++) s.append(chars.charAt(rnd.nextInt(chars.length())));
         return s.toString();
+    }
+
+    // ---- V5.1 AI source editing: preview -> confirm -> backup ->
+    // apply -> test -> rollback ----
+    private void generateEdit() {
+        if (busy) { UiKit.toast(activity, "管家正在忙，稍等。"); return; }
+        String req = editRequirement.getText().toString().trim();
+        if (req.isEmpty()) {
+            UiKit.toast(activity, "先写一句需求，例如：首页改深色、收款页加切换。");
+            return;
+        }
+        if (!AiButlerUi.enabled(activity)) {
+            editPreviewBox.setText("还没接入你的 AI。点上面「AI 配置向导」"
+                + "填 API 地址、模型和密钥并保存，再回来生成预览。"
+                + "没接入 AI 时管家不会乱改源码。");
+            return;
+        }
+        String rawUrl = AppState.safeString(activity, AiButlerUi.PREF_URL, "");
+        String urlErr = AiDiagCore.apiUrlError(rawUrl);
+        if (!urlErr.isEmpty()) { editPreviewBox.setText(urlErr); return; }
+        int budget = AppState.safeInt(activity, PREF_BUDGET, 0);
+        int used = AppState.safeInt(activity, PREF_USED, 0);
+        if (AiButler2Core.budgetExceeded(used, budget)) {
+            editPreviewBox.setText("AI 调用已达到你设的预算（" + budget
+                + " 次），这次没联网。可在运维设置里调整预算。");
+            return;
+        }
+        busy = true;
+        pendingProposal = null;
+        editPreviewBox.setText("正在读当前网站源码并请你的 AI 生成改动…"
+            + "（只生成预览，不会动文件）");
+        new Thread(() -> {
+            long t0 = System.currentTimeMillis();
+            AiButler2Core.Result r = new AiButler2Core.Result();
+            r.toolId = "code.edit_preview"; r.risk = AiButler2Core.Risk.LOW;
+            try {
+                SiteStore.Site site = store().loadSite(
+                        AppState.currentSiteId(activity));
+                if (site == null) throw new Exception("还没有网站，先上传源码 zip");
+                List<String> allPaths = new ArrayList<>();
+                Map<String, String> candidates = new HashMap<>();
+                Map<String, String> current = new HashMap<>();
+                collectEditCandidates(site.filesDir, site.filesDir,
+                        allPaths, candidates, current, new int[]{0});
+                List<String> excluded = new ArrayList<>();
+                Map<String, String> picked = AiEditCore.pickPromptFiles(
+                        candidates, req, excluded);
+                String prompt = AiEditCore.buildEditPrompt(req, allPaths, picked);
+                String aiText = callAiForEdit(rawUrl, prompt);
+                AiEditCore.Proposal proposal =
+                        AiEditCore.parseProposal(aiText, current);
+                pendingProposal = proposal.ok() ? proposal : null;
+                pendingSiteId = site.id;
+                r.success = proposal.ok();
+                r.result = proposal.ok()
+                    ? "生成预览：" + proposal.edits.size() + " 个文件待确认"
+                    : "预览未生成：" + String.join("；", proposal.errors);
+                if (!proposal.ok()) r.error = r.result;
+                StringBuilder text = new StringBuilder(
+                        AiEditCore.previewText(proposal));
+                if (!excluded.isEmpty())
+                    text.append("\n\n含密钥样内容、没发给 AI 的文件：")
+                        .append(String.join("、", excluded));
+                if (proposal.ok())
+                    text.append("\n\n看清上面文件和提醒后，点「确认应用改动」。");
+                post(() -> editPreviewBox.setText(text.toString()));
+            } catch (Exception e) {
+                r.error = String.valueOf(e.getMessage());
+                post(() -> editPreviewBox.setText("生成预览失败：" + e.getMessage()
+                    + "。文件没动，可检查 AI 配置/网络后重试。"));
+            }
+            r.executionMs = System.currentTimeMillis() - t0;
+            audit(activity, r);
+            busy = false;
+            post(this::refreshAudit);
+        }, "ai-edit-gen").start();
+    }
+
+    private void collectEditCandidates(File root, File dir,
+            List<String> allPaths, Map<String, String> candidates,
+            Map<String, String> current, int[] count) {
+        File[] fs = dir.listFiles();
+        if (fs == null) return;
+        for (File f : fs) {
+            if (count[0]++ > 20000) return;
+            String rel = root.toURI().relativize(f.toURI()).getPath();
+            if (rel.endsWith("/")) rel = rel.substring(0, rel.length() - 1);
+            if (f.isDirectory()) {
+                collectEditCandidates(root, f, allPaths, candidates,
+                        current, count);
+            } else {
+                allPaths.add(rel);
+                if (!AiEditCore.pathError(rel).isEmpty()) continue;
+                if (f.length() > AiEditCore.MAX_FILE_CHARS) continue;
+                try {
+                    String text = new String(Files.readAllBytes(f.toPath()),
+                            StandardCharsets.UTF_8);
+                    if (text.indexOf('\0') >= 0) continue;
+                    current.put(rel, text.endsWith("\n") ? text : text + "\n");
+                    if (f.length() <= AiEditCore.MAX_PROMPT_FILE_CHARS)
+                        candidates.put(rel, text);
+                } catch (Exception ignored) { }
+            }
+        }
+    }
+
+    private String callAiForEdit(String rawUrl, String prompt) throws Exception {
+        String url = AiDiagCore.normalizeApiUrl(rawUrl);
+        String model = AppState.safeString(activity, AiButlerUi.PREF_MODEL, "");
+        String key = SecureStore.get(activity, SecureStore.AI_BUTLER_KEY);
+        String body = AiEditCore.buildEditRequestJson(model, prompt);
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(120000);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("Content-Type",
+                    "application/json; charset=utf-8");
+            if (key != null && !key.isEmpty())
+                conn.setRequestProperty("Authorization", "Bearer " + key);
+            int used = AppState.safeInt(activity, PREF_USED, 0);
+            AppState.prefs(activity).edit().putInt(PREF_USED, used + 1).apply();
+            try (OutputStream out = conn.getOutputStream()) {
+                out.write(body.getBytes(StandardCharsets.UTF_8));
+            }
+            int code = conn.getResponseCode();
+            java.io.InputStream in = code >= 200 && code < 300
+                    ? conn.getInputStream() : conn.getErrorStream();
+            String resp = "";
+            if (in != null) {
+                java.io.ByteArrayOutputStream bos =
+                        new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) {
+                    bos.write(buf, 0, n);
+                    if (bos.size() > 2 * 1024 * 1024) break;
+                }
+                resp = bos.toString(StandardCharsets.UTF_8.name());
+            }
+            if (code < 200 || code >= 300)
+                throw new Exception("AI 接口返回 " + code
+                    + (code == 401 || code == 403 ? "（密钥不对或没权限）"
+                    : code == 404 ? "（地址或模型名不对）"
+                    : code == 429 ? "（限流/额度不足）" : ""));
+            String text = AiEditCore.parseEditResponse(resp);
+            if (text.isEmpty())
+                throw new Exception("AI 返回看不懂，接口可能不是 OpenAI 兼容格式");
+            return text;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private void confirmApplyEdit() {
+        if (pendingProposal == null || !pendingProposal.ok()) {
+            UiKit.toast(activity, "先生成改动预览，看清后再应用。");
+            return;
+        }
+        new AlertDialog.Builder(activity)
+            .setTitle("确认应用 AI 改动？")
+            .setMessage(AiEditCore.previewText(pendingProposal)
+                + "\n\n确认后先整站备份，再逐文件留底并应用，"
+                + "然后测首页；改前正常、改后 500 会自动回滚。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("确认应用", (d, w) -> applyEdit())
+            .show();
+    }
+
+    private void applyEdit() {
+        if (busy) { UiKit.toast(activity, "管家正在忙，稍等。"); return; }
+        final AiEditCore.Proposal proposal = pendingProposal;
+        if (proposal == null) return;
+        busy = true;
+        editPreviewBox.setText("正在备份并应用改动…");
+        new Thread(() -> {
+            long t0 = System.currentTimeMillis();
+            AiButler2Core.Result r = new AiButler2Core.Result();
+            r.toolId = "code.edit_apply"; r.risk = AiButler2Core.Risk.MEDIUM;
+            StringBuilder log = new StringBuilder();
+            try {
+                SiteStore store = store();
+                SiteStore.Site site = store.loadSite(
+                        AppState.currentSiteId(activity));
+                if (site == null) throw new Exception("当前网站不存在");
+                if (!site.id.equals(pendingSiteId))
+                    throw new Exception("当前网站已切换，预览作废，请重新生成");
+                int beforeCode = homeCodeQuiet();
+                // 1) whole-site snapshot backup first
+                try {
+                    BackupManager.createSnapshot(activity, store, site,
+                            "AI 编辑源码前");
+                    log.append("整站备份完成。\n");
+                } catch (Exception e) {
+                    throw new Exception("整站备份失败，已停止应用：" + e.getMessage());
+                }
+                // 2) per-file backup outside the web root
+                File backupDir = new File(site.filesDir.getParentFile(),
+                        "ai-edit-backups/" + System.currentTimeMillis());
+                List<String> touched = new ArrayList<>();
+                for (AiEditCore.Edit e : proposal.edits) {
+                    File target = new File(site.filesDir, e.path);
+                    String canonRoot = site.filesDir.getCanonicalPath();
+                    if (!target.getCanonicalPath().startsWith(canonRoot))
+                        throw new Exception("路径越界，已停止：" + e.path);
+                    if (target.isFile()) {
+                        File bak = new File(backupDir, e.path);
+                        bak.getParentFile().mkdirs();
+                        Files.copy(target.toPath(), bak.toPath());
+                    }
+                    touched.add((target.isFile() ? "M:" : "N:") + e.path);
+                }
+                // 3) atomic write each file
+                for (AiEditCore.Edit e : proposal.edits) {
+                    File target = new File(site.filesDir, e.path);
+                    target.getParentFile().mkdirs();
+                    File tmp = new File(target.getParentFile(),
+                            target.getName() + ".ai-edit.tmp");
+                    Files.write(tmp.toPath(),
+                            e.content.getBytes(StandardCharsets.UTF_8));
+                    if (!tmp.renameTo(target)) {
+                        Files.write(target.toPath(),
+                                e.content.getBytes(StandardCharsets.UTF_8));
+                        tmp.delete();
+                    }
+                    r.affectedFiles.add(e.path);
+                    log.append(e.isNew ? "新建 " : "已改 ").append(e.path)
+                       .append("\n");
+                }
+                AppState.prefs(activity).edit()
+                    .putString(PREF_EDIT_BACKUP, backupDir.getAbsolutePath())
+                    .putString(PREF_EDIT_FILES, String.join("\n", touched))
+                    .putString(PREF_EDIT_SITE, site.id).apply();
+                // 4) test home; auto-rollback on new 500
+                int afterCode = homeCodeQuiet();
+                if (beforeCode > 0 && beforeCode < 400 && afterCode >= 500) {
+                    String rb = rollbackFiles(site, backupDir, touched);
+                    r.error = "应用后首页 HTTP " + afterCode
+                        + "（改前 " + beforeCode + "），已自动回滚。" + rb;
+                    log.append(r.error);
+                } else {
+                    r.success = true;
+                    r.result = "已应用 " + proposal.edits.size() + " 个文件"
+                        + (afterCode > 0 ? "，首页 HTTP " + afterCode
+                        : "，服务器未运行未测首页，启动后请打开网站确认");
+                    log.append(r.result)
+                       .append("\n不满意点「回滚上次改动」可恢复。")
+                       .append("\n涉及收款时请真付一笔小额测试。");
+                }
+                pendingProposal = null;
+            } catch (Exception e) {
+                r.error = String.valueOf(e.getMessage());
+                log.append("应用失败：").append(e.getMessage());
+            }
+            r.executionMs = System.currentTimeMillis() - t0;
+            audit(activity, r);
+            busy = false;
+            post(() -> { editPreviewBox.setText(log.toString().trim());
+                    refreshAudit(); refreshStatus(); });
+        }, "ai-edit-apply").start();
+    }
+
+    private int homeCodeQuiet() {
+        if (!ServerService.isRunning()) return 0;
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(
+                    "http://127.0.0.1:" + AppState.port(activity) + "/")
+                    .openConnection();
+            c.setConnectTimeout(5000); c.setReadTimeout(8000);
+            c.setInstanceFollowRedirects(false);
+            int code = c.getResponseCode();
+            c.disconnect();
+            return code;
+        } catch (Exception e) { return 0; }
+    }
+
+    private String rollbackFiles(SiteStore.Site site, File backupDir,
+            List<String> touched) {
+        int restored = 0, removed = 0;
+        for (String item : touched) {
+            boolean isNew = item.startsWith("N:");
+            String path = item.substring(2);
+            try {
+                File target = new File(site.filesDir, path);
+                if (isNew) {
+                    if (target.delete()) removed++;
+                } else {
+                    File bak = new File(backupDir, path);
+                    if (bak.isFile()) {
+                        target.getParentFile().mkdirs();
+                        Files.copy(bak.toPath(), target.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        restored++;
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+        return "恢复 " + restored + " 个文件，删除新建 " + removed + " 个。";
+    }
+
+    private void confirmRollback() {
+        String backup = AppState.safeString(activity, PREF_EDIT_BACKUP, "");
+        String files = AppState.safeString(activity, PREF_EDIT_FILES, "");
+        if (backup.isEmpty() || files.isEmpty()) {
+            UiKit.toast(activity, "还没有可回滚的 AI 改动。");
+            return;
+        }
+        new AlertDialog.Builder(activity)
+            .setTitle("回滚上次 AI 改动？")
+            .setMessage("将恢复这些文件到改动前：\n" + files.replace("M:", "恢复 ")
+                .replace("N:", "删除新建 "))
+            .setNegativeButton("取消", null)
+            .setPositiveButton("回滚", (d, w) -> doRollback())
+            .show();
+    }
+
+    private void doRollback() {
+        if (busy) { UiKit.toast(activity, "管家正在忙，稍等。"); return; }
+        busy = true;
+        new Thread(() -> {
+            long t0 = System.currentTimeMillis();
+            AiButler2Core.Result r = new AiButler2Core.Result();
+            r.toolId = "code.edit_rollback"; r.risk = AiButler2Core.Risk.MEDIUM;
+            try {
+                SiteStore.Site site = store().loadSite(
+                        AppState.safeString(activity, PREF_EDIT_SITE, ""));
+                if (site == null) throw new Exception("原网站不存在，无法回滚");
+                File backupDir = new File(AppState.safeString(
+                        activity, PREF_EDIT_BACKUP, ""));
+                List<String> touched = new ArrayList<>();
+                for (String line : AppState.safeString(
+                        activity, PREF_EDIT_FILES, "").split("\n"))
+                    if (!line.trim().isEmpty()) touched.add(line.trim());
+                String msg = rollbackFiles(site, backupDir, touched);
+                int code = homeCodeQuiet();
+                r.success = true;
+                r.result = "已回滚。" + msg
+                    + (code > 0 ? "首页 HTTP " + code : "");
+                AppState.prefs(activity).edit()
+                    .putString(PREF_EDIT_BACKUP, "")
+                    .putString(PREF_EDIT_FILES, "").apply();
+                post(() -> editPreviewBox.setText(r.result));
+            } catch (Exception e) {
+                r.error = String.valueOf(e.getMessage());
+                post(() -> editPreviewBox.setText("回滚失败：" + e.getMessage()));
+            }
+            r.executionMs = System.currentTimeMillis() - t0;
+            audit(activity, r);
+            busy = false;
+            post(this::refreshAudit);
+        }, "ai-edit-rollback").start();
     }
 
     private void runTool(String toolId) {
