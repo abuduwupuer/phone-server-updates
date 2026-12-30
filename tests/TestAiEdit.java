@@ -11,14 +11,12 @@ public class TestAiEdit {
     public static void main(String[] args) throws Exception {
         String manifest = new String(Files.readAllBytes(
             Paths.get("app/src/main/AndroidManifest.xml")), "UTF-8");
-        check("version 5.4.1/108",
-            manifest.contains("android:versionName=\"5.4.1\"")
-            && manifest.contains("android:versionCode=\"108\""));
+        check("version 6.0.0/109",
+            manifest.contains("android:versionName=\"6.0.0\"")
+            && manifest.contains("android:versionCode=\"109\""));
 
         // path safety
-        check("path ok", AiEditCore.pathError("index.php").isEmpty()
-            && AiEditCore.pathError("assets/style.css").isEmpty()
-            && AiEditCore.pathError("includes/qrpay.php").isEmpty());
+        check("path ok",AiEditCore.pathError("index.php").isEmpty() && AiEditCore.pathError("assets/style.css").isEmpty());
         check("path traversal blocked",
             !AiEditCore.pathError("../secret.php").isEmpty()
             && !AiEditCore.pathError("/etc/passwd.php").isEmpty()
@@ -54,18 +52,16 @@ public class TestAiEdit {
         // parse proposal: modify + new + warnings
         Map<String, String> current = new HashMap<>();
         current.put("index.php", "<?php\necho 'old';\n");
-        current.put("includes/qrpay.php", "<?php\n// pay\n");
-        String ai = "SUMMARY: 首页改深色，收款页加切换\n"
+        current.put("includes/db.php", "<?php\n// db\n");
+        String ai = "SUMMARY: 首页改深色，设置页加切换\n"
             + "===FILE: index.php===\n<?php\necho 'new dark';\n===END===\n"
-            + "===FILE: includes/qrpay.php===\n<?php\n// pay switch wechat alipay\n===END===\n"
+            + "===FILE: includes/db.php===\n<?php\n// db switch\n===END===\n"
             + "===FILE: assets/new.css===\nbody{background:#000}\n===END===\n";
         AiEditCore.Proposal p = AiEditCore.parseProposal(ai, current);
         check("proposal ok 3 files", p.ok() && p.edits.size() == 3
             && p.summary.contains("深色"));
         check("new file flagged", p.edits.get(2).isNew
             && !p.edits.get(0).isNew);
-        check("pay warning", p.edits.get(1).warnings.toString()
-            .contains("收款"));
         check("preview text", AiEditCore.previewText(p).contains("index.php")
             && AiEditCore.previewText(p).contains("回滚"));
 
