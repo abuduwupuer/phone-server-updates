@@ -5,20 +5,6 @@
     <shortcut
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutId="pay"
-        android:shortcutShortLabel="@string/shortcut_pay"
-        android:shortcutLongLabel="@string/shortcut_pay_long">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="com.phoneserver.app"
-            android:targetClass="com.phoneserver.app.MainActivity">
-            <extra android:name="open_page" android:value="pay" />
-        </intent>
-        <categories android:name="android.shortcut.conversation" />
-    </shortcut>
-    <shortcut
-        android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
         android:shortcutId="ai"
         android:shortcutShortLabel="@string/shortcut_ai"
         android:shortcutLongLabel="@string/shortcut_ai_long">
@@ -40,7 +26,7 @@
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.phoneserver.app"
             android:targetClass="com.phoneserver.app.MainActivity">
-            <extra android:name="open_page" android:value="monitor" />
+            <extra android:name="open_page" android:value="server" />
         </intent>
         <categories android:name="android.shortcut.conversation" />
     </shortcut>
