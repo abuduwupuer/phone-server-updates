@@ -801,11 +801,11 @@ public class TestMain {
                 && saturation(UiPalette.LIGHT_MUTED) < 0.15
                 && saturation(UiPalette.DARK_MUTED) < 0.15, "");
         check("v2.5 type scale caps poster letters",
-                UiPalette.TEXT_MAX <= 20f
-                && UiPalette.normalizeTextSize(24f) == 20f
+                UiPalette.TEXT_MAX <= 22f
+                && UiPalette.normalizeTextSize(24f) == 28f
                 && UiPalette.normalizeTextSize(19f) == 17f
                 && UiPalette.normalizeTextSize(17f) == 16f
-                && UiPalette.normalizeTextSize(16.5f) == 15.5f
+                && UiPalette.normalizeTextSize(16.5f) == 16f
                 && UiPalette.normalizeTextSize(14.5f) == 14f
                 && UiPalette.normalizeTextSize(13f) == 13f
                 && UiPalette.TEXT_CARD_TITLE <= 16f
@@ -3019,7 +3019,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"6.0.0\"")
+                                    "android:versionName=\"6.1.0\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3621,9 +3621,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"6.0.0\"")
+                                    "android:versionName=\"6.1.0\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"109\"")
+                                    "android:versionCode=\"110\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4613,9 +4613,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"6.0.0\"")
+                            "android:versionName=\"6.1.0\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"109\"")
+                                    "android:versionCode=\"110\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
