@@ -187,9 +187,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"6.0.0\"")
-                && manifest.contains("android:versionCode=\"109\""),
-                "version 6.0.0/109");
+        check(manifest.contains("android:versionName=\"6.1.0\"")
+                && manifest.contains("android:versionCode=\"110\""),
+                "version 6.1.0/110");
         String server = read(
                 "app/src/main/java/com/phoneserver/app/ServerService.java");
         check(server.contains("TunnelCore.isProbeAlive")
@@ -749,7 +749,7 @@ public final class TestReliability {
                 + "/MainActivity.java");
         check(main.contains("AI 智能管家") && main.contains("PANEL_AI_WORKSPACE") && read("app/src/main/java/com/phoneserver/app"
                         + "/AiWorkspaceUi.java")
-                        .contains("AI 工作空间") && main.contains("AI管家") && main.contains("服务器工作台"), "ai workspace + workbench wiring");
+                        .contains("AI 管家") && main.contains("AI管家") && main.contains("服务器工作台"), "ai workspace + workbench wiring");
         check(com.phoneserver.app.core.UiPalette.DARK_BG_TOP
                         == 0xFF0B1220
                 && com.phoneserver.app.core.UiPalette.DARK_ACCENT
