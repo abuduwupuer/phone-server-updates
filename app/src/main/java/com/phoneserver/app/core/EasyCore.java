@@ -38,32 +38,30 @@ public final class EasyCore {
     }
 
     /** Panel indices kept stable for saved state: 0 server-advanced,
-        1 site-settings, 2 database, 3 domain, 4 logs, 5 tools,
-        6 home, 7 my sites, 8 mine (was help), 9 payment,
-        10 monitor overview. v4.1 five-tab navigation:
-        工作台 / 网站 / 收款 / 监控 / 我的. The old 工具 page (5)
-        becomes the 监控 tab (its runtime/files cards and the logs
-        panel live under 监控 small tabs; its payment card moves
-        under 收款), so no old feature loses its entry. */
+        1 site-settings, 2 database, 3 domain, 4 logs, 5 server,
+        6 home, 7 my sites, 8 mine, 10 server overview,
+        11 AI butler, 12 capability centre. v6.0.0 pure server
+        navigation: 工作台 / 网站 / 服务器 / AI管家 / 我的
+        (the old payment tab 9 is gone; saved state landing on it
+        migrates to the workbench). */
     public static final int TAB_HOME = 6;
     public static final int TAB_MY_SITES = 7;
-    public static final int TAB_PAY = 9;
-    public static final int TAB_MONITOR = 5;
-    /** Legacy name: the tools panel is the monitor tab's body. */
-    public static final int TAB_TOOLS = TAB_MONITOR;
+    public static final int TAB_SERVER = 5;
+    /** Legacy aliases: the monitor/tools panel is the 服务器 tab. */
+    public static final int TAB_MONITOR = TAB_SERVER;
+    public static final int TAB_TOOLS = TAB_SERVER;
+    public static final int TAB_AI = 11;
     public static final int TAB_MINE = 8;
     public static final int TAB_HELP = TAB_MINE;
-    /** Monitor overview panel (new in v4.1, not a nav tab itself). */
+    /** Server overview panel (grouped under the 服务器 tab). */
     public static final int PANEL_MONITOR_OVERVIEW = 10;
-    /** v4.1 stage 2 sub-pages (not nav tabs): AI workspace and
-        capability centre, reached from workbench/monitor/search. */
-    public static final int PANEL_AI_WORKSPACE = 11;
+    public static final int PANEL_AI_WORKSPACE = TAB_AI;
     public static final int PANEL_CAPABILITY = 12;
 
     public static final int[] NAV_TABS =
-            {TAB_HOME, TAB_MY_SITES, TAB_PAY, TAB_MONITOR, TAB_MINE};
+            {TAB_HOME, TAB_MY_SITES, TAB_SERVER, TAB_AI, TAB_MINE};
     public static final String[] NAV_LABELS =
-            {"工作台", "网站", "收款", "监控", "我的"};
+            {"工作台", "网站", "服务器", "AI管家", "我的"};
 
     /** One navigation for everyone; the old mode flag no longer
         changes tabs (kept in prefs for migration only). */
@@ -78,27 +76,25 @@ public final class EasyCore {
         return false;
     }
 
-    /** Old saved tab -> v4.1 nav tab. Old 工具 (5) and logs (4)
-        land on 监控; old 首页 (6) is the 工作台. */
+    /** Old saved tab -> v6.0.0 nav tab. Old payment (9) and
+        unknown values land on the workbench. */
     public static int migrateTab(int old) {
         switch (old) {
-            case 0: return TAB_HOME;
+            case 0: case 9: return TAB_HOME;
             case 1: case 2: case 3: return TAB_MY_SITES;
-            case 4: case 5: return TAB_MONITOR;
-            case TAB_HOME: case TAB_MY_SITES: case TAB_PAY:
+            case 4: case 5: case 10: return TAB_SERVER;
+            case TAB_HOME: case TAB_MY_SITES: case TAB_AI:
             case TAB_MINE: return old;
             default: return TAB_HOME;
         }
     }
 
-    /** Panels stacked (grouped) under each nav tab. Every old panel
-        appears exactly once (0 stays the advanced sub-page under
-        我的): nothing is lost in the five-tab merge. */
+    /** Panels stacked (grouped) under each nav tab. */
     public static int[] panelsForTab(int tab) {
         switch (tab) {
             case TAB_MY_SITES: return new int[]{7, 1, 2, 3};
-            case TAB_PAY: return new int[]{9};
-            case TAB_MONITOR: return new int[]{10, 5, 4};
+            case TAB_SERVER: return new int[]{10, 5, 4};
+            case TAB_AI: return new int[]{11};
             case TAB_MINE: return new int[]{8};
             case TAB_HOME: default: return new int[]{6};
         }
@@ -305,7 +301,7 @@ public final class EasyCore {
                                              String framework) {
         String fromConstraint = pickForConstraint(composerPhpConstraint);
         if (fromConstraint != null) return fromConstraint;
-        // v4.3.0: new sites default to PHP 8.3 (8.0+). Only an
+        // v4.3.1: new sites default to PHP 8.3 (8.0+). Only an
         // explicit composer constraint above may pick an older version;
         // old-code hints no longer silently downgrade a new site.
         return PhpVersionCore.DEFAULT_ID;
@@ -613,9 +609,9 @@ public final class EasyCore {
                             + "「打包发到新手机」，把搬家包发过去；"
                             + "新手机装好这个 APP，在同一个地方点"
                             + "「从旧手机导入」选那个文件，全部网站、"
-                            + "商品、订单、收款码、固定网址、密钥和设置"
+                            + "商品、订单、固定网址、密钥和设置"
                             + "就都回来了，不用重新做、不用重新填，"
-                            + "固定网址和收款会自动恢复。打包时设了搬家"
+                            + "固定网址会自动恢复。打包时设了搬家"
                             + "密码的话，导入时要输同样的密码；不设"
                             + "密码密钥是明文，打包前会警告你。",
                     "去换手机搬家", "go-mine"),
