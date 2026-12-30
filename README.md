@@ -11,12 +11,12 @@
 | **安卓手机** | `phone-server-debug.apk` | 在手机上安装这个 APK，打开后上传源码 zip 并启动网站 |
 | **Windows 64 位电脑** | `PhoneServer-Windows.exe` | 在电脑上双击这个 exe，会自动打开浏览器管理界面 |
 | 想看/改手机版源码 | `phone-server-source-v4.2.7.zip` | 解压查看 Android 源码 |
-| 想看/改电脑版源码 | `phone-server-windows-source-v2.2.0.zip`，或仓库 `windows/` 目录 | 解压查看 Go 源码 |
+| 想看/改电脑版源码 | `phone-server-windows-source-v2.3.0.zip`，或仓库 `windows/` 目录 | 解压查看 Go 源码 |
 
 下载位置：
 
 - 手机版最新正式版：在 [Releases](https://github.com/abuduwupuer/phone-server-updates/releases) 里找最新的 `v4.2.7`（或更新版本），下载其中的 `phone-server-debug.apk`。`manifest.json` 是 APP 自动更新用的清单，普通用户不用下载。
-- 电脑版最新版：在 [windows-v2.2.0](https://github.com/abuduwupuer/phone-server-updates/releases/tag/windows-v2.2.0) 预发布里下载 `PhoneServer-Windows.exe`。
+- 电脑版最新版：在 [windows-v2.3.0](https://github.com/abuduwupuer/phone-server-updates/releases/tag/windows-v2.3.0) 预发布里下载 `PhoneServer-Windows.exe`。
 - 手机版 + 电脑版合集：在 [open-source-2026-12-30](https://github.com/abuduwupuer/phone-server-updates/releases/tag/open-source-2026-12-30) 预发布里，四个文件分别是手机版 APK、手机版源码、电脑版 exe、电脑版源码。
 
 > 注意：APK 只能装在安卓手机上，exe 只能在 Windows 电脑上运行。iPhone 和 Mac 目前没有对应版本。
@@ -46,7 +46,7 @@
 
 ---
 
-## 💻 电脑版（Windows）v2.2.0
+## 💻 电脑版（Windows）v2.3.0
 
 适合：有 Windows 电脑、想在电脑上开网站的人。网站跑在你的电脑里，单文件程序，不用安装。
 
@@ -59,7 +59,7 @@
 - **收款码展示**：上传微信/支付宝收款码，顾客打开收款页扫码付款。注意：电脑收不到微信/支付宝到账通知，所以电脑版**没有**付款自动确认/自动发卡，需要自动确认请用手机版。
 - **备份与搬家**：单站整站备份下载；全部数据可设密码加密导出，导入输密码全部恢复。
 - **管理保护**：可设管理密码和网站访问密码，中文界面，数据保存在程序旁的 `PhoneServerData` 文件夹。
-- **流动光晕背景**：玻璃拟态界面，背景光晕慢慢漂移（像 DeepSeek 那种）；「设置」页可改深浅（浅色/深色/跟随系统）、颜色主题（清新青绿/蓝紫/暖阳橙粉/薄荷绿/粉霞紫）、动画开关和速度，默认清新浅色不太蓝。
+- **自然专业界面**：纯色背景、白色卡片、克制配色；「设置」页可切换界面语言（中文 / English / 日本語，登录页也能切换）和深浅（浅色/深色/跟随系统），立即生效并记住。
 
 ### 下载与使用
 
