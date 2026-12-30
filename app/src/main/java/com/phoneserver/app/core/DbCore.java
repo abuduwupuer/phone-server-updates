@@ -85,7 +85,7 @@ public final class DbCore {
     /**
      * Collapse seed/live duplicates for the easy viewer: preconfigured
      * packages ship a seed database inside the site files (e.g.
-     * data/faka.sqlite3) that is copied into the app data dir on
+     * data/app.sqlite3) that is copied into the app data dir on
      * first run, and the data-dir copy is the live one users and
      * orders land in. Showing both invites opening the empty seed,
      * so when the same file name exists in the data dir, the files/
