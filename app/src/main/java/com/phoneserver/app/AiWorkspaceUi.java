@@ -40,6 +40,7 @@ public final class AiWorkspaceUi {
 
     private final Activity activity;
     private final Runnable onBack;
+    private final Runnable onAutoShop;
     private LinearLayout chatBox;
     private LinearLayout resultBox;
     private LinearLayout historyBox;
@@ -49,8 +50,14 @@ public final class AiWorkspaceUi {
     static final String PREF_HISTORY = "ai_workspace_history";
 
     public AiWorkspaceUi(Activity activity, Runnable onBack) {
+        this(activity, onBack, null);
+    }
+
+    public AiWorkspaceUi(Activity activity, Runnable onBack,
+                         Runnable onAutoShop) {
         this.activity = activity;
         this.onBack = onBack;
+        this.onAutoShop = onAutoShop;
     }
 
     private int dp(int v) { return UiKit.dp(activity, v); }
@@ -76,6 +83,24 @@ public final class AiWorkspaceUi {
         Button back = UiKit.smallButton(activity, "返回工作台");
         back.setOnClickListener(v -> onBack.run());
         head.addView(back);
+
+        // ---- v4.2.9 one-tap auto shop (acts only on tap) ----
+        if (onAutoShop != null) {
+            LinearLayout auto = UiKit.card(activity, root,
+                    com.phoneserver.app.core.AutoShopCore.TITLE);
+            TextView autoIntro = UiKit.label(activity,
+                    com.phoneserver.app.core.AutoShopCore.INTRO,
+                    13.5f, false, UiKit.textMuted(activity));
+            autoIntro.setSingleLine(false);
+            autoIntro.setPadding(0, dp(8), 0, 0);
+            auto.addView(autoIntro);
+            Button autoBtn = UiKit.bigButton(activity,
+                    com.phoneserver.app.core.AutoShopCore.ENTRY_LABEL,
+                    Color.parseColor("#00897B"));
+            autoBtn.setSingleLine(false);
+            autoBtn.setOnClickListener(v -> onAutoShop.run());
+            auto.addView(autoBtn);
+        }
 
         // ---- quick diagnosis ----
         LinearLayout quick = UiKit.card(activity, root, "快捷诊断");
