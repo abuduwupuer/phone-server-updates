@@ -1,6 +1,6 @@
 package main
 
-// Phone Server 电脑版 v2.3（Windows 独立程序，单文件，中文界面）
+// Phone Server 电脑版 v2.5（Windows 独立程序，单文件，中文界面）
 // 对标手机版核心：上传部署、多网站、PHP、数据库、域名、外网通道、
 // 备份搬家、收款码、监控、设置。仅用 Go 标准库，数据在程序旁 PhoneServerData。
 
@@ -8,6 +8,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -25,13 +26,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-const version = "v2.4.0"
+const version = "v2.5.0"
 
 var (
 	mu       sync.Mutex
@@ -61,12 +63,17 @@ type Config struct {
 	MgmtPort  int    `json:"mgmtPort,omitempty"`
 }
 type runState struct {
-	srv       *http.Server
-	phpCmd    *exec.Cmd
-	tunnelCmd *exec.Cmd
-	tunnelURL string
-	tunnelOn  bool
-	startedAt time.Time
+	srv           *http.Server
+	phpCmd        *exec.Cmd
+	tunnelCmd     *exec.Cmd
+	tunnelURL     string
+	tunnelOn      bool
+	tunnelDesired bool
+	tunnelChannel string
+	tunnelLatency int64
+	tunnelRetries int
+	tunnelGen     int
+	startedAt     time.Time
 }
 
 func main() {
@@ -351,6 +358,9 @@ func state(w http.ResponseWriter, r *http.Request) {
 			m["uptimeMin"] = int(time.Since(rs.startedAt).Minutes())
 			m["tunnelURL"] = rs.tunnelURL
 			m["tunnelOn"] = rs.tunnelOn
+			m["tunnelChannel"] = rs.tunnelChannel
+			m["tunnelLatencyMs"] = rs.tunnelLatency
+			m["tunnelRetries"] = rs.tunnelRetries
 		}
 		sites = append(sites, m)
 	}
@@ -580,7 +590,13 @@ func startSiteByName(name string) error {
 			return fmt.Errorf("PHP 没起来，检查 php 文件夹是否完整")
 		}
 		u, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", phpPort))
-		handler = httputil.NewSingleHostReverseProxy(u)
+		proxy := httputil.NewSingleHostReverseProxy(u)
+		proxy.Transport = &http.Transport{
+			Proxy: nil, MaxIdleConns: 100, MaxIdleConnsPerHost: 32,
+			IdleConnTimeout: 90 * time.Second, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			TLSHandshakeTimeout: 5 * time.Second, ExpectContinueTimeout: time.Second,
+		}
+		handler = proxy
 	} else {
 		handler = http.FileServer(http.Dir(root))
 	}
@@ -603,7 +619,9 @@ func startSiteByName(name string) error {
 	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		if cur := findSite(name); cur != nil {
-			cur.Visits++
+			if r.Header.Get("X-PhoneServer-Health") != "1" {
+				cur.Visits++
+			}
 			if cur.Visits%20 == 0 {
 				saveCfg()
 			}
@@ -620,9 +638,9 @@ func startSiteByName(name string) error {
 			}
 		}
 		mu.Unlock()
-		mux.ServeHTTP(w, r)
+		compressCache(mux).ServeHTTP(w, r)
 	})
-	srv := &http.Server{Addr: fmt.Sprintf(":%d", site.Port), Handler: wrapped}
+	srv := &http.Server{Addr: fmt.Sprintf(":%d", site.Port), Handler: wrapped, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 1 << 20}
 	ln, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
 		if phpCmd != nil && phpCmd.Process != nil {
@@ -650,6 +668,8 @@ func stopSiteByName(name string) {
 	if rs == nil {
 		return
 	}
+	rs.tunnelDesired = false
+	rs.tunnelGen++
 	if rs.tunnelCmd != nil && rs.tunnelCmd.Process != nil {
 		rs.tunnelCmd.Process.Kill()
 	}
@@ -684,12 +704,228 @@ func payQR(w http.ResponseWriter, r *http.Request) {
 
 var urlRe = regexp.MustCompile(`https://[A-Za-z0-9.\-]+\.[A-Za-z]{2,}(?::\d+)?`)
 
+// ---- 外网通道：测速选最快 + 断线自动重连换通道 + 健康探活 ----
+type tunnelChannel struct {
+	name    string
+	host    string
+	port    int
+	penalty int64 // 警告页通道罚分，尽量不用
+	args    func(sitePort int) []string
+}
+
+func tunnelChannels() []tunnelChannel {
+	common := []string{"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+		"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+		"-o", "ConnectTimeout=10", "-o", "TCPKeepAlive=yes", "-o", "ExitOnForwardFailure=yes",
+		"-o", "Compression=yes", "-N"}
+	join := func(extra ...string) []string { return append(append([]string{}, common...), extra...) }
+	return []tunnelChannel{
+		{name: "localhost.run", host: "localhost.run", port: 22, args: func(p int) []string {
+			return join("-R", fmt.Sprintf("80:localhost:%d", p), "nokey@localhost.run")
+		}},
+		{name: "serveo", host: "serveo.net", port: 22, args: func(p int) []string {
+			return join("-R", fmt.Sprintf("80:localhost:%d", p), "serveo.net")
+		}},
+		{name: "pinggy", host: "a.pinggy.io", port: 443, penalty: 3000, args: func(p int) []string {
+			return join("-p", "443", "-R", fmt.Sprintf("0:localhost:%d", p), "a.pinggy.io")
+		}},
+	}
+}
+
+// probeChannels 并发测每个通道入口的连接延迟，返回按快慢排序的通道和延迟表
+func probeChannels() ([]tunnelChannel, map[string]int64) {
+	chs := tunnelChannels()
+	lat := map[string]int64{}
+	var wg sync.WaitGroup
+	var lmu sync.Mutex
+	for _, ch := range chs {
+		wg.Add(1)
+		go func(ch tunnelChannel) {
+			defer wg.Done()
+			start := time.Now()
+			c, err := net.DialTimeout("tcp", net.JoinHostPort(ch.host, strconv.Itoa(ch.port)), 3*time.Second)
+			ms := int64(9999)
+			if err == nil {
+				c.Close()
+				ms = time.Since(start).Milliseconds()
+			}
+			lmu.Lock()
+			lat[ch.name] = ms
+			lmu.Unlock()
+		}(ch)
+	}
+	wg.Wait()
+	sort.Slice(chs, func(i, j int) bool {
+		return lat[chs[i].name]+chs[i].penalty < lat[chs[j].name]+chs[j].penalty
+	})
+	return chs, lat
+}
+
+var healthClient = &http.Client{
+	Timeout: 8 * time.Second,
+	Transport: &http.Transport{
+		MaxIdleConns: 10, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second,
+		DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	},
+	CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+func tunnelAlive(name string, rs *runState, gen int) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return running[name] == rs && rs.tunnelDesired && rs.tunnelGen == gen
+}
+
+// runTunnelSupervisor 守护一条外网通道：断了自动重连，连续失败换通道，
+// 网址出来后定时探活，探活连续失败判定通道已死并重连。
+func runTunnelSupervisor(name string, rs *runState, gen int, ssh string, sitePort int, preferred string) {
+	failures := map[string]int{}
+	backoff := []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second}
+	attempt := 0
+	for tunnelAlive(name, rs, gen) {
+		chs, lat := probeChannels()
+		// 失败过的通道往后排；用户明确选的通道第一次优先
+		sort.SliceStable(chs, func(i, j int) bool { return failures[chs[i].name] < failures[chs[j].name] })
+		if attempt == 0 && preferred != "" && preferred != "auto" {
+			for i, ch := range chs {
+				if ch.name == preferred {
+					chs = append([]tunnelChannel{ch}, append(chs[:i], chs[i+1:]...)...)
+					break
+				}
+			}
+		}
+		ch := chs[0]
+		if lat[ch.name] >= 9999 && attempt > 0 {
+			addLog(name + " 外网通道入口都连不上，稍后自动重试")
+		}
+		cmd := exec.Command(ssh, ch.args(sitePort)...)
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			failures[ch.name]++
+			attempt++
+			time.Sleep(backoff[min(attempt, len(backoff)-1)])
+			continue
+		}
+		cmd.Stderr = cmd.Stdout
+		if err := cmd.Start(); err != nil {
+			failures[ch.name]++
+			attempt++
+			addLog(name + " 通道 " + ch.name + " 启动失败，自动换通道重试")
+			time.Sleep(backoff[min(attempt, len(backoff)-1)])
+			continue
+		}
+		mu.Lock()
+		if running[name] == rs && rs.tunnelGen == gen {
+			rs.tunnelCmd, rs.tunnelChannel, rs.tunnelURL = cmd, ch.name, ""
+			if lat[ch.name] < 9999 {
+				rs.tunnelLatency = lat[ch.name]
+			}
+		}
+		mu.Unlock()
+		addLog(fmt.Sprintf("%s 外网通道 %s 连接中（入口延迟 %d 毫秒）…", name, ch.name, lat[ch.name]))
+		done := make(chan struct{})
+		go func() { cmd.Wait(); close(done) }()
+		go func() {
+			sc := bufio.NewScanner(stdout)
+			sc.Buffer(make([]byte, 1024*1024), 1024*1024)
+			for sc.Scan() {
+				line := sc.Text()
+				if u := urlRe.FindString(line); u != "" &&
+					!strings.Contains(u, "localhost.run/docs") && !strings.Contains(u, "pinggy.io/docs") &&
+					!strings.Contains(u, "serveo.net/docs") {
+					mu.Lock()
+					if running[name] == rs && rs.tunnelGen == gen && rs.tunnelURL != u {
+						rs.tunnelURL = u
+						mu.Unlock()
+						addLog(name + " 外网网址（" + ch.name + "）：" + u)
+					} else {
+						mu.Unlock()
+					}
+				}
+			}
+		}()
+		// 等网址 + 健康探活；进程退出或探活判定已死则跳出重连
+		healthFails := 0
+		urlDeadline := time.Now().Add(45 * time.Second)
+		ticker := time.NewTicker(20 * time.Second)
+		dead := false
+		for !dead {
+			select {
+			case <-done:
+				dead = true
+			case <-ticker.C:
+				if !tunnelAlive(name, rs, gen) {
+					cmd.Process.Kill()
+					ticker.Stop()
+					return
+				}
+				mu.Lock()
+				u := rs.tunnelURL
+				mu.Unlock()
+				if u == "" {
+					if time.Now().After(urlDeadline) {
+						addLog(name + " 通道 " + ch.name + " 长时间没给网址，换通道重试")
+						cmd.Process.Kill()
+						dead = true
+					}
+					continue
+				}
+				start := time.Now()
+				req, _ := http.NewRequest("HEAD", u+"/", nil)
+				req.Header.Set("X-PhoneServer-Health", "1")
+				req.Header.Set("X-Pinggy-No-Screen", "true")
+				resp, err := healthClient.Do(req)
+				if err == nil {
+					io.Copy(io.Discard, resp.Body)
+					resp.Body.Close()
+				}
+				if err != nil || resp.StatusCode >= 502 {
+					healthFails++
+					if healthFails >= 2 {
+						addLog(name + " 外网通道探活失败，自动重连换通道")
+						cmd.Process.Kill()
+						dead = true
+					}
+				} else {
+					healthFails = 0
+					mu.Lock()
+					if running[name] == rs && rs.tunnelGen == gen {
+						rs.tunnelLatency = time.Since(start).Milliseconds()
+					}
+					mu.Unlock()
+				}
+			}
+		}
+		ticker.Stop()
+		<-done
+		if !tunnelAlive(name, rs, gen) {
+			return
+		}
+		failures[ch.name]++
+		attempt++
+		mu.Lock()
+		if running[name] == rs && rs.tunnelGen == gen {
+			rs.tunnelURL = ""
+			rs.tunnelRetries++
+		}
+		mu.Unlock()
+		wait := backoff[min(attempt, len(backoff)-1)]
+		addLog(fmt.Sprintf("%s 外网通道已断开，%d 秒后自动重连（第 %d 次）", name, int(wait.Seconds()), attempt))
+		for slept := time.Duration(0); slept < wait; slept += 500 * time.Millisecond {
+			if !tunnelAlive(name, rs, gen) {
+				return
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+}
+
 func tunnel(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("site")
 	action := r.URL.Query().Get("action")
 	channel := r.URL.Query().Get("channel")
 	if channel == "" {
-		channel = "localhost.run"
+		channel = "auto"
 	}
 	mu.Lock()
 	rs := running[name]
@@ -705,10 +941,12 @@ func tunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "off" {
 		mu.Lock()
+		rs.tunnelDesired = false
+		rs.tunnelGen++
 		if rs.tunnelCmd != nil && rs.tunnelCmd.Process != nil {
 			rs.tunnelCmd.Process.Kill()
 		}
-		rs.tunnelCmd, rs.tunnelURL, rs.tunnelOn = nil, "", false
+		rs.tunnelCmd, rs.tunnelURL, rs.tunnelOn, rs.tunnelChannel = nil, "", false, ""
 		mu.Unlock()
 		addLog(name + " 关闭外网通道")
 		fmt.Fprint(w, "外网通道已关闭")
@@ -719,49 +957,92 @@ func tunnel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "电脑没检测到 SSH 客户端：Windows 设置→应用→可选功能→添加 OpenSSH 客户端，再开通道", 400)
 		return
 	}
-	var args []string
-	if channel == "pinggy" {
-		args = []string{"-p", "443", "-o", "StrictHostKeyChecking=no", "-o", "ServerAliveInterval=30",
-			"-R", fmt.Sprintf("0:localhost:%d", port), "a.pinggy.io"}
-	} else {
-		args = []string{"-o", "StrictHostKeyChecking=no", "-o", "ServerAliveInterval=30",
-			"-R", fmt.Sprintf("80:localhost:%d", port), "nokey@localhost.run"}
-	}
-	cmd := exec.Command(ssh, args...)
-	stdout, _ := cmd.StdoutPipe()
-	cmd.Stderr = cmd.Stdout
-	if err := cmd.Start(); err != nil {
-		http.Error(w, "通道启动失败："+err.Error(), 500)
+	mu.Lock()
+	if rs.tunnelDesired {
+		mu.Unlock()
+		fmt.Fprint(w, "外网通道已在运行，断了会自动重连，看网站卡片的外网网址")
 		return
 	}
-	mu.Lock()
-	rs.tunnelCmd, rs.tunnelOn, rs.tunnelURL = cmd, true, ""
+	rs.tunnelDesired, rs.tunnelOn, rs.tunnelURL, rs.tunnelRetries = true, true, "", 0
+	rs.tunnelGen++
+	gen := rs.tunnelGen
 	mu.Unlock()
-	addLog(name + " 开外网通道（" + channel + "），等待网址…")
-	go func() {
-		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 1024*1024), 1024*1024)
-		for sc.Scan() {
-			line := sc.Text()
-			if u := urlRe.FindString(line); u != "" &&
-				!strings.Contains(u, "localhost.run/docs") && !strings.Contains(u, "pinggy.io/docs") {
-				mu.Lock()
-				if running[name] == rs {
-					rs.tunnelURL = u
-				}
-				mu.Unlock()
-				addLog(name + " 外网网址：" + u)
+	addLog(name + " 开外网通道（自动测速选最快，断线自动重连换通道）")
+	go runTunnelSupervisor(name, rs, gen, ssh, port, channel)
+	fmt.Fprint(w, "通道启动中：自动测速选最快的通道，断了会自动重连换通道，稍等几秒在网站卡片看外网网址（免费通道网址每次会变）")
+}
+
+// ---- 压缩 + 静态缓存（外网打开更快）----
+type gzipWriter struct {
+	http.ResponseWriter
+	gz      *gzip.Writer
+	status  int
+	decided bool
+}
+
+func (g *gzipWriter) WriteHeader(code int) {
+	if g.decided {
+		return
+	}
+	g.status = code
+}
+func (g *gzipWriter) Write(b []byte) (int, error) {
+	if !g.decided {
+		g.decided = true
+		ct := g.Header().Get("Content-Type")
+		if ct == "" {
+			ct = http.DetectContentType(b)
+		}
+		if g.status == 200 && compressible(ct) && g.Header().Get("Content-Encoding") == "" {
+			g.Header().Set("Content-Encoding", "gzip")
+			g.Header().Add("Vary", "Accept-Encoding")
+			g.Header().Del("Content-Length")
+			g.ResponseWriter.WriteHeader(g.status)
+			g.gz, _ = gzip.NewWriterLevel(g.ResponseWriter, gzip.BestSpeed)
+		} else {
+			g.ResponseWriter.WriteHeader(g.status)
+		}
+	}
+	if g.gz != nil {
+		return g.gz.Write(b)
+	}
+	return g.ResponseWriter.Write(b)
+}
+func (g *gzipWriter) close() {
+	if !g.decided {
+		g.ResponseWriter.WriteHeader(g.status)
+	}
+	if g.gz != nil {
+		g.gz.Close()
+	}
+}
+
+func compressible(ct string) bool {
+	for _, p := range []string{"text/", "application/javascript", "application/json", "application/xml", "image/svg"} {
+		if strings.HasPrefix(ct, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func compressCache(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		low := strings.ToLower(r.URL.Path)
+		for _, ext := range []string{".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".webp"} {
+			if strings.HasSuffix(low, ext) {
+				w.Header().Set("Cache-Control", "public, max-age=86400")
+				break
 			}
 		}
-		mu.Lock()
-		if running[name] == rs {
-			rs.tunnelOn = false
-			rs.tunnelURL = ""
+		if r.Method == "HEAD" || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || r.Header.Get("Range") != "" {
+			next.ServeHTTP(w, r)
+			return
 		}
-		mu.Unlock()
-		addLog(name + " 外网通道已断开")
-	}()
-	fmt.Fprint(w, "通道启动中，稍等几秒在网站卡片看外网网址（免费通道网址每次会变）")
+		gw := &gzipWriter{ResponseWriter: w, status: 200}
+		next.ServeHTTP(gw, r)
+		gw.close()
+	})
 }
 
 func publicIP() string {
