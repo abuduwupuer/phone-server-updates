@@ -36,8 +36,8 @@ import javax.crypto.spec.SecretKeySpec;
  *     X-Forwarded-Host are ignored and never reach PHP/Java.
  *     Rate limits fall back to one shared tunnel bucket.
  *  4. Loopback with a loopback Host and no forwarded headers:
- *     the phone itself (owner preview, the app's own payment
- *     callback). Counted as local, not external.
+ *     the phone itself (owner preview, local callbacks).
+ *     Counted as local, not external.
  *
  * X-Forwarded-Proto from loopback is still honoured for scheme
  * detection only: the tunnel process itself sets it
@@ -224,11 +224,11 @@ public final class VisitorCore {
     }
 
     /**
-     * Payment-callback attempts allowed per minute for this
-     * visitor. The app's own callback arrives LOCAL and keeps a
-     * high cap (runaway guard only); a known external visitor
-     * gets a small budget (a real shop callback never comes
-     * from a browser); unknown tunnel visitors share one bucket
+     * Callback attempts allowed per minute for this visitor.
+     * Local callbacks arrive LOCAL and keep a high cap
+     * (runaway guard only); a known external visitor gets a
+     * small budget (a real callback never comes from a
+     * browser); unknown tunnel visitors share one bucket
      * so flooding the callback cannot burn PHP workers.
      */
     public static int callbackMaxPerMinute(Visitor v) {
@@ -240,10 +240,10 @@ public final class VisitorCore {
         }
     }
 
-    public static boolean isPayCallbackPath(String rawPath) {
+    public static boolean isCallbackPath(String rawPath) {
         String path = VisitStatsCore.pathOnly(rawPath)
                 .toLowerCase(Locale.ROOT);
-        return path.equals(VisitStatsCore.PAY_CALLBACK_PATH)
-                || path.endsWith(VisitStatsCore.PAY_CALLBACK_PATH);
+        return path.equals(VisitStatsCore.CALLBACK_PATH)
+                || path.endsWith(VisitStatsCore.CALLBACK_PATH);
     }
 }
