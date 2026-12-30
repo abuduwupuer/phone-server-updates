@@ -893,7 +893,6 @@ public final class V2Manager {
                 SiteConfig siteCfg = SiteConfig.load(store.siteDirOf(site));
                 HttpServerCore.Config cfg = new HttpServerCore.Config();
                 cfg.visitObserver = VisitStats.observer(ctx);
-                cfg.epayHandler = PayEpay.handler(ctx);
                 cfg.visitorSecret = FreeDomainSync.visitorSecret(ctx);
                 cfg.rootDir = site.filesDir;
                 cfg.port = b.port;
