@@ -358,9 +358,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"4.3.0\"")
-                && manifest.contains("android:versionCode=\"99\""),
-                "version 4.3.0/99");
+        check(manifest.contains("android:versionName=\"5.0.0\"")
+                && manifest.contains("android:versionCode=\"101\""),
+                "version 5.0.0/101");
         String payWatch = read(
                 "app/src/main/java/com/phoneserver/app/PayWatch.java");
         check(payWatch.contains("pay_outbox.txt")
@@ -722,6 +722,9 @@ public final class TestReliability {
                 && ws.contains("headers.delete(h)")
                 && ws.contains("VISITOR_SECRET"),
                 "worker strips claimed headers, signs real IP");
+        check(ws.contains("127") && ws.contains("fixUrl")
+                && ws.contains("text\\/css"),
+                "worker rewrites localhost links in html/css/js");
         check(FreeDomainCore.workerMetadata(
                         "https://x.example", secret)
                         .contains("VISITOR_SECRET")
