@@ -7,7 +7,7 @@ import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.os.Build;
 
-import com.phoneserver.app.core.PayQrCore;
+import com.phoneserver.app.core.ImageCore;
 import com.phoneserver.app.core.SiteConfig;
 import com.phoneserver.app.core.SiteIconCore;
 import com.phoneserver.app.core.SiteStore;
@@ -28,8 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * the workbench hero and the site list, and save a manually
  * picked icon image.
  *
- * Manual picks reuse the 收款码 upload strategy (PayWatch
- * .saveQrImage / PayQrCore): stream to a temp file with a high
+ * Manual picks reuse the image upload strategy : stream to a temp file with a high
  * cap instead of rejecting big photos, sniff the real format
  * from magic bytes, keep small originals as-is, auto-scale +
  * recompress big ones with multi-strategy decoding (sampled
@@ -278,7 +277,7 @@ public final class SiteIcon {
     /**
      * Save a picked image as the site's manual icon. Blocking;
      * call off-main. Returns null on success or a plain-language
-     * error. Same strategy as the 收款码 upload: big photos are
+     * error. Same strategy as the image upload: big photos are
      * auto-scaled/compressed, never refused for size alone.
      */
     public static String saveManualIcon(SiteStore.Site site,
@@ -294,7 +293,7 @@ public final class SiteIcon {
         File tmp = new File(dir, "custom.tmp");
         try {
             long size = streamCapped(in, raw,
-                    PayQrCore.MAX_IMAGE_BYTES);
+                    ImageCore.MAX_IMAGE_BYTES);
             if (size < 0) {
                 return "这张图大得不正常（超过 200MB），不像图标图片，"
                         + "请确认选的是图标图片。";
@@ -324,11 +323,11 @@ public final class SiteIcon {
                 }
                 ext = "png";
             } else {
-                String sniffed = PayQrCore.sniffExt(head);
+                String sniffed = ImageCore.sniffExt(head);
                 int[] bounds = probeBounds(raw);
                 int w = bounds[0], h = bounds[1];
                 boolean decodable = w > 0 && h > 0;
-                boolean keepOriginal = PayQrCore
+                boolean keepOriginal = ImageCore
                         .acceptOriginalBytes(sniffed)
                         && size <= KEEP_ORIGINAL_BYTES
                         && (!decodable
@@ -339,7 +338,7 @@ public final class SiteIcon {
                     copyFile(raw, tmp);
                 } else if (compressToPng(raw, tmp, w, h)) {
                     ext = "png";
-                } else if (PayQrCore.acceptOriginalBytes(sniffed)) {
+                } else if (ImageCore.acceptOriginalBytes(sniffed)) {
                     // Compression failed but the original is a
                     // real image: keep it rather than refusing.
                     ext = sniffed;
@@ -349,9 +348,9 @@ public final class SiteIcon {
                             + String.format(java.util.Locale.ROOT,
                                     "%.1f", size / 1048576.0)
                             + "MB，实际格式 "
-                            + (PayQrCore.sniffBrand(head).isEmpty()
+                            + (ImageCore.sniffBrand(head).isEmpty()
                                     ? "认不出"
-                                    : PayQrCore.sniffBrand(head))
+                                    : ImageCore.sniffBrand(head))
                             + "）。请选 PNG 或 JPG 图片，"
                             + "也可以先截图再选那张截图。";
                 }
@@ -414,7 +413,7 @@ public final class SiteIcon {
     }
 
     /**
-     * Decode (multi-strategy, like 收款码), honour EXIF rotation,
+     * Decode (multi-strategy, like image), honour EXIF rotation,
      * scale longest side to 512 and PNG-encode keeping alpha.
      */
     private static boolean compressToPng(File raw, File dest,
