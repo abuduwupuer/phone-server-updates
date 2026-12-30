@@ -12,7 +12,7 @@ import java.util.Locale;
  *
  * Detection is file-structure only (no network, no executing site
  * code): well-known login paths first, then a bounded scan of
- * top-level admin-ish directories/files. The 发卡商城 package ships
+ * top-level admin-ish directories/files. Some site packages ship
  * admin/login.php next to admin/index.php; the login page must win,
  * which is why exact login candidates are checked before directory
  * indexes.
@@ -158,7 +158,7 @@ public final class AdminCore {
             {"admins", "管理员"}, {"admin", "管理员"},
             {"settings", "设置"}, {"config", "设置"}, {"options", "设置"},
             {"posts", "文章"}, {"comments", "评论"},
-            {"payments", "支付记录"}, {"recharges", "充值记录"},
+            {"recharges", "充值记录"},
             {"money_logs", "余额记录"}, {"balance_logs", "余额记录"},
             {"withdrawals", "提现记录"}, {"banners", "轮播图"},
             {"notices", "公告"}, {"announcements", "公告"},
