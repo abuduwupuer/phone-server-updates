@@ -1,17 +1,17 @@
 {
-  "versionCode": 95,
-  "versionName": "4.2.6",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
+  "versionCode": 96,
+  "versionName": "4.2.7",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.6/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.7/phone-server-debug.apk"
   ],
-  "sha256": "9b7e4c0f5de5fc8243f4f3d3b8f8ab3fa9b4eb28716130c62f48f502ca38b553",
-  "size": 127624020,
-  "notes": "新增指纹锁（可选，默认关）：先在「我的→应用锁」开启应用锁，再点「开启指纹解锁」按指纹确认，之后打开APP自动弹指纹验证，按指纹就进；指纹不行点「用密码」输应用锁密码兜底。手机没录入指纹会提示去系统设置录入。覆盖安装不要卸载，数据保留。",
+  "sha256": "e8f545fb0431926cca976a21f726884f880bc7842060c0b65fe64a3a4c144dfc",
+  "size": 127628116,
+  "notes": "解锁界面换新图标并优化排版：顶部换成新APP图标（云+服务器+手机+微信支付宝盾牌，与桌面图标一致），不再是旧机柜图；指纹解锁为第一主按钮，下面是密码框和密码解锁按钮，忘记密码为小按钮，错误提示更清楚、文字不截断。覆盖安装不要卸载，数据保留。",
   "minVersionCode": 40
 }
