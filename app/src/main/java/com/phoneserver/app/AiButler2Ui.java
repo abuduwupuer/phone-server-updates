@@ -88,14 +88,14 @@ public final class AiButler2Ui {
         card.addView(reportBox);
 
         LinearLayout edit = UiKit.card(activity, root,
-                "AI 编辑源码（改功能 / 设计 / 收款）");
+                "AI 编辑源码（改功能 / 设计）");
         edit.addView(label("用一句话说需求，管家用你接入的 AI 改当前网站源码："
                 + "先生成预览，你确认后才应用；应用前整站备份+逐文件留底，"
                 + "应用后测首页，可一键回滚。含密钥的配置文件不会发给 AI，"
                 + "也不会让 AI 改。", 12.5f, true));
         editRequirement = new EditText(activity);
-        editRequirement.setHint("例如：首页改成深色玻璃风；收款页加微信/支付宝切换；"
-                + "商品卡片加库存显示");
+        editRequirement.setHint("例如：首页改成深色玻璃风；"
+                + "商品卡片加库存显示；导航加一个新页面");
         editRequirement.setSingleLine(false);
         editRequirement.setMinLines(2);
         UiKit.styleInput(activity, editRequirement);
@@ -122,7 +122,6 @@ public final class AiButler2Ui {
         LinearLayout trow = UiKit.row(activity);
         trow.addView(btn("测试网站首页", v -> runTool("site.test")));
         trow.addView(btn("域名诊断", v -> runTool("net.inspect")));
-        trow.addView(btn("收款诊断", v -> runTool("pay.inspect")));
         tools.addView(trow);
 
         LinearLayout ops = UiKit.card(activity, root, "长期运维设置");
@@ -202,17 +201,12 @@ public final class AiButler2Ui {
             AiDiagCore.Snapshot s = AiButlerUi.collect(activity);
             int sites = 0;
             try { sites = store().listSites().size(); } catch (Throwable ignored) { }
-            boolean hasQr = PayWatch.hasQr(activity, "wechat")
-                    || PayWatch.hasQr(activity, "alipay");
             String text = "服务器：" + (s.serverRunning ? "运行中" : "已停止")
                 + " · 网站：" + sites + " 个"
                 + "\n数据库：" + s.dbKind + (s.mariaRunning ? "（MariaDB 运行中）" : "")
                 + " · PHP：" + (s.phpVersion.isEmpty() ? "8.3 默认" : s.phpVersion)
                 + "\n公网：" + s.tunnelState
-                + (s.fixedDomainConfigured ? " · 固定域名已配" : " · 未配固定域名")
-                + "\n收款：" + (hasQr ? "已上传收款码" : "未上传收款码")
-                + " · 监听" + (s.payListenerConnected ? "正常" : "未连")
-                + " · 待人工 " + s.payManual + " 笔";
+                + (s.fixedDomainConfigured ? " · 固定域名已配" : " · 未配固定域名");
             post(() -> statusBox.setText(text));
         }, "ai2-status").start();
     }
@@ -242,11 +236,7 @@ public final class AiButler2Ui {
                 String report = "源码分析报告\n" + lastAnalysis.report()
                     + "\n\n" + AiButler2Core.domainDiagnosis(
                         FreeDomainSync.configured(activity),
-                        "ON".equals(ServerService.tunnelState().name()), true)
-                    + "\n" + AiButler2Core.paymentDiagnosis(
-                        PayWatch.hasQr(activity, "wechat") || PayWatch.hasQr(activity, "alipay"),
-                        PayWatch.listenerConnected(),
-                        PayWatch.notificationAccessGranted(activity));
+                        "ON".equals(ServerService.tunnelState().name()), true);
                 post(() -> reportBox.setText(report));
             } catch (Exception e) {
                 r.error = e.getMessage();
@@ -284,14 +274,13 @@ public final class AiButler2Ui {
 
     private List<String> plan() {
         return AiButler2Core.deploymentPlan(lastAnalysis,
-                FreeDomainSync.configured(activity),
-                PayWatch.hasQr(activity, "wechat") || PayWatch.hasQr(activity, "alipay"));
+                FreeDomainSync.configured(activity));
     }
     private void showPlan() {
         StringBuilder s = new StringBuilder();
         for (String line : plan()) s.append(line).append("\n");
         s.append("\n低风险自动执行；中风险需你确认本计划；")
-         .append("删除网站/数据库、改支付凭证等高风险管家不自动做。");
+         .append("删除网站/数据库、改密钥等高风险管家不自动做。");
         new AlertDialog.Builder(activity).setTitle("AI 部署计划")
             .setMessage(s.toString().trim())
             .setPositiveButton("知道了", null).show();
@@ -314,7 +303,7 @@ public final class AiButler2Ui {
     private void executePlan() {
         if (busy) { UiKit.toast(activity, "管家正在执行，稍等。"); return; }
         busy = true;
-        reportBox.setText("正在执行：备份 → 数据库 → 启动/公网/收款（一键开店链路）…");
+        reportBox.setText("正在执行：备份 → 数据库 → 启动/公网/域名（一键开店链路）…");
         new Thread(() -> {
             StringBuilder log = new StringBuilder();
             try {
@@ -345,7 +334,7 @@ public final class AiButler2Ui {
             busy = false;
             post(() -> {
                 reportBox.setText(log.toString().trim()
-                    + "\n接着进入一键全自动开店：选 PHP、启动、公网、域名、收款、通知。");
+                    + "\n接着进入一键全自动开店：选 PHP、启动、公网、域名、通知。");
                 refreshAudit();
                 if (onAutoShop != null) onAutoShop.run();
             });
@@ -443,7 +432,7 @@ public final class AiButler2Ui {
         if (busy) { UiKit.toast(activity, "管家正在忙，稍等。"); return; }
         String req = editRequirement.getText().toString().trim();
         if (req.isEmpty()) {
-            UiKit.toast(activity, "先写一句需求，例如：首页改深色、收款页加切换。");
+            UiKit.toast(activity, "先写一句需求，例如：首页改深色、导航加页面。");
             return;
         }
         if (!AiButlerUi.enabled(activity)) {
@@ -684,7 +673,7 @@ public final class AiButler2Ui {
                         : "，服务器未运行未测首页，启动后请打开网站确认");
                     log.append(r.result)
                        .append("\n不满意点「回滚上次改动」可恢复。")
-                       .append("\n涉及收款时请真付一笔小额测试。");
+                       .append("\n请打开网站确认改动后的页面功能正常。");
                 }
                 pendingProposal = null;
             } catch (Exception e) {
@@ -814,11 +803,6 @@ public final class AiButler2Ui {
                         FreeDomainSync.configured(activity),
                         "ON".equals(ServerService.tunnelState().name()),
                         ServerService.tunnelUrl().startsWith("https://"));
-                } else if ("pay.inspect".equals(toolId)) {
-                    r.result = AiButler2Core.paymentDiagnosis(
-                        PayWatch.hasQr(activity, "wechat") || PayWatch.hasQr(activity, "alipay"),
-                        PayWatch.listenerConnected(),
-                        PayWatch.notificationAccessGranted(activity));
                 } else if ("site.test".equals(toolId)) {
                     r.result = testHome();
                 } else r.result = "已检查";
