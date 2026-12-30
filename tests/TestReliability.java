@@ -79,12 +79,13 @@ public final class TestReliability {
         PayOutboxCore.applyOutcome(e, PayOutboxCore.Outcome.RETRYABLE,
                 "连不上商城", now);
         check(e.state == PayOutboxCore.State.PENDING && e.attempts == 1
-                && e.nextRetryAtMs == now + 5000,
-                "retryable backs off 5s first");
-        check(PayOutboxCore.backoffMs(2) == 10000
-                && PayOutboxCore.backoffMs(3) == 20000
-                && PayOutboxCore.backoffMs(100) == 30L * 60_000L,
-                "backoff doubles to 30min cap");
+                && e.nextRetryAtMs == now + 1000,
+                "retryable backs off 1s first (v5.1.1 fast retry)");
+        check(PayOutboxCore.backoffMs(2) == 2000
+                && PayOutboxCore.backoffMs(6) == 13000
+                && PayOutboxCore.backoffMs(100) == 300_000L
+                && PayOutboxCore.MAX_ATTEMPTS >= 24,
+                "v5.1.1 fast early backoff, 5min cap");
         PayOutboxCore.defer(e, "网站还没启动", now, 60000);
         check(e.attempts == 1
                 && e.state == PayOutboxCore.State.PENDING,
@@ -358,9 +359,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"5.1.0\"")
-                && manifest.contains("android:versionCode=\"102\""),
-                "version 5.1.0/102");
+        check(manifest.contains("android:versionName=\"5.1.1\"")
+                && manifest.contains("android:versionCode=\"103\""),
+                "version 5.1.1/102");
         String payWatch = read(
                 "app/src/main/java/com/phoneserver/app/PayWatch.java");
         check(payWatch.contains("pay_outbox.txt")
