@@ -1,26 +1,70 @@
 package main
 
+// 玻璃拟态界面（与手机版一致风格）：深蓝极光渐变 + 半透明玻璃卡片 + 圆角柔光阴影
+const glassCSS = `
+*{box-sizing:border-box}
+body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:#eef4ff;margin:0;padding:28px 20px 40px;min-height:100vh;
+background:radial-gradient(900px 600px at 15% -10%,rgba(56,130,246,.55),transparent 60%),
+radial-gradient(800px 550px at 90% 0%,rgba(139,92,246,.45),transparent 60%),
+radial-gradient(700px 600px at 50% 110%,rgba(6,182,212,.35),transparent 60%),
+linear-gradient(160deg,#07122e 0%,#0a1a42 45%,#101b4d 100%);background-attachment:fixed}
+.wrap{max-width:960px;margin:auto}
+.card{background:linear-gradient(145deg,rgba(255,255,255,.13),rgba(255,255,255,.05));
+border:1px solid rgba(255,255,255,.22);border-radius:24px;padding:24px;margin:16px 0;
+backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);
+box-shadow:0 18px 45px rgba(2,8,35,.45),inset 0 1px 0 rgba(255,255,255,.28)}
+.card h3{margin:0 0 14px;font-size:19px;letter-spacing:.5px}
+button{background:linear-gradient(135deg,#2f9bff,#2563eb 55%,#7c3aed);color:#fff;border:1px solid rgba(255,255,255,.35);
+border-radius:14px;padding:11px 20px;font-size:15px;cursor:pointer;margin:4px;
+box-shadow:0 8px 22px rgba(37,99,235,.45),inset 0 1px 0 rgba(255,255,255,.4);transition:.18s}
+button:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(37,99,235,.55),inset 0 1px 0 rgba(255,255,255,.45)}
+button.gray{background:linear-gradient(145deg,rgba(255,255,255,.18),rgba(255,255,255,.07));box-shadow:0 6px 18px rgba(2,8,35,.35),inset 0 1px 0 rgba(255,255,255,.3)}
+button.red{background:linear-gradient(135deg,#fb7185,#e11d48);box-shadow:0 8px 22px rgba(225,29,72,.4),inset 0 1px 0 rgba(255,255,255,.4)}
+button.green{background:linear-gradient(135deg,#34d399,#059669);box-shadow:0 8px 22px rgba(5,150,105,.42),inset 0 1px 0 rgba(255,255,255,.4)}
+input,select{padding:11px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.28);margin:4px;
+background:rgba(8,18,48,.45);color:#eef4ff;backdrop-filter:blur(10px);outline:none;font-size:15px}
+input:focus{border-color:#38bdf8;box-shadow:0 0 0 3px rgba(56,189,248,.3)}
+input::placeholder{color:#9db4dd}
+input[type=file]{padding:9px 12px}
+a{color:#7dd3fc;text-decoration:none}a:hover{text-decoration:underline}
+.big{font-size:32px;font-weight:800;letter-spacing:1px;background:linear-gradient(90deg,#fff,#a5d8ff 55%,#c4b5fd);
+-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.ok{color:#4ade80}.bad{color:#fda4af}.muted{color:#a9bde0;font-size:14px;line-height:1.7}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;padding:14px}
+.tabs button{flex:1;min-width:110px;background:linear-gradient(145deg,rgba(255,255,255,.14),rgba(255,255,255,.05));
+box-shadow:inset 0 1px 0 rgba(255,255,255,.28);border-radius:16px;padding:13px 10px}
+.tabs button.on{background:linear-gradient(135deg,#0ea5e9,#2563eb 55%,#7c3aed);
+box-shadow:0 10px 26px rgba(37,99,235,.55),inset 0 1px 0 rgba(255,255,255,.45)}
+pre{background:rgba(5,12,36,.55);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:16px;
+max-height:320px;overflow:auto;font-size:13px;white-space:pre-wrap;line-height:1.7}
+.row{display:flex;flex-wrap:wrap;gap:14px}
+.stat{flex:1;min-width:140px;text-align:center;padding:18px 10px;border-radius:20px;
+background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.05));
+border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(14px);
+box-shadow:0 12px 30px rgba(2,8,35,.35),inset 0 1px 0 rgba(255,255,255,.3);color:#c7d7f5;font-size:14px}
+.stat b{font-size:26px;display:block;margin-top:6px;color:#fff}
+details{margin-top:12px}summary{cursor:pointer;color:#7dd3fc;padding:6px 0}
+.badge{display:inline-block;padding:3px 12px;border-radius:999px;font-size:13px;border:1px solid rgba(255,255,255,.3);
+background:rgba(255,255,255,.12);vertical-align:middle}
+`
+
 const loginPage = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>Phone Server 电脑版登录</title>
-<style>body{font-family:"Microsoft YaHei",sans-serif;background:#0b1226;color:#eef;display:flex;justify-content:center;padding-top:120px}.card{background:#16204a;border-radius:16px;padding:28px;width:320px;text-align:center}input{width:90%;padding:12px;border-radius:10px;border:0;margin:12px 0}button{background:#1677ff;color:#fff;border:0;border-radius:10px;padding:12px 30px;font-size:16px;cursor:pointer}</style></head>
-<body><div class="card"><h2>Phone Server 电脑版</h2><p>请输入管理密码</p><input id="p" type="password" placeholder="管理密码"><br><button onclick="go()">登录</button></div>
-<script>async function go(){let fd=new FormData();fd.append('password',p.value);let r=await fetch('/api/login',{method:'POST',body:fd});if(r.ok)location.reload();else alert(await r.text())}</script></body></html>`
+<style>` + glassCSS + `
+body{display:flex;align-items:center;justify-content:center}
+.login{width:360px;max-width:92vw;text-align:center;padding:36px 30px}
+.login input{width:100%;text-align:center}
+.login button{width:100%;margin-top:10px}
+.logo{font-size:52px;margin-bottom:6px;filter:drop-shadow(0 10px 24px rgba(56,189,248,.6))}
+</style></head>
+<body><div class="card login"><div class="logo">🌐</div><div class="big">Phone Server</div>
+<p class="muted">电脑版 · 请输入管理密码</p><input id="p" type="password" placeholder="管理密码">
+<button onclick="go()">登录</button></div>
+<script>async function go(){let fd=new FormData();fd.append('password',p.value);let r=await fetch('/api/login',{method:'POST',body:fd});if(r.ok)location.reload();else alert(await r.text())}
+p.addEventListener('keydown',e=>{if(e.key=='Enter')go()})</script></body></html>`
 
 const page = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>Phone Server 电脑版</title>
-<style>
-body{font-family:"Microsoft YaHei",sans-serif;background:#0b1226;color:#eef;margin:0;padding:20px}
-.wrap{max-width:900px;margin:auto}
-.card{background:#16204a;border:1px solid #2a3a7a;border-radius:16px;padding:20px;margin:14px 0}
-button{background:#1677ff;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-size:15px;cursor:pointer;margin:4px}
-button.gray{background:#33406e}button.red{background:#c0392b}button.green{background:#1a9e5c}
-input,select{padding:9px;border-radius:8px;border:1px solid #445;margin:4px;background:#0e1738;color:#eef}
-a{color:#7cc4ff}.big{font-size:28px;font-weight:bold}.ok{color:#2ecc71}.bad{color:#ff7675}.muted{color:#9fb0d8;font-size:14px}
-.tabs button{background:#1c2a5e}.tabs button.on{background:#1677ff}
-pre{background:#0e1738;border-radius:10px;padding:12px;max-height:300px;overflow:auto;font-size:13px;white-space:pre-wrap}
-.row{display:flex;flex-wrap:wrap;gap:14px}.stat{flex:1;min-width:130px;background:#0e1738;border-radius:12px;padding:14px;text-align:center}
-.stat b{font-size:22px;display:block}
-details{margin-top:10px}summary{cursor:pointer;color:#7cc4ff}
-</style></head><body><div class="wrap">
-<div class="card"><div class="big">Phone Server 电脑版 <span id="ver"></span></div>
+<style>` + glassCSS + `</style></head><body><div class="wrap">
+<div class="card"><div class="big"><span style="-webkit-text-fill-color:initial">🌐</span> Phone Server 电脑版 <span id="ver" style="-webkit-text-fill-color:#7dd3fc;font-size:20px"></span></div>
 <p class="muted">上传源码 zip 就能开网站，同一 WiFi 可打开，也可开外网通道和固定域名。</p>
 <div class="row">
 <div class="stat">网站<b id="stSites">-</b></div>
@@ -32,45 +76,45 @@ details{margin-top:10px}summary{cursor:pointer;color:#7cc4ff}
 <p id="env" class="muted"></p></div>
 
 <div class="card tabs">
-<button class="on" onclick="tab('sites',this)">网站</button>
-<button onclick="tab('pay',this)">收款</button>
-<button onclick="tab('db',this)">数据库</button>
-<button onclick="tab('move',this)">备份搬家</button>
-<button onclick="tab('mon',this)">监控</button>
-<button onclick="tab('set',this)">设置</button>
+<button class="on" onclick="tab('sites',this)">🌐 网站</button>
+<button onclick="tab('pay',this)">💳 收款</button>
+<button onclick="tab('db',this)">🗄 数据库</button>
+<button onclick="tab('move',this)">📦 备份搬家</button>
+<button onclick="tab('mon',this)">📈 监控</button>
+<button onclick="tab('set',this)">⚙️ 设置</button>
 </div>
 
 <div id="tab-sites">
-<div class="card"><h3>上传源码 zip 部署新网站</h3>
+<div class="card"><h3>📤 上传源码 zip 部署新网站</h3>
 <input type="file" id="zip" accept=".zip"><input id="zipName" placeholder="网站名字（可空）">
 <button onclick="up()">上传部署</button>
 <p class="muted">同名网站会覆盖源码（数据文件在源码包里的一并覆盖，覆盖前先备份）。PHP 网站需电脑有 PHP 或程序旁放 php 文件夹。</p></div>
 <div id="siteList"></div>
 </div>
 
-<div id="tab-pay" style="display:none"><div class="card"><h3>收款码</h3>
+<div id="tab-pay" style="display:none"><div class="card"><h3>💳 收款码</h3>
 <p>微信收款码 <input type="file" id="wx" accept="image/*"><button onclick="qr('wechat',wx)">保存</button> <span id="wxs"></span></p>
 <p>支付宝收款码 <input type="file" id="ali" accept="image/*"><button onclick="qr('alipay',ali)">保存</button> <span id="alis"></span></p>
 <p class="muted">顾客打开 网站网址/__pay/wechat 或 /__pay/alipay 看到收款码。电脑收不到微信到账通知，自动确认发卡请用手机版；电脑版适合展示收款码+手动确认。</p></div></div>
 
-<div id="tab-db" style="display:none"><div class="card"><h3>数据库</h3>
+<div id="tab-db" style="display:none"><div class="card"><h3>🗄 数据库</h3>
 <p id="dbState"></p>
 <button class="green" onclick="act('/api/mysql?action=start')">启动 MySQL/MariaDB</button>
 <button class="gray" onclick="act('/api/mysql?action=stop')">停止数据库</button>
 <p class="muted">SQLite 数据库不用安装，随网站文件走（每个网站卡片里列出 .db 文件）。MySQL/MariaDB：把 mariadb 文件夹放到程序旁边（mariadb/bin/mariadbd.exe）或安装 MariaDB，连接 127.0.0.1:3306。</p></div></div>
 
-<div id="tab-move" style="display:none"><div class="card"><h3>备份 / 换电脑搬家</h3>
+<div id="tab-move" style="display:none"><div class="card"><h3>📦 备份 / 换电脑搬家</h3>
 <p>导出全部（网站+设置+收款码）：<input id="movePass" type="password" placeholder="搬家密码（可空，设了整包加密）">
 <button onclick="exportAll()">导出搬家包</button></p>
 <p>导入搬家包：<input type="file" id="pack"><input id="impPass" type="password" placeholder="搬家密码（加密包才填）">
 <button onclick="importAll()">导入恢复</button></p>
 <p class="muted">单个网站备份在网站卡片里点「整站备份」下载 zip，恢复时用上传部署选那个 zip 即可。搬家包含全部数据和令牌，像保管密码一样保管。</p></div></div>
 
-<div id="tab-mon" style="display:none"><div class="card"><h3>监控记录</h3>
+<div id="tab-mon" style="display:none"><div class="card"><h3>📈 监控记录</h3>
 <p id="monState" class="muted"></p><pre id="logBox">加载中…</pre>
 <button class="gray" onclick="loadLogs()">刷新记录</button></div></div>
 
-<div id="tab-set" style="display:none"><div class="card"><h3>设置</h3>
+<div id="tab-set" style="display:none"><div class="card"><h3>⚙️ 设置</h3>
 <p>管理密码（打开管理界面要登录，留空保存=取消）：<input id="adminPass" type="password" placeholder="新管理密码">
 <button onclick="saveAdmin()">保存</button> <span id="adminState"></span></p>
 <p class="muted">数据在程序旁 PhoneServerData 文件夹，拷走整个文件夹也能搬家。管理界面只在本机 127.0.0.1 打开，别人连不上。</p></div></div>
@@ -86,20 +130,20 @@ stSites.textContent=S.sites.length;stRun.textContent=S.sites.filter(x=>x.running
 stVisits.textContent=S.sites.reduce((a,x)=>a+x.visits,0);stData.textContent=S.dataSize;stUp.textContent=S.uptimeMin+' 分钟';
 env.innerHTML='本机局域网 IP：'+S.lanIP+'　PHP：'+(S.php?'<span class="ok">'+esc(S.phpVersion)+'</span>':'<span class="bad">没检测到（静态站可跑，PHP 站请放 php 文件夹到程序旁）</span>')
 +'　SSH 通道：'+(S.ssh?'<span class="ok">可用</span>':'<span class="bad">没检测到 OpenSSH 客户端</span>');
-wxs.textContent=S.wechatQR?'已保存':'';alis.textContent=S.alipayQR?'已保存':'';
+wxs.textContent=S.wechatQR?'✅ 已保存':'';alis.textContent=S.alipayQR?'✅ 已保存':'';
 dbState.innerHTML='MySQL/MariaDB：'+(S.mysql?(S.mysqlRunning?'<span class="ok">运行中 127.0.0.1:3306</span>':'已检测到，未启动'):'<span class="bad">没检测到</span>');
 adminState.textContent=S.hasAdmin?'当前已设管理密码':'当前没设管理密码';
 monState.textContent='程序内存约 '+S.memMB+' MB，已运行 '+S.uptimeMin+' 分钟，数据 '+S.dataSize;
-siteList.innerHTML=S.sites.length?S.sites.map(siteCard).join(''):'<div class="card">还没网站，先在上面上传源码 zip。</div>';
+siteList.innerHTML=S.sites.length?S.sites.map(siteCard).join(''):'<div class="card muted">还没网站，先在上面上传源码 zip。</div>';
 }
 function siteCard(x){let n=esc(x.name);
-return '<div class="card"><h3>'+n+' '+(x.running?'<span class="ok">● 运行中</span>':'<span class="bad">○ 未启动</span>')
+return '<div class="card"><h3>'+n+' '+(x.running?'<span class="badge ok">● 运行中</span>':'<span class="badge bad">○ 未启动</span>')
 +' <span class="muted">'+(x.isPHP?'PHP 网站':'静态网站')+' · '+x.size+' · 访问 '+x.visits+' 次'+(x.running?' · 已运行 '+x.uptimeMin+' 分钟':'')+'</span></h3>'
 +'<p>本机网址：<a target="_blank" href="'+x.local+'">'+x.local+'</a><br>局域网网址（同一 WiFi）：<a target="_blank" href="'+x.lan+'">'+x.lan+'</a>'
 +(x.domain?'<br>固定域名：http://'+esc(x.domain)+':'+x.port:'')
 +(x.tunnelURL?'<br>外网网址：<a target="_blank" href="'+x.tunnelURL+'">'+x.tunnelURL+'</a>':x.tunnelOn?'<br>外网通道启动中，稍等刷新…':'')
 +'</p>'
-+'<button class="green" onclick="act(\'/api/start?site='+encodeURIComponent(x.name)+'\')">启动</button>'
++'<button class="green" onclick="act(\'/api/start?site='+encodeURIComponent(x.name)+'\')">▶ 启动</button>'
 +'<button class="gray" onclick="act(\'/api/stop?site='+encodeURIComponent(x.name)+'\')">停止</button>'
 +'<button onclick="tunnel(\''+n+'\',\'on\',\'localhost.run\')">开外网通道</button>'
 +'<button class="gray" onclick="tunnel(\''+n+'\',\'on\',\'pinggy\')">备用通道</button>'
