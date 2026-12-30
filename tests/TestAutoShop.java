@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 
-/** v4.2.9 AI管家全自动开店 pure-logic tests. */
+/** v4.3.0 AI管家全自动开店 pure-logic tests. */
 public class TestAutoShop {
     static int passed, failed;
 
@@ -68,8 +68,8 @@ public class TestAutoShop {
         check("arrow fn noted, default runs it",
                 "8.3".equals(arrow.phpId)
                         && arrow.reason.contains("7.4"));
-        check("removed-in-8 picks 7.4",
-                "7.4".equals(AutoShopCore.detectPhp(
+        check("removed-in-8 still default 8.3",
+                "8.3".equals(AutoShopCore.detectPhp(
                         null, null, null, true).phpId));
         AutoShopCore.PhpPick def = AutoShopCore.detectPhp(
                 null, null, null, false);
@@ -192,10 +192,10 @@ public class TestAutoShop {
         String manifest = new String(Files.readAllBytes(Paths.get(
                 "app/src/main/AndroidManifest.xml")),
                 StandardCharsets.UTF_8);
-        check("version 4.2.9/98",
-                manifest.contains("android:versionName=\"4.2.9\"")
+        check("version 4.3.0/99",
+                manifest.contains("android:versionName=\"4.3.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"98\""));
+                                "android:versionCode=\"99\""));
 
         System.out.println("TestAutoShop: " + passed + " passed, "
                 + failed + " failed");
