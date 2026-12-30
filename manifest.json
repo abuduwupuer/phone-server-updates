@@ -1,17 +1,17 @@
 {
-  "versionCode": 93,
-  "versionName": "4.2.4",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
+  "versionCode": 94,
+  "versionName": "4.2.5",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.5/phone-server-debug.apk"
   ],
-  "sha256": "2f2cbb222836a221375fb20c2a5cffab7ba8ae18b8eb18b0b81330d6cd12c939",
-  "size": 127611732,
-  "notes": "修复换手机搬家包导入不了：旧版打的搬家包现在能正常导入（新包旧包都行）。选错入口会提示去「我的 → 换手机搬家 → 从旧手机导入」；导入失败会写明文件名、大小和卡在哪一步。覆盖安装不要卸载，数据保留。",
+  "sha256": "ff45bef6262a90351c14b6c62ad0b7a555e2ada64b829381952a8959e2629227",
+  "size": 127624020,
+  "notes": "新增扫码搬家：两台手机连同一个Wi-Fi，旧手机在「我的→换手机搬家」点「我是旧手机，生成二维码」，新手机点「我是新手机，扫码接收」扫码就直接传全部网站、数据库、收款码、域名令牌和全部密钥（加密传输），不用选文件，断了自动重试续传。覆盖安装不要卸载，数据保留。",
   "minVersionCode": 40
 }
