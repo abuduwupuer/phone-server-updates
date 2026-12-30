@@ -1,17 +1,17 @@
 {
-  "versionCode": 92,
-  "versionName": "4.2.3",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.3/phone-server-debug.apk",
+  "versionCode": 93,
+  "versionName": "4.2.4",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.3/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.3/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.3/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.3/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.3/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.3/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v4.2.4/phone-server-debug.apk"
   ],
-  "sha256": "9100fe42f75ae56801358a721b9141795d8b8b8ca8d4a8c221c423fae689a532",
-  "size": 127607636,
-  "notes": "后台设置管理员密码加显示/隐藏眼睛：默认隐藏、留空不改，点「👁 显示」看已保存密码明文，点「🙈 隐藏」恢复隐藏；保存仍加密。覆盖安装不要卸载，数据保留。",
+  "sha256": "2f2cbb222836a221375fb20c2a5cffab7ba8ae18b8eb18b0b81330d6cd12c939",
+  "size": 127611732,
+  "notes": "修复换手机搬家包导入不了：旧版打的搬家包现在能正常导入（新包旧包都行）。选错入口会提示去「我的 → 换手机搬家 → 从旧手机导入」；导入失败会写明文件名、大小和卡在哪一步。覆盖安装不要卸载，数据保留。",
   "minVersionCode": 40
 }
