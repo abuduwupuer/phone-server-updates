@@ -3,8 +3,6 @@ import com.phoneserver.app.core.AiWorkspaceCore;
 import com.phoneserver.app.core.CapabilityCore;
 import com.phoneserver.app.core.HistoryCore;
 import com.phoneserver.app.core.MonitorCore;
-import com.phoneserver.app.core.PayAnalyticsCore;
-import com.phoneserver.app.core.PayOutboxCore;
 import com.phoneserver.app.core.SearchCore;
 
 import java.nio.charset.StandardCharsets;
@@ -15,8 +13,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.TimeZone;
 
-/** v4.1 stage 2/3: AI workspace, pay/monitor professional
- *  pages, ten capabilities, search/notify/widget/animation. */
+/** v4.1 stage 2/3: AI workspace, monitor professional
+ *  pages, ten capabilities, search/notify/widget/animation.
+ *  v6.0.0: pure server, pure server edition. */
 public class TestV41Stage2 {
     static int passed = 0, failed = 0;
 
@@ -25,29 +24,16 @@ public class TestV41Stage2 {
         else { failed++; System.out.println("FAIL " + name); }
     }
 
-    static PayOutboxCore.Event event(PayOutboxCore.State state,
-                                     long cents, long atMs,
-                                     boolean confirmed) {
-        PayOutboxCore.Event e = new PayOutboxCore.Event();
-        e.id = "e" + atMs + state;
-        e.channel = "wechat";
-        e.amountCents = cents;
-        e.notifyTimeMs = atMs;
-        e.createdAtMs = atMs;
-        e.state = state;
-        e.confirmed = confirmed;
-        return e;
-    }
 
     public static void main(String[] args) throws Exception {
         long now = 1_800_000_000_000L;
         TimeZone tz = TimeZone.getTimeZone("Asia/Shanghai");
 
         // ---- AI workspace ----
-        check(AiWorkspaceCore.QUICK_LABELS.length == 7
+        check(AiWorkspaceCore.QUICK_LABELS.length == 6
                 && "全面体检".equals(AiWorkspaceCore.QUICK_LABELS[0])
                 && AiDiagCore.CAT_SECURITY.equals(
-                        AiWorkspaceCore.quickCategory(6)),
+                        AiWorkspaceCore.quickCategory(5)),
                 "ai quick diag chips");
         AiDiagCore.Snapshot snap = new AiDiagCore.Snapshot();
         snap.hasSite = true;
@@ -62,9 +48,6 @@ public class TestV41Stage2 {
                 "ai refuses secret exfil");
         check(!AiWorkspaceCore.asksToExecute("网站为什么打不开"),
                 "ai allows question");
-        check(AiDiagCore.CAT_PAYMENT.equals(
-                AiWorkspaceCore.categoryForQuestion("收款没确认")),
-                "ai routes payment question");
         check(AiDiagCore.CAT_TUNNEL.equals(
                 AiWorkspaceCore.categoryForQuestion("外网打不开")),
                 "ai routes tunnel question");
@@ -90,45 +73,6 @@ public class TestV41Stage2 {
         check(round.size() == hist.size()
                 && !round.get(0).title.contains("secret.example"),
                 "ai history roundtrip sanitized");
-
-        // ---- payment analytics ----
-        List<PayOutboxCore.Event> events = Arrays.asList(
-                event(PayOutboxCore.State.DONE, 1000, now, true),
-                event(PayOutboxCore.State.RESOLVED, 2000, now, false),
-                event(PayOutboxCore.State.PENDING, 300, now, false),
-                event(PayOutboxCore.State.MANUAL, 400, now, false),
-                event(PayOutboxCore.State.FAILED, 500, now, false));
-        check(PayAnalyticsCore.countFor(events,
-                PayAnalyticsCore.FILTER_ALL) == 5, "pay filter all");
-        check(PayAnalyticsCore.countFor(events,
-                PayAnalyticsCore.FILTER_WAITING) == 1,
-                "pay filter waiting");
-        check(PayAnalyticsCore.countFor(events,
-                PayAnalyticsCore.FILTER_VERIFIED) == 1,
-                "pay filter verified excludes manual");
-        check(PayAnalyticsCore.countFor(events,
-                PayAnalyticsCore.FILTER_DONE) == 2,
-                "pay filter done includes manual");
-        check(PayAnalyticsCore.countFor(events,
-                PayAnalyticsCore.FILTER_MANUAL) == 1,
-                "pay filter manual");
-        check(PayAnalyticsCore.countFor(events,
-                PayAnalyticsCore.FILTER_ANOMALY) == 2,
-                "pay filter anomaly");
-        List<PayAnalyticsCore.DayBucket> trend =
-                PayAnalyticsCore.dailyTrend(events, 7, now, tz);
-        long trendCents = 0;
-        for (PayAnalyticsCore.DayBucket b : trend) {
-            trendCents += b.cents;
-        }
-        check(trend.size() == 7 && trendCents == 1000,
-                "pay trend auto only, manual excluded");
-        check(PayAnalyticsCore.dailyTrend(
-                Arrays.asList(event(PayOutboxCore.State.RESOLVED,
-                        2000, now, false)), 7, now, tz).isEmpty(),
-                "pay trend empty state no fake curve");
-        check("已完成 · 人工确认".equals(PayAnalyticsCore.stateLabel(
-                events.get(1))), "pay manual label distinct");
 
         // ---- monitor ----
         List<MonitorCore.Sample> samples = new ArrayList<>();
@@ -233,7 +177,7 @@ public class TestV41Stage2 {
                         "https://dav.example.com/dav/",
                         "../../backup.zip")),
                 "webdav target traversal stripped");
-        check(CapabilityCore.templates().size() == 3
+        check(CapabilityCore.templates().size() == 2
                 && CapabilityCore.blankPhpIndex().contains("<?php"),
                 "templates real catalog");
         List<String> history = Arrays.asList(
@@ -277,8 +221,8 @@ public class TestV41Stage2 {
         List<SearchCore.Item> index = new ArrayList<>();
         index.add(new SearchCore.Item(SearchCore.CAT_SITE,
                 "我的商城", "PHP 网站", "sites"));
-        index.add(new SearchCore.Item(SearchCore.CAT_ORDER,
-                "微信 ¥10.01 订单 A123", "待人工处理", "pay"));
+        index.add(new SearchCore.Item(SearchCore.CAT_SITE,
+                "备用站点 A123", "PHP 网站", "sites"));
         index.addAll(SearchCore.settingItems());
         check(SearchCore.search(index, "商城", 10).size() >= 1
                 && "我的商城".equals(
@@ -286,7 +230,7 @@ public class TestV41Stage2 {
                                 .get(0).title),
                 "search finds site first");
         check(SearchCore.search(index, "A123", 10).size() == 1,
-                "search finds order");
+                "search finds second site");
         check(SearchCore.search(index, "不存在的东西xyz", 10)
                 .isEmpty(), "search empty honest");
         List<String> noticeHistory = Arrays.asList(
@@ -295,23 +239,20 @@ public class TestV41Stage2 {
                 HistoryCore.format(now - 2000, HistoryCore.ANOMALY,
                         "每天自动备份失败"),
                 HistoryCore.format(now - 3000, HistoryCore.ANOMALY,
-                        "通道全灭，外网打不开"),
-                HistoryCore.format(now - 4000, HistoryCore.PAY,
-                        "收款回调失败"));
+                        "通道全灭，外网打不开"));
         List<SearchCore.Notice> notices =
                 SearchCore.noticesFromHistory(noticeHistory, 60);
-        check(notices.size() == 3, "notices anomalies only");
-        boolean hasBackup = false, hasNetwork = false, hasPay = false;
+        check(notices.size() == 2, "notices anomalies only");
+        boolean hasBackup = false, hasNetwork = false;
         for (SearchCore.Notice n : notices) {
             hasBackup |= SearchCore.N_BACKUP.equals(n.category);
             hasNetwork |= SearchCore.N_NETWORK.equals(n.category);
-            hasPay |= SearchCore.N_PAY.equals(n.category);
         }
-        check(hasBackup && hasNetwork && hasPay,
+        check(hasBackup && hasNetwork,
                 "notice categories unified");
         java.util.Set<String> read = new java.util.HashSet<>();
         read.add(notices.get(0).id);
-        check(SearchCore.unreadCount(notices, read) == 2
+        check(SearchCore.unreadCount(notices, read) == 1
                 && SearchCore.decodeReadIds(
                         SearchCore.encodeReadIds(read)).size() == 1,
                 "notice read state");
@@ -321,8 +262,8 @@ public class TestV41Stage2 {
                 "app/src/main/AndroidManifest.xml");
         check(manifest.contains("StatusWidgetProvider")
                 && manifest.contains("@xml/shortcuts")
-                && manifest.contains("android:versionName=\"5.4.1\"")
-                && manifest.contains("android:versionCode=\"108\""),
+                && manifest.contains("android:versionName=\"6.0.0\"")
+                && manifest.contains("android:versionCode=\"109\""),
                 "manifest widget+shortcuts, version kept");
         String main = read("app/src/main/java/com/phoneserver/"
                 + "app/MainActivity.java");
@@ -336,22 +277,7 @@ public class TestV41Stage2 {
         check(main.contains("Phone Server 手机服务器")
                 && main.contains("brandName.setSingleLine(true)"),
                 "brand one compact line, never vertical squeeze");
-        check(main.contains("buildHeadPayCell()")
-                && main.contains("DashboardCore.LABEL_HEAD_PAY")
-                && main.contains("PayWatch.enabled(this)")
-                && main.contains("PayWatch.listenerConnected()")
-                && main.contains("PayWatch.todaySummary(this)")
-                && main.contains("PayWatch.payStats(this)")
-                && main.contains("stats.waiting + stats.manual"
-                        + " + stats.failed")
-                && main.contains("showTab(EasyCore.TAB_PAY)")
-                && main.contains("收款系统状态，点进收款中心"),
-                "v4.1.2 header pay cell real data + tap to pay centre");
-        check(main.contains("LABEL_HEAD_SPEED, true, 1f")
-                && main.contains("LABEL_HEAD_VISITS, false, 1f")
-                && main.contains("cell.setMinimumHeight(dp(48))")
-                && main.contains("nameView.setSingleLine(true)"),
-                "v4.1.5 header metrics equal width, pay strip full");
+        check(main.contains("LABEL_HEAD_SPEED, true, 1f") && main.contains("LABEL_HEAD_VISITS, false, 1f") && main.contains("cell.setMinimumHeight(dp(48))") && main.contains("nameView.setSingleLine(true)"), "dashboard head cells");
         check(!main.contains("AiButlerUi.show(this)"),
                 "ai dialog replaced by workspace page");
         String uiKit = read("app/src/main/java/com/phoneserver/"
@@ -359,46 +285,6 @@ public class TestV41Stage2 {
         check(uiKit.contains("PREF_ANIMATIONS")
                 && uiKit.contains("animationsOn"),
                 "animation toggle wired");
-        String payUi = read("app/src/main/java/com/phoneserver/"
-                + "app/PayCenterUi.java");
-        check(payUi.contains("不画假曲线")
-                && payUi.contains("人工确认不计入"),
-                "pay page truth copy");
-        // v4.1.3 plain payment page: status first, pending
-        // before today's money, rest folded in plain groups.
-        check(payUi.contains("收款状态")
-                && payUi.contains("要你处理的事")
-                && payUi.contains("今天收到")
-                && payUi.contains("foldGroup(root, \"交易记录\"")
-                && payUi.contains("foldGroup(root, \"一键开通\"")
-                && payUi.contains("foldGroup(root, \"高级设置\"")
-                && payUi.indexOf("收款状态")
-                        < payUi.indexOf("要你处理的事")
-                && payUi.indexOf("要你处理的事")
-                        < payUi.indexOf("今天收到"),
-                "v4.1.4 pay page plain order + folded groups");
-        check(com.phoneserver.app.core.PayAnalyticsCore
-                        .plainStatusLine(false, false, false)
-                        .contains("还没打开")
-                && com.phoneserver.app.core.PayAnalyticsCore
-                        .plainStatusLine(true, false, false)
-                        .contains("还没允许")
-                && com.phoneserver.app.core.PayAnalyticsCore
-                        .plainStatusLine(true, true, false)
-                        .contains("没连上")
-                && com.phoneserver.app.core.PayAnalyticsCore
-                        .plainStatusLine(true, true, true)
-                        .contains("还没有收到真实到账测试")
-                && "点这里修".equals(com.phoneserver.app.core
-                        .PayAnalyticsCore.plainFixLabel(true, true,
-                                false))
-                && com.phoneserver.app.core.PayAnalyticsCore
-                        .plainFixLabel(true, true, true).isEmpty()
-                && com.phoneserver.app.core.PayAnalyticsCore
-                        .plainPendingLine(1, 2, 3).contains("要你确认 2 笔")
-                && com.phoneserver.app.core.PayAnalyticsCore
-                        .plainPendingLine(0, 0, 0).isEmpty(),
-                "v4.1.3 plain pay status/fix/pending copy");
         String monitorUi = read("app/src/main/java/com/"
                 + "phoneserver/app/MonitorCenterUi.java");
         check(monitorUi.contains("暂不可用")
@@ -417,125 +303,6 @@ public class TestV41Stage2 {
                 && capUi.contains("WebDAV")
                 && capUi.contains("插件"),
                 "capability page honest planning");
-
-        // ---- v4.1.4 payment self-heal + one-tap setup ----
-        com.phoneserver.app.core.PayHealCore.Action healA =
-                com.phoneserver.app.core.PayHealCore.nextAction(
-                        true, true, false, 0);
-        check(healA == com.phoneserver.app.core.PayHealCore
-                        .Action.REBIND
-                && com.phoneserver.app.core.PayHealCore.nextAction(
-                        true, true, false, 3)
-                        == com.phoneserver.app.core.PayHealCore
-                                .Action.TOGGLE_COMPONENT
-                && com.phoneserver.app.core.PayHealCore.nextAction(
-                        true, true, false, 4)
-                        == com.phoneserver.app.core.PayHealCore
-                                .Action.NEED_USER
-                && com.phoneserver.app.core.PayHealCore.nextAction(
-                        true, true, true, 0)
-                        == com.phoneserver.app.core.PayHealCore
-                                .Action.NONE
-                && com.phoneserver.app.core.PayHealCore.nextAction(
-                        false, true, false, 0)
-                        == com.phoneserver.app.core.PayHealCore
-                                .Action.NONE
-                && com.phoneserver.app.core.PayHealCore.nextAction(
-                        true, false, false, 0)
-                        == com.phoneserver.app.core.PayHealCore
-                                .Action.NEED_USER,
-                "v4.1.4 heal escalation rebind->toggle->user");
-        check(com.phoneserver.app.core.PayHealCore
-                        .delayBeforeAttempt(0) == 0
-                && com.phoneserver.app.core.PayHealCore
-                        .delayBeforeAttempt(1) == 10_000L
-                && com.phoneserver.app.core.PayHealCore
-                        .delayBeforeAttempt(9)
-                        == com.phoneserver.app.core.PayHealCore
-                                .SLOW_RETRY_MS
-                && com.phoneserver.app.core.PayHealCore.healDue(
-                        100_000L, 0L, 0)
-                && !com.phoneserver.app.core.PayHealCore.healDue(
-                        105_000L, 100_000L, 1),
-                "v4.1.4 heal backoff + slow retry");
-        boolean[] noneDone = new boolean[
-                com.phoneserver.app.core.PaySetupCore.itemCount()];
-        boolean[] noneSkip = new boolean[
-                com.phoneserver.app.core.PaySetupCore.itemCount()];
-        java.util.List<com.phoneserver.app.core.PayHealCore.Step>
-                steps = com.phoneserver.app.core.PayHealCore
-                        .remainingEssentialSteps(noneDone, noneSkip);
-        check(steps.size() == 3
-                && steps.get(0) == com.phoneserver.app.core
-                        .PayHealCore.Step.UPLOAD_QR
-                && steps.get(1) == com.phoneserver.app.core
-                        .PayHealCore.Step.ALLOW_ACCESS
-                && steps.get(2) == com.phoneserver.app.core
-                        .PayHealCore.Step.PASTE_SECRET,
-                "v4.1.4 essential steps only, auto items hidden");
-        boolean[] qrDone = noneDone.clone();
-        qrDone[com.phoneserver.app.core.PaySetupCore.Item
-                .QR_WECHAT.ordinal()] = true;
-        qrDone[com.phoneserver.app.core.PaySetupCore.Item
-                .LISTENER_ACCESS.ordinal()] = true;
-        qrDone[com.phoneserver.app.core.PaySetupCore.Item
-                .SECRET_TESTED.ordinal()] = true;
-        steps = com.phoneserver.app.core.PayHealCore
-                .remainingEssentialSteps(qrDone, noneSkip);
-        check(steps.size() == 1 && steps.get(0)
-                        == com.phoneserver.app.core.PayHealCore
-                                .Step.WECHAT_NOTICE,
-                "v4.1.4 notice step only for uploaded channel");
-        check(com.phoneserver.app.core.PayHealCore.tierOf(
-                        com.phoneserver.app.core.PaySetupCore.Item
-                                .LISTENER_ON)
-                        == com.phoneserver.app.core.PayHealCore
-                                .Tier.AUTO
-                && com.phoneserver.app.core.PayHealCore.tierOf(
-                        com.phoneserver.app.core.PaySetupCore.Item
-                                .BATTERY)
-                        == com.phoneserver.app.core.PayHealCore
-                                .Tier.ADVANCED
-                && com.phoneserver.app.core.PayHealCore.statusLine(
-                        true, true, false, true, false)
-                        .contains("正在自动修复")
-                && com.phoneserver.app.core.PayHealCore.statusLine(
-                        true, true, false, false, true)
-                        .contains("自动修复没成功")
-                && "一键开通收款".equals(
-                        com.phoneserver.app.core.PayHealCore
-                                .fixLabel(false, false, false,
-                                        false, false))
-                && com.phoneserver.app.core.PayHealCore.fixLabel(
-                        true, true, true, false, false).isEmpty(),
-                "v4.1.4 tiers + heal status copy");
-        boolean healCopyClean = true;
-        for (String copy : com.phoneserver.app.core.PayHealCore
-                .allCopy()) {
-            if (com.phoneserver.app.core.EasyCore
-                    .bannedTermIn(copy) != null) {
-                healCopyClean = false;
-            }
-        }
-        check(healCopyClean, "v4.1.4 heal copy no banned terms");
-        String heal = read("app/src/main/java/com/phoneserver/"
-                + "app/PayHeal.java");
-        String listener = read("app/src/main/java/com/phoneserver/"
-                + "app/PayWatchService.java");
-        String boot = read("app/src/main/java/com/phoneserver/"
-                + "app/BootReceiver.java");
-        String centre = read("app/src/main/java/com/phoneserver/"
-                + "app/PayWatchUi.java");
-        check(heal.contains("requestRebind")
-                && heal.contains("COMPONENT_ENABLED_STATE_DISABLED")
-                && heal.contains("startWatchdog")
-                && heal.contains("autoFix")
-                && listener.contains("PayHeal.ensureConnected")
-                && boot.contains("PayHeal.ensureConnected")
-                && centre.contains("高级设置")
-                && centre.contains("View.GONE")
-                && payUi.contains("PayHeal.autoFix"),
-                "v4.1.4 heal wiring + advanced fold");
 
         System.out.println("TestV41Stage2: " + passed
                 + " passed, " + failed + " failed");
