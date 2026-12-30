@@ -11,6 +11,7 @@ import android.widget.TextView;
 
 import com.phoneserver.app.core.DashboardCore;
 import com.phoneserver.app.core.PayAnalyticsCore;
+import com.phoneserver.app.core.PayDiagCore;
 import com.phoneserver.app.core.PayOutboxCore;
 import com.phoneserver.app.core.PayHealCore;
 import com.phoneserver.app.core.EpayAccessCore;
@@ -56,6 +57,10 @@ public final class PayCenterUi {
     private boolean accessOpen;
     private boolean showKey;
     private TextView logText;
+    private TextView diagCardsText;
+    private TextView diagResultText;
+    private Button beginnerBtn;
+    private LinearLayout advancedCard;
     private int filter = PayAnalyticsCore.FILTER_ALL;
     private String lastSig = "";
     private final java.util.List<Button> filterBtns =
@@ -89,6 +94,62 @@ public final class PayCenterUi {
                         + "连接断了 APP 会自己修复；上面有按钮时点一下，"
                         + "它自己开好，实在修不了才让你去系统设置。"
                         + "今天的钱只算自动确认的，你手动确认的不算进来。");
+
+
+        // v5.4.1: smart diagnosis - four plain cards, one-tap
+        // 14 checks, WeChat/Alipay real-arrival tests, beginner
+        // mode. Status above comes from the same real snapshot.
+        LinearLayout diagCard = UiKit.card(activity, root,
+                "收款智能诊断");
+        beginnerBtn = UiKit.smallButton(activity, "");
+        beginnerBtn.setSingleLine(false);
+        beginnerBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        beginnerBtn.setOnClickListener(v -> {
+            PayWatch.setBeginnerMode(activity,
+                    !PayWatch.beginnerMode(activity));
+            lastSig = "";
+            refresh();
+        });
+        diagCard.addView(beginnerBtn);
+        diagCardsText = UiKit.label(activity, "", 14, false,
+                UiKit.textPrimary(activity));
+        diagCardsText.setSingleLine(false);
+        diagCardsText.setPadding(0, dp(8), 0, 0);
+        diagCard.addView(diagCardsText);
+        Button detectBtn = UiKit.bigButton(activity,
+                "一键检测收款系统", UiKit.primaryFill(activity));
+        detectBtn.setSingleLine(false);
+        detectBtn.setOnClickListener(v -> runDiag());
+        diagCard.addView(detectBtn);
+        LinearLayout testRow = UiKit.row(activity);
+        Button wxTest = UiKit.smallButton(activity,
+                "测试微信到账监听");
+        wxTest.setSingleLine(false);
+        wxTest.setOnClickListener(v -> showChannelTest("wechat"));
+        testRow.addView(wxTest);
+        Button aliTest = UiKit.smallButton(activity,
+                "测试支付宝到账监听");
+        aliTest.setSingleLine(false);
+        aliTest.setOnClickListener(v -> showChannelTest("alipay"));
+        testRow.addView(aliTest);
+        diagCard.addView(testRow);
+        Button autoRepairBtn = UiKit.smallButton(activity,
+                "自动修复（重连监听 / 重试到账 / 同步收款码）");
+        autoRepairBtn.setSingleLine(false);
+        autoRepairBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        autoRepairBtn.setOnClickListener(v -> autoRepair());
+        diagCard.addView(autoRepairBtn);
+        diagResultText = UiKit.label(activity, "", 13.5f, false,
+                UiKit.textPrimary(activity));
+        diagResultText.setSingleLine(false);
+        diagResultText.setTextIsSelectable(true);
+        diagResultText.setPadding(0, dp(8), 0, 0);
+        diagResultText.setVisibility(View.GONE);
+        diagCard.addView(diagResultText);
 
         // v5.2.0: two-step setup + 易支付 parameters to copy
         // into the shop backend's 支付通道 page.
@@ -242,6 +303,7 @@ public final class PayCenterUi {
 
         LinearLayout setBody = foldGroup(root, "高级设置",
                 "pay-fold-advanced");
+        advancedCard = (LinearLayout) setBody.getParent();
         TextView setHint = UiKit.label(activity,
                 "以前的详细说明和复杂设置都收在这里，一般不用动。"
                         + "绑定商城、密钥、手动确认都在收款中心里。",
@@ -341,21 +403,34 @@ public final class PayCenterUi {
                             .size())
                     .append('|').append(PayWatch.records(activity).size())
                     .append(PayWatch.hasQr(activity, "wechat"))
-                    .append(PayWatch.hasQr(activity, "alipay"));
+                    .append(PayWatch.hasQr(activity, "alipay"))
+                    .append(PayWatch.beginnerMode(activity))
+                    .append(PayWatch.diagSnapshot(activity)
+                            .wechatHeardAt)
+                    .append(PayWatch.diagSnapshot(activity)
+                            .alipayHeardAt)
+                    .append(PayWatch.diagSnapshot(activity)
+                            .wechatParsedAt)
+                    .append(PayWatch.diagSnapshot(activity)
+                            .alipayParsedAt);
             for (PayOutboxCore.Event e : events) {
                 sig.append('|').append(e.id).append(e.state);
             }
             if (sig.toString().equals(lastSig)) return;
             lastSig = sig.toString();
 
-            boolean healthy = PayHealCore.healthy(
-                    enabled, access, connected);
+            PayDiagCore.Snapshot snap =
+                    PayWatch.diagSnapshot(activity);
+            PayDiagCore.Level level = PayDiagCore.level(snap);
             UiKit.setTextIfChanged(statusText,
-                    PayHealCore.statusLine(enabled, access,
-                            connected, healing, exhausted));
-            UiKit.setTextColorIfChanged(statusText, healthy
-                    ? UiKit.success(activity)
-                    : UiKit.warning(activity));
+                    PayDiagCore.levelLine(snap));
+            UiKit.setTextColorIfChanged(statusText,
+                    level == PayDiagCore.Level.GREEN
+                            ? UiKit.success(activity)
+                            : level == PayDiagCore.Level.YELLOW
+                            ? UiKit.warning(activity)
+                            : UiKit.danger(activity));
+            renderDiagCards(snap);
             String fix = PayHealCore.fixLabel(enabled, access,
                     connected, healing, exhausted);
             fixBtn.setVisibility(fix.isEmpty()
@@ -482,7 +557,9 @@ public final class PayCenterUi {
             StringBuilder sb = new StringBuilder();
             sb.append(e.channelLabel()).append(" ¥")
                     .append(e.amountYuan()).append(" · ")
-                    .append(PayAnalyticsCore.plainStateLabel(e));
+                    .append(PayAnalyticsCore.plainStateLabel(e))
+                    .append(" · ")
+                    .append(PayDiagCore.flowLabel(e));
             if (at > 0) {
                 sb.append("\n").append(fmt.format(new Date(at)));
             }
@@ -735,6 +812,148 @@ public final class PayCenterUi {
                     accessTestText.setVisibility(View.VISIBLE);
                     accessTestText.setText(text);
                 }));
+    }
+
+
+    private String timeText(long at) {
+        if (at <= 0) return "还没有";
+        return new SimpleDateFormat("MM-dd HH:mm", Locale.ROOT)
+                .format(new Date(at));
+    }
+
+    private String yn(boolean v) { return v ? "是" : "否"; }
+
+    private void renderDiagCards(PayDiagCore.Snapshot s) {
+        if (diagCardsText == null) return;
+        boolean beginner = PayWatch.beginnerMode(activity);
+        UiKit.setTextIfChanged(beginnerBtn, beginner
+                ? "新手模式：开着（只说人话，点这里切高级模式）"
+                : "新手模式：关着（高级模式，点这里切新手模式）");
+        if (advancedCard != null) {
+            advancedCard.setVisibility(beginner
+                    ? View.GONE : View.VISIBLE);
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("【手机监听】\n")
+                .append("通知权限：").append(s.access ? "已允许" : "未开启")
+                .append("\n收款开关：").append(s.enabled ? "开着" : "没打开")
+                .append("\n监听服务：").append(s.connected
+                        ? "真实连接" : "没有连接")
+                .append("\n最近微信通知：").append(timeText(s.wechatHeardAt))
+                .append(s.wechatParsedAt > 0
+                        ? "，已识别到账 ¥" + PayWatchCore.formatCents(
+                                s.wechatParsedCents) : "，还没识别到到账")
+                .append("\n最近支付宝通知：")
+                .append(timeText(s.alipayHeardAt))
+                .append(s.alipayParsedAt > 0
+                        ? "，已识别到账 ¥" + PayWatchCore.formatCents(
+                                s.alipayParsedCents) : "，还没识别到到账");
+        if (!s.wechatFailReason.isEmpty()) {
+            sb.append("\n微信上次没识别原因：")
+                    .append(s.wechatFailReason);
+        }
+        if (!s.alipayFailReason.isEmpty()) {
+            sb.append("\n支付宝上次没识别原因：")
+                    .append(s.alipayFailReason);
+        }
+        sb.append("\n\n【收款码】\n")
+                .append("微信收款码：").append(s.wechatQr
+                        ? "已上传" : "未上传")
+                .append("，同步到网站：").append(yn(s.wechatQrSynced))
+                .append("\n支付宝收款码：").append(s.alipayQr
+                        ? "已上传" : "未上传")
+                .append("，同步到网站：").append(yn(s.alipayQrSynced))
+                .append("\n\n【网站连接】\n")
+                .append("绑定网站：").append(s.boundSiteName.isEmpty()
+                        ? "还没绑定" : s.boundSiteName)
+                .append("\n网站运行：").append(s.serverRunning
+                        ? "正在运行" : "没启动")
+                .append("\n收款接口：").append(s.realConfirmed()
+                        ? "真实到账已通知成功"
+                        : s.testPassedAt > 0 ? "测试回调通过过"
+                        : "还没测试通过")
+                .append("\n商户密钥：").append(s.secretSet
+                        ? "已生成（不显示）" : "还没生成")
+                .append("\n最后成功通信：")
+                .append(timeText(Math.max(s.testPassedAt,
+                        s.lastCallbackOkAt)))
+                .append("\n\n【订单处理】\n")
+                .append("已检测到账：").append(s.done + s.manual
+                        + s.failed + s.waiting).append(" 笔")
+                .append("\n已成功匹配订单：").append(s.done)
+                .append(" 笔")
+                .append("\n待人工处理：").append(s.manual).append(" 笔")
+                .append("\n回调失败：").append(s.failed).append(" 笔")
+                .append("\n重复通知已去重：").append(s.duplicates)
+                .append(" 次")
+                .append("\n最近一次到账：")
+                .append(timeText(s.lastArrivalAt));
+        UiKit.setTextIfChanged(diagCardsText, sb.toString());
+    }
+
+    private void runDiag() {
+        // Low-risk auto repair first, then report real state.
+        PayHeal.autoSetup(activity);
+        PayWatch.kickOutbox(activity);
+        PayDiagCore.Snapshot s = PayWatch.diagSnapshot(activity);
+        StringBuilder sb = new StringBuilder();
+        sb.append(PayDiagCore.levelLine(s)).append("\n");
+        java.util.List<PayDiagCore.Check> list =
+                PayDiagCore.checks(s);
+        for (int i = 0; i < list.size(); i++) {
+            sb.append("\n").append(i + 1).append(". ")
+                    .append(list.get(i).line());
+        }
+        diagResultText.setVisibility(View.VISIBLE);
+        diagResultText.setText(sb.toString());
+        lastSig = "";
+        refresh();
+        diagResultText.setVisibility(View.VISIBLE);
+        diagResultText.setText(sb.toString());
+    }
+
+    private void showChannelTest(String channel) {
+        PayDiagCore.Snapshot s = PayWatch.diagSnapshot(activity);
+        boolean wx = "wechat".equals(channel);
+        long heard = wx ? s.wechatHeardAt : s.alipayHeardAt;
+        long parsed = wx ? s.wechatParsedAt : s.alipayParsedAt;
+        long cents = wx ? s.wechatParsedCents : s.alipayParsedCents;
+        String fail = wx ? s.wechatFailReason : s.alipayFailReason;
+        String state = parsed > 0
+                ? "已检测到到账通知，识别金额 ¥"
+                        + PayWatchCore.formatCents(cents)
+                        + "，时间 " + timeText(parsed) + "。"
+                : heard > 0
+                ? "听到过通知，但还没检测到到账通知。"
+                        + (fail.isEmpty() ? "" : "上次原因：" + fail)
+                : "还没有检测到任何通知。";
+        if (!s.access) {
+            state += "\n原因：还没允许读取到账通知，先点自动修复。";
+        } else if (!s.connected) {
+            state += "\n原因：监听服务没有真实连接，先点自动修复重新连接。";
+        }
+        new android.app.AlertDialog.Builder(activity)
+                .setTitle(wx ? "测试微信到账监听" : "测试支付宝到账监听")
+                .setMessage(state + "\n\n"
+                        + PayDiagCore.testGuide(channel)
+                        + "\n\n" + PayDiagCore.fixGuide(channel))
+                .setPositiveButton("知道了", null)
+                .setNeutralButton("一键检测", (d, w) -> runDiag())
+                .show();
+    }
+
+    private void autoRepair() {
+        // Only low-risk repairs: reconnect listener, retry unsent
+        // arrivals, resync QR codes, refresh state. Never touches
+        // the secret, orders or database.
+        int retried = PayWatch.retryFailedOutbox(activity);
+        PayHeal.autoFix(activity, () -> { lastSig = ""; refresh(); },
+                false);
+        PayWatch.kickOutbox(activity);
+        UiKit.toast(activity, retried > 0
+                ? "正在自动修复，并重试 " + retried + " 笔到账"
+                : "正在自动修复收款连接");
+        runDiag();
     }
 
     private void renderLog() {
