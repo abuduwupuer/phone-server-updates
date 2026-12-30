@@ -8,8 +8,8 @@ public class TestAiButler2 {
     static void check(String n, boolean ok){ System.out.println((ok?"PASS ":"FAIL ")+n); if(!ok)fail++; }
     public static void main(String[] args) throws Exception {
         String manifest=new String(Files.readAllBytes(Paths.get("app/src/main/AndroidManifest.xml")),"UTF-8");
-        check("version 5.2.0/104", manifest.contains("android:versionName=\"5.2.0\"")
-            && manifest.contains("android:versionCode=\"104\""));
+        check("version 5.3.0/105", manifest.contains("android:versionName=\"5.3.0\"")
+            && manifest.contains("android:versionCode=\"105\""));
         // source analysis frameworks
         AiButler2Core.Analysis laravel=AiButler2Core.analyze(
             Arrays.asList("artisan","public/index.php","composer.json",".env.example","database/schema.sql","storage/logs/x"),
