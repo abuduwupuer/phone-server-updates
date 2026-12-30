@@ -1,61 +1,92 @@
 package main
 
-// 自然专业的工具界面：纯色背景、白色卡片、克制配色，无渐变光晕和装饰 emoji。
-// 语言切换：中文 / English / 日本語，设置页和登录页均可切换，立即生效并记住（localStorage）。
-const appCSS = `
+// 玻璃拟态界面 + 流动光晕背景（用户最喜欢的风格；动画/颜色/深浅可设置，默认清新浅色不太蓝）。
+// 只去掉功能旁边的表情符号，不去掉玻璃和流动背景。语言切换：中文 / English / 日本語。
+const glassCSS = `
 *{box-sizing:border-box}
-html[data-mode=light]{--bg:#f4f5f7;--card:#fff;--border:#e2e5ea;--text:#1f2733;--muted:#66707d;
---input:#fff;--pre:#f7f8fa;--primary:#2563eb;--primary-hover:#1d4fd0;--ok:#178a4c;--bad:#c62f3b;
---link:#2563eb;--ph:#9aa3ae;--tab:#eef0f3;--stat:#f7f8fa}
-html[data-mode=dark]{--bg:#171a1f;--card:#20242b;--border:#31363f;--text:#e8ebef;--muted:#9aa3ae;
---input:#171a1f;--pre:#171a1f;--primary:#3b82f6;--primary-hover:#2563eb;--ok:#3fb97a;--bad:#e0656f;
---link:#6aa6ff;--ph:#6b7480;--tab:#262b33;--stat:#262b33}
-body{font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;background:var(--bg);color:var(--text);
-margin:0;padding:24px 20px 40px;min-height:100vh;font-size:15px}
+/* 流动光晕背景（像 DeepSeek 那种慢慢漂移的光团），颜色/深浅/动画可在设置里改，默认清新浅色不太蓝 */
+html[data-mode=light]{--bgbase:linear-gradient(160deg,#f8faf8,#edf3f0 50%,#f5f1e9);--text:#21303c;--muted:#5d6f7d;
+--card:rgba(255,255,255,.52);--card2:rgba(255,255,255,.34);--border:rgba(255,255,255,.85);--input:rgba(255,255,255,.68);
+--pre:rgba(255,255,255,.55);--shadow:0 18px 45px rgba(70,95,95,.16);--orbop:.8;--veil:rgba(255,255,255,.28);
+--ok:#15803d;--bad:#e11d48;--link:#1d6fb8;--ph:#8aa0b0}
+html[data-mode=dark]{--bgbase:linear-gradient(160deg,#10151c,#151a21 50%,#1a1722);--text:#eef2f5;--muted:#a7b3bf;
+--card:rgba(255,255,255,.09);--card2:rgba(255,255,255,.05);--border:rgba(255,255,255,.18);--input:rgba(0,0,0,.28);
+--pre:rgba(0,0,0,.32);--shadow:0 18px 45px rgba(0,0,0,.45);--orbop:.5;--veil:rgba(0,0,0,.16);
+--ok:#4ade80;--bad:#fda4af;--link:#7dd3fc;--ph:#7d8b99}
+html[data-color=fresh]{--c1:#8fe3cf;--c2:#a9c7f5;--c3:#ddefb4;--a1:#14b8a6;--a2:#3b82c4}
+html[data-color=bluepurple]{--c1:#93c5fd;--c2:#c4b5fd;--c3:#67e8f9;--a1:#3b82f6;--a2:#8b5cf6}
+html[data-color=warm]{--c1:#fcd9a8;--c2:#f9a8b8;--c3:#fde68a;--a1:#f59e0b;--a2:#ec4899}
+html[data-color=mint]{--c1:#a7f3d0;--c2:#6ee7c8;--c3:#d9f99d;--a1:#10b981;--a2:#14b8a6}
+html[data-color=rose]{--c1:#fbcfe8;--c2:#ddd6fe;--c3:#fda4af;--a1:#ec4899;--a2:#8b5cf6}
+body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:var(--text);margin:0;padding:28px 20px 40px;min-height:100vh}
+.bg{position:fixed;inset:0;overflow:hidden;z-index:-1;background:var(--bgbase)}
+.orb{position:absolute;border-radius:50%;filter:blur(70px);opacity:var(--orbop);will-change:transform}
+.o1{width:56vw;height:56vw;left:-14vw;top:-24vw;background:radial-gradient(circle at 35% 35%,var(--c1),transparent 68%);animation:drift1 calc(24s/var(--speed,1)) ease-in-out infinite alternate}
+.o2{width:48vw;height:48vw;right:-12vw;top:-16vw;background:radial-gradient(circle at 60% 40%,var(--c2),transparent 68%);animation:drift2 calc(30s/var(--speed,1)) ease-in-out infinite alternate}
+.o3{width:52vw;height:52vw;left:24vw;bottom:-30vw;background:radial-gradient(circle at 50% 50%,var(--c3),transparent 68%);animation:drift3 calc(36s/var(--speed,1)) ease-in-out infinite alternate}
+.o4{width:26vw;height:26vw;right:16vw;bottom:6vh;background:radial-gradient(circle at 50% 50%,var(--c1),transparent 68%);animation:drift2 calc(20s/var(--speed,1)) ease-in-out infinite alternate-reverse}
+@keyframes drift1{from{transform:translate(0,0) scale(1)}to{transform:translate(9vw,7vh) scale(1.18)}}
+@keyframes drift2{from{transform:translate(0,0) scale(1.1)}to{transform:translate(-8vw,10vh) scale(.92)}}
+@keyframes drift3{from{transform:translate(0,0) scale(.95)}to{transform:translate(7vw,-9vh) scale(1.2)}}
+.bgveil{position:absolute;inset:0;background:linear-gradient(180deg,transparent,var(--veil))}
+html.no-anim .orb{animation:none}
+@media (prefers-reduced-motion:reduce){.orb{animation:none}}
 .wrap{max-width:960px;margin:auto}
-.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:22px;margin:14px 0}
-.card h3{margin:0 0 14px;font-size:17px;font-weight:600}
-.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px}
-.big{font-size:24px;font-weight:700}
-.ver{color:var(--muted);font-size:15px;font-weight:400}
-button{background:var(--primary);color:#fff;border:1px solid var(--primary);border-radius:8px;
-padding:9px 18px;font-size:14px;cursor:pointer;margin:4px;font-family:inherit}
-button:hover{background:var(--primary-hover)}
-button.gray{background:var(--card);color:var(--text);border-color:var(--border)}
-button.gray:hover{background:var(--tab)}
-button.red{background:var(--card);color:var(--bad);border-color:var(--border)}
-button.red:hover{background:var(--tab)}
-button.green{background:#178a4c;border-color:#178a4c}
-button.green:hover{background:#12703d}
-input,select{padding:9px 12px;border-radius:8px;border:1px solid var(--border);margin:4px;
-background:var(--input);color:var(--text);outline:none;font-size:14px;font-family:inherit}
-input:focus,select:focus{border-color:var(--primary)}
+.card{background:linear-gradient(145deg,var(--card),var(--card2));
+border:1px solid var(--border);border-radius:24px;padding:24px;margin:16px 0;
+backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);
+box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.35)}
+.card h3{margin:0 0 14px;font-size:19px;letter-spacing:.5px}
+button{background:linear-gradient(135deg,var(--a1),var(--a2));color:#fff;border:1px solid rgba(255,255,255,.4);
+border-radius:14px;padding:11px 20px;font-size:15px;cursor:pointer;margin:4px;
+box-shadow:0 8px 22px rgba(60,90,110,.28),inset 0 1px 0 rgba(255,255,255,.4);transition:.18s}
+button:hover{transform:translateY(-1px)}
+button.gray{background:linear-gradient(145deg,var(--card),var(--card2));color:var(--text);box-shadow:0 6px 18px rgba(60,90,110,.16),inset 0 1px 0 rgba(255,255,255,.35)}
+button.red{background:linear-gradient(135deg,#fb7185,#e11d48)}
+button.green{background:linear-gradient(135deg,#34d399,#059669)}
+input,select{padding:11px 14px;border-radius:14px;border:1px solid var(--border);margin:4px;
+background:var(--input);color:var(--text);backdrop-filter:blur(10px);outline:none;font-size:15px}
+input:focus,select:focus{border-color:var(--a1);box-shadow:0 0 0 3px rgba(20,184,166,.25)}
 input::placeholder{color:var(--ph)}
-input[type=checkbox]{width:16px;height:16px;vertical-align:-3px;accent-color:var(--primary)}
+select{color:var(--text);-webkit-text-fill-color:var(--text)}
+select option{color:#21303c;background:#fff;-webkit-text-fill-color:#21303c}
+input[type=file]{padding:9px 12px}
+input[type=checkbox]{width:18px;height:18px;vertical-align:-3px;accent-color:var(--a1)}
 a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+.big{font-size:32px;font-weight:800;letter-spacing:1px;background:linear-gradient(90deg,var(--text),var(--a2));
+-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.muted{color:var(--muted);font-size:14px;line-height:1.7}
-.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:10px}
-.tabs button{flex:1;min-width:110px;background:transparent;color:var(--muted);border:none;border-radius:8px;padding:10px}
-.tabs button:hover{background:var(--tab);color:var(--text)}
-.tabs button.on{background:var(--tab);color:var(--text);font-weight:600}
-pre{background:var(--pre);border:1px solid var(--border);border-radius:8px;padding:14px;
+.tabs{display:flex;flex-wrap:wrap;gap:8px;padding:14px}
+.tabs button{flex:1;min-width:110px;background:linear-gradient(145deg,var(--card),var(--card2));color:var(--text);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.35);border-radius:16px;padding:13px 10px}
+.tabs button.on{background:linear-gradient(135deg,var(--a1),var(--a2));color:#fff;
+box-shadow:0 10px 26px rgba(60,90,110,.32),inset 0 1px 0 rgba(255,255,255,.45)}
+pre{background:var(--pre);border:1px solid var(--border);border-radius:16px;padding:16px;
 max-height:320px;overflow:auto;font-size:13px;white-space:pre-wrap;line-height:1.7;color:var(--text)}
-.row{display:flex;flex-wrap:wrap;gap:12px}
-.stat{flex:1;min-width:140px;text-align:center;padding:16px 10px;border-radius:8px;
-background:var(--stat);border:1px solid var(--border);color:var(--muted);font-size:13px}
-.stat b{font-size:24px;display:block;margin-top:6px;color:var(--text);font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:14px}
+.stat{flex:1;min-width:140px;text-align:center;padding:18px 10px;border-radius:20px;
+background:linear-gradient(160deg,var(--card),var(--card2));
+border:1px solid var(--border);backdrop-filter:blur(14px);
+box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.35);color:var(--muted);font-size:14px}
+.stat b{font-size:26px;display:block;margin-top:6px;color:var(--text)}
 details{margin-top:12px}summary{cursor:pointer;color:var(--link);padding:6px 0}
-.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;border:1px solid var(--border);vertical-align:middle}
+.badge{display:inline-block;padding:3px 12px;border-radius:999px;font-size:13px;border:1px solid var(--border);
+background:var(--card2);vertical-align:middle}
 .setrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
 .setrow label{min-width:96px;font-weight:600}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px}
+.ver{font-size:18px;font-weight:700;color:var(--a1);-webkit-text-fill-color:var(--a1)}
 `
 
 // 打开页面前先套上保存的深浅模式和语言，避免闪一下
+const bgHTML = `<div class="bg" aria-hidden="true"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="orb o4"></div><div class="bgveil"></div></div>`
 const initJS = `<script>(function(){try{var b=JSON.parse(localStorage.getItem('ps-bg')||'{}');
 var m=b.mode||'light';if(m=='auto')m=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
-document.documentElement.dataset.mode=m;
+document.documentElement.dataset.mode=m;document.documentElement.dataset.color=b.color||'fresh';
+document.documentElement.style.setProperty('--speed',b.speed||1);
+if(b.anim===false)document.documentElement.classList.add('no-anim');
 var l=localStorage.getItem('ps-lang')||((navigator.language||'zh').indexOf('zh')==0?'zh':(navigator.language||'').indexOf('ja')==0?'ja':'en');
-document.documentElement.lang=l=='zh'?'zh-CN':l}catch(e){document.documentElement.dataset.mode='light'}})()</script>`
+document.documentElement.lang=l=='zh'?'zh-CN':l}catch(e){document.documentElement.dataset.mode='light';document.documentElement.dataset.color='fresh'}})()</script>`
 
 // 三语字典与切换逻辑（登录页和主界面共用）
 const i18nJS = `<script>
@@ -77,8 +108,8 @@ exportBtn:'导出搬家包',importLabel:'导入搬家包：',impPassPh:'搬家�
 moveNote:'单个网站备份在网站卡片里点「整站备份」下载 zip，恢复时用上传部署选那个 zip 即可。搬家包含全部数据和令牌，像保管密码一样保管。',
 monTitle:'监控记录',refresh:'刷新记录',loading:'加载中…',noLogs:'暂无记录',
 langTitle:'语言 / Language',langLabel:'界面语言',langNote:'切换后立即生效，并记住，下次打开还是这个语言。',
-appearance:'外观',modeLabel:'深浅',modeLight:'浅色',modeDark:'深色',modeAuto:'跟随系统',
-appearanceNote:'改完立即生效，保存在这台电脑的浏览器里。',
+appearance:'外观背景',modeLabel:'深浅',modeLight:'浅色',modeDark:'深色',modeAuto:'跟随系统',
+appearanceNote:'改完立即生效，保存在这台电脑的浏览器里，下次打开还是这个样子。关掉动画背景就静止，省电也更安静。',colorLabel:'颜色主题',colorFresh:'清新青绿（默认，不太蓝）',colorBluePurple:'蓝紫',colorWarm:'暖阳橙粉',colorMint:'薄荷绿',colorRose:'粉霞紫',animLabel:'流动动画',animOn:'打开（背景光晕慢慢漂移）',speedLabel:'动画速度',speedSlow:'慢',speedNormal:'正常',speedFast:'快',
 settings:'设置',adminLabel:'管理密码（打开管理界面要登录，留空保存=取消）：',newAdminPh:'新管理密码',
 adminSet:'当前已设管理密码',adminUnset:'当前没设管理密码',
 settingsNote:'数据在程序旁 PhoneServerData 文件夹，拷走整个文件夹也能搬家。管理界面只在本机 127.0.0.1 打开，别人连不上。',
@@ -113,8 +144,8 @@ exportBtn:'Export move package',importLabel:'Import a move package:',impPassPh:'
 moveNote:'For a single site, use "Full backup" on its card to download a zip, and restore it via upload. A move package contains all data and tokens; guard it like a password.',
 monTitle:'Monitor log',refresh:'Refresh',loading:'Loading…',noLogs:'No log entries yet',
 langTitle:'Language / 语言',langLabel:'Interface language',langNote:'Takes effect immediately and is remembered for next time.',
-appearance:'Appearance',modeLabel:'Theme',modeLight:'Light',modeDark:'Dark',modeAuto:'Follow system',
-appearanceNote:'Takes effect immediately and is saved in this PC browser.',
+appearance:'Appearance & background',modeLabel:'Theme',modeLight:'Light',modeDark:'Dark',modeAuto:'Follow system',
+appearanceNote:'Takes effect immediately and is saved in this PC browser for next time. Turn animation off for a still background.',colorLabel:'Color theme',colorFresh:'Fresh teal (default)',colorBluePurple:'Blue & purple',colorWarm:'Warm orange & pink',colorMint:'Mint green',colorRose:'Pink & violet',animLabel:'Flowing animation',animOn:'On (background glow drifts slowly)',speedLabel:'Animation speed',speedSlow:'Slow',speedNormal:'Normal',speedFast:'Fast',
 settings:'Settings',adminLabel:'Admin password (required to open this console; save empty to remove):',newAdminPh:'New admin password',
 adminSet:'An admin password is set',adminUnset:'No admin password set',
 settingsNote:'Data lives in the PhoneServerData folder next to the program; copying that folder also moves everything. This console only opens on this PC (127.0.0.1).',
@@ -149,8 +180,8 @@ exportBtn:'移行パッケージを書き出す',importLabel:'移行パッケー
 moveNote:'単一サイトはカードの「全体バックアップ」で zip をダウンロードし、アップロードで復元できます。移行パッケージには全データとトークンが入るため、パスワード同様に保管してください。',
 monTitle:'監視記録',refresh:'更新',loading:'読み込み中…',noLogs:'記録はまだありません',
 langTitle:'言語 / Language',langLabel:'表示言語',langNote:'すぐに反映され、次回も同じ言語で開きます。',
-appearance:'外観',modeLabel:'テーマ',modeLight:'ライト',modeDark:'ダーク',modeAuto:'システムに合わせる',
-appearanceNote:'すぐに反映され、この PC のブラウザに保存されます。',
+appearance:'外観と背景',modeLabel:'テーマ',modeLight:'ライト',modeDark:'ダーク',modeAuto:'システムに合わせる',
+appearanceNote:'すぐに反映され、この PC のブラウザに保存されます。アニメーションを切ると背景は静止します。',colorLabel:'カラーテーマ',colorFresh:'フレッシュな青緑（既定）',colorBluePurple:'青と紫',colorWarm:'暖かいオレンジとピンク',colorMint:'ミントグリーン',colorRose:'ピンクと紫',animLabel:'流れるアニメーション',animOn:'オン（背景の光がゆっくり漂います）',speedLabel:'アニメーション速度',speedSlow:'遅い',speedNormal:'普通',speedFast:'速い',
 settings:'設定',adminLabel:'管理パスワード（管理画面を開くときに必要、空で保存すると解除）：',newAdminPh:'新しい管理パスワード',
 adminSet:'管理パスワード設定済み',adminUnset:'管理パスワード未設定',
 settingsNote:'データはプログラム横の PhoneServerData フォルダにあります。そのフォルダをコピーしても移行できます。管理画面はこの PC（127.0.0.1）でのみ開きます。',
@@ -183,14 +214,14 @@ function setLang(l){LANG=l;try{localStorage.setItem('ps-lang',l)}catch(e){}apply
 </script>`
 
 const loginPage = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Phone Server</title>
-<style>` + appCSS + `
+<style>` + glassCSS + `
 body{display:flex;align-items:center;justify-content:center}
 .login{width:360px;max-width:92vw;text-align:center;padding:36px 30px}
 .login input{width:100%;text-align:center;margin:6px 0}
 .login button{width:100%;margin:8px 0 0}
 .login select{margin:0 0 14px}
 </style>` + initJS + `</head>
-<body><div class="card login">
+<body>` + bgHTML + `<div class="card login">
 <select id="langSelLogin" onchange="setLang(this.value)">
 <option value="zh">中文</option><option value="en">English</option><option value="ja">日本語</option></select>
 <div class="big">Phone Server</div>
@@ -203,7 +234,7 @@ async function go(){let fd=new FormData();fd.append('password',p.value);let r=aw
 p.addEventListener('keydown',e=>{if(e.key=='Enter')go()})</script></body></html>`
 
 const page = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Phone Server</title>
-<style>` + appCSS + `</style>` + initJS + `</head><body><div class="wrap">
+<style>` + glassCSS + `</style>` + initJS + `</head><body>` + bgHTML + `<div class="wrap">
 <div class="card"><div class="head"><span class="big" data-i18n="title">Phone Server 电脑版</span><span class="ver" id="ver"></span></div>
 <p class="muted" data-i18n="tagline"></p>
 <div class="row">
@@ -263,6 +294,12 @@ const page = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><tit
 <div class="card"><h3 data-i18n="appearance"></h3>
 <div class="setrow"><label data-i18n="modeLabel"></label><select id="bgMode" onchange="saveBg()">
 <option value="light" data-i18n="modeLight"></option><option value="dark" data-i18n="modeDark"></option><option value="auto" data-i18n="modeAuto"></option></select></div>
+<div class="setrow"><label data-i18n="colorLabel"></label><select id="bgColor" onchange="saveBg()">
+<option value="fresh" data-i18n="colorFresh"></option><option value="bluepurple" data-i18n="colorBluePurple"></option>
+<option value="warm" data-i18n="colorWarm"></option><option value="mint" data-i18n="colorMint"></option><option value="rose" data-i18n="colorRose"></option></select></div>
+<div class="setrow"><label data-i18n="animLabel"></label><label style="min-width:0;font-weight:400"><input type="checkbox" id="bgAnim" onchange="saveBg()"> <span data-i18n="animOn"></span></label></div>
+<div class="setrow"><label data-i18n="speedLabel"></label><select id="bgSpeed" onchange="saveBg()">
+<option value="0.5" data-i18n="speedSlow"></option><option value="1" data-i18n="speedNormal"></option><option value="2" data-i18n="speedFast"></option></select></div>
 <p class="muted" data-i18n="appearanceNote"></p></div>
 <div class="card"><h3 data-i18n="settings"></h3>
 <p><span data-i18n="adminLabel"></span><input id="adminPass" type="password" data-i18n-ph="newAdminPh">
@@ -335,10 +372,12 @@ async function saveAdmin(){let fd=new FormData();fd.append('adminPassword',admin
 alert(await(await fetch('/api/settings',{method:'POST',body:fd})).text());load()}
 async function loadLogs(){logBox.textContent=t('loading');let l=await(await fetch('/api/logs')).json();logBox.textContent=l.join('\n')||t('noLogs')}
 function loadBg(){let b={};try{b=JSON.parse(localStorage.getItem('ps-bg')||'{}')}catch(e){}
-bgMode.value=(b.mode=='dark'||b.mode=='auto')?b.mode:'light'}
-function saveBg(){let b={mode:bgMode.value};
+bgMode.value=(b.mode=='dark'||b.mode=='auto')?b.mode:'light';bgColor.value=b.color||'fresh';bgAnim.checked=b.anim!==false;bgSpeed.value=String(b.speed||1)}
+function saveBg(){let b={mode:bgMode.value,color:bgColor.value,anim:bgAnim.checked,speed:parseFloat(bgSpeed.value)};
 try{localStorage.setItem('ps-bg',JSON.stringify(b))}catch(e){}
 let m=b.mode;if(m=='auto')m=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
-document.documentElement.dataset.mode=m}
+document.documentElement.dataset.mode=m;document.documentElement.dataset.color=b.color;
+document.documentElement.style.setProperty('--speed',b.speed);
+document.documentElement.classList.toggle('no-anim',!b.anim)}
 loadBg();applyLang();load();setInterval(load,15000);
 </script></body></html>`
