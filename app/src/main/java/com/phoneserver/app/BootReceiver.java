@@ -15,14 +15,6 @@ public class BootReceiver extends BroadcastReceiver {
         // An in-app update kills the process; bring a running site back.
         boolean updated = Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction());
         if (!booted && !updated) return;
-        // v3.5.0: receipts persisted before the reboot/update get
-        // delivered even when the server itself does not autostart
-        // (the drain defers until the site is running).
-        try { PayWatch.kickOutbox(context); } catch (Throwable ignored) { }
-        // v4.1.4:开机/更新后自动拉起收款监听（不依赖网站自启）。
-        try { PayHeal.ensureConnected(context,
-                booted ? "开机" : "应用更新"); }
-        catch (Throwable ignored) { }
         try {
             if (booted && !AppState.autostart(context)) return;
             if (!AppState.wasRunning(context)) return;
