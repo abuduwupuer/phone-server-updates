@@ -118,7 +118,7 @@ sshLabel:'SSH 通道：',sshOk:'可用',sshNone:'没检测到 OpenSSH 客户端'
 memLabel:'程序内存约 ',memUnit:' MB，已运行 ',dataLabel:' 分钟，数据 ',
 stRunning:'运行中',stStopped:'未启动',phpSite:'PHP 网站',staticSite:'静态网站',visitsUnit:' 次访问',ranFor:'已运行 ',
 localUrl:'本机网址：',lanUrl:'局域网网址（同一 WiFi）：',domainLabel:'固定域名：',tunnelUrl:'外网网址：',tunnelStarting:'外网通道启动中，稍等刷新…',
-start:'启动',stop:'停止',tunnelOn:'开外网通道',tunnelBackup:'备用通道',tunnelOff:'关通道',backupSite:'整站备份',deleteSite:'删除网站',
+start:'启动',stop:'停止',tunnelOn:'开外网通道（自动选最快）',tunnelBackup:'备用通道',tunnelOff:'关通道',backupSite:'整站备份',deleteSite:'删除网站',
 sqliteLabel:'SQLite 数据库：',siteSettings:'网站设置（端口 / 固定域名 / 访问密码 / 开机自启）',
 port:'端口',domain:'固定域名',domainPh:'如 shop.example.com',cfToken:'Cloudflare 令牌',
 cfSavedPh:'已保存，留空不改',cfPh:'填令牌才能同步域名',accessPass:'访问密码',
@@ -154,7 +154,7 @@ sshLabel:'SSH tunnel: ',sshOk:'available',sshNone:'OpenSSH client not detected',
 memLabel:'Memory about ',memUnit:' MB, uptime ',dataLabel:' min, data ',
 stRunning:'Running',stStopped:'Stopped',phpSite:'PHP site',staticSite:'Static site',visitsUnit:' visits',ranFor:'up ',
 localUrl:'Local URL: ',lanUrl:'LAN URL (same Wi-Fi): ',domainLabel:'Domain: ',tunnelUrl:'Public URL: ',tunnelStarting:'Public tunnel is starting, refresh in a moment…',
-start:'Start',stop:'Stop',tunnelOn:'Open public tunnel',tunnelBackup:'Backup tunnel',tunnelOff:'Close tunnel',backupSite:'Full backup',deleteSite:'Delete site',
+start:'Start',stop:'Stop',tunnelOn:'Open public tunnel (fastest)',tunnelBackup:'Backup tunnel',tunnelOff:'Close tunnel',backupSite:'Full backup',deleteSite:'Delete site',
 sqliteLabel:'SQLite databases: ',siteSettings:'Site settings (port / domain / access password / auto-start)',
 port:'Port',domain:'Domain',domainPh:'e.g. shop.example.com',cfToken:'Cloudflare token',
 cfSavedPh:'Saved, leave empty to keep',cfPh:'Required to sync the domain',accessPass:'Access password',
@@ -190,7 +190,7 @@ sshLabel:'SSH トンネル：',sshOk:'利用可能',sshNone:'OpenSSH クライ�
 memLabel:'メモリ約 ',memUnit:' MB、稼働 ',dataLabel:' 分、データ ',
 stRunning:'稼働中',stStopped:'停止中',phpSite:'PHP サイト',staticSite:'静的サイト',visitsUnit:' 回アクセス',ranFor:'稼働 ',
 localUrl:'ローカル URL：',lanUrl:'LAN URL（同じ WiFi）：',domainLabel:'ドメイン：',tunnelUrl:'公開 URL：',tunnelStarting:'公開トンネルを起動中です。少し待って更新してください…',
-start:'起動',stop:'停止',tunnelOn:'公開トンネルを開く',tunnelBackup:'予備トンネル',tunnelOff:'トンネルを閉じる',backupSite:'全体バックアップ',deleteSite:'サイトを削除',
+start:'起動',stop:'停止',tunnelOn:'公開トンネルを開く（最速を自動選択）',tunnelBackup:'予備トンネル',tunnelOff:'トンネルを閉じる',backupSite:'全体バックアップ',deleteSite:'サイトを削除',
 sqliteLabel:'SQLite データベース：',siteSettings:'サイト設定（ポート / ドメイン / アクセスパスワード / 自動起動）',
 port:'ポート',domain:'ドメイン',domainPh:'例 shop.example.com',cfToken:'Cloudflare トークン',
 cfSavedPh:'保存済み、空なら変更なし',cfPh:'ドメイン同期に必要',accessPass:'アクセスパスワード',
@@ -330,11 +330,11 @@ return '<div class="card"><h3>'+n+' '+(x.running?'<span class="badge ok">'+t('st
 +' <span class="muted">'+(x.isPHP?t('phpSite'):t('staticSite'))+' · '+x.size+' · '+x.visits+t('visitsUnit')+(x.running?' · '+t('ranFor')+x.uptimeMin+' '+t('minutes'):'')+'</span></h3>'
 +'<p>'+t('localUrl')+'<a target="_blank" href="'+x.local+'">'+x.local+'</a><br>'+t('lanUrl')+'<a target="_blank" href="'+x.lan+'">'+x.lan+'</a>'
 +(x.domain?'<br>'+t('domainLabel')+'http://'+esc(x.domain)+':'+x.port:'')
-+(x.tunnelURL?'<br>'+t('tunnelUrl')+'<a target="_blank" href="'+x.tunnelURL+'">'+x.tunnelURL+'</a>':x.tunnelOn?'<br>'+t('tunnelStarting'):'')
++(x.tunnelURL?'<br>'+t('tunnelUrl')+'<a target="_blank" href="'+x.tunnelURL+'">'+x.tunnelURL+'</a>'+(x.tunnelChannel?' <span class="muted">('+esc(x.tunnelChannel)+(x.tunnelLatencyMs?' · '+x.tunnelLatencyMs+'ms':'')+(x.tunnelRetries?' · 重连'+x.tunnelRetries+'次':'')+')</span>':''):x.tunnelOn?'<br>'+t('tunnelStarting'):'')
 +'</p>'
 +'<button class="green" onclick="act(\'/api/start?site='+encodeURIComponent(x.name)+'\')">'+t('start')+'</button>'
 +'<button class="gray" onclick="act(\'/api/stop?site='+encodeURIComponent(x.name)+'\')">'+t('stop')+'</button>'
-+'<button onclick="tunnel(\''+n+'\',\'on\',\'localhost.run\')">'+t('tunnelOn')+'</button>'
++'<button onclick="tunnel(\''+n+'\',\'on\',\'auto\')">'+t('tunnelOn')+'</button>'
 +'<button class="gray" onclick="tunnel(\''+n+'\',\'on\',\'pinggy\')">'+t('tunnelBackup')+'</button>'
 +'<button class="gray" onclick="tunnel(\''+n+'\',\'off\',\'\')">'+t('tunnelOff')+'</button>'
 +'<button class="gray" onclick="location.href=\'/api/backup-site?site='+encodeURIComponent(x.name)+'\'">'+t('backupSite')+'</button>'
