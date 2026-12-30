@@ -8,7 +8,7 @@ import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Random;
 
-/** v4.2.5 扫码搬家 LAN direct transfer tests. */
+/** v4.2.6 扫码搬家 LAN direct transfer tests. */
 public class TestPhoneMoveLan {
     static int passed, failed;
 
@@ -170,10 +170,10 @@ public class TestPhoneMoveLan {
         String manifest = new String(Files.readAllBytes(new File(
                 "app/src/main/AndroidManifest.xml").toPath()),
                 "UTF-8");
-        check("version 4.2.5/94",
-                manifest.contains("android:versionName=\"4.2.5\"")
+        check("version 4.2.6/94",
+                manifest.contains("android:versionName=\"4.2.6\"")
                         && manifest.contains(
-                                "android:versionCode=\"94\""));
+                                "android:versionCode=\"95\""));
         check("camera permission declared",
                 manifest.contains("android.permission.CAMERA"));
         check("scan activity declared",
