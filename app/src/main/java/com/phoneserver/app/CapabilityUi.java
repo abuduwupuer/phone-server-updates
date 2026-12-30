@@ -201,13 +201,13 @@ public final class CapabilityUi {
         UiKit.help(activity, card, "cap-cron",
                 "脚本必须是当前网站里的 .php 文件。服务器停止时"
                         + "任务不运行；重启后到期任务会补跑一次。"
-                        + "不要把删除数据、发卡这类高风险脚本挂定时，"
+                        + "不要把删除数据这类高风险脚本挂定时，"
                         + "先手动跑通再挂。");
     }
 
     private void addTaskDialog() {
         LinearLayout box = dialogBox();
-        EditText name = input(box, "任务名，比如 清理过期订单");
+        EditText name = input(box, "任务名，比如 清理过期缓存");
         EditText script = input(box, "脚本路径，比如 cron.php");
         EditText interval = input(box, "间隔分钟，比如 60");
         interval.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -468,9 +468,6 @@ public final class CapabilityUi {
     }
 
     private String deployTemplate(String id) {
-        if ("faka".equals(id)) {
-            return CapabilityRunner.deployFakaTemplate(activity);
-        }
         return CapabilityRunner.deployBlankTemplate(activity,
                 "php-blank".equals(id));
     }
@@ -489,8 +486,7 @@ public final class CapabilityUi {
                 + VisitStats.todayExternal(activity)
                 + " · 累计外部访问 "
                 + VisitStats.totalExternal(activity)
-                + "\n近24小时：收款事件 " + t.pay24h
-                + " · 通道事件 " + t.channel24h
+                + "\n近24小时：通道事件 " + t.channel24h
                 + " · 异常事件 " + t.anomaly24h
                 + "\n数字来自本机真实记录，没有记录就显示 0。");
         action(card, "看监控趋势", nav::monitorRuntime);
@@ -515,7 +511,7 @@ public final class CapabilityUi {
                         : "\n预警中：\n· "
                                 + String.join("\n· ", warnings))
                 + "\nPHP 内存/上传等硬限制在站点 PHP 设置里改，"
-                + "这里不自动停网站，避免误杀正在营业的商城。");
+                + "这里不自动停网站，避免误杀正在运行的网站。");
         action(card, "调整预警线", this::thresholdDialog);
     }
 
@@ -627,7 +623,7 @@ public final class CapabilityUi {
         LinearLayout card = itemCard(8);
         body(card, "一键跑全面只读检查，生成可复制的体检报告："
                 + "风险等级、依据、操作建议。报告不含密码、密钥、"
-                + "域名和订单信息。");
+                + "域名等隐私信息。");
         LinearLayout row = UiKit.row(activity);
         Button gen = UiKit.smallButton(activity, "生成体检报告");
         gen.setSingleLine(false);
