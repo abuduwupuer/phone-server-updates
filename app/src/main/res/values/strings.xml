@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">手机服务器</string>
-    <string name="widget_description">服务器在线、网站与收款监听状态</string>
-    <string name="shortcut_pay">收款</string>
-    <string name="shortcut_pay_long">打开收款页</string>
-    <string name="shortcut_ai">AI 工作空间</string>
-    <string name="shortcut_ai_long">打开 AI 工作空间诊断</string>
-    <string name="shortcut_monitor">监控</string>
-    <string name="shortcut_monitor_long">打开监控页</string>
+    <string name="widget_description">服务器在线与网站状态</string>
+    <string name="shortcut_ai">AI 管家</string>
+    <string name="shortcut_ai_long">打开 AI 管家</string>
+    <string name="shortcut_monitor">服务器</string>
+    <string name="shortcut_monitor_long">打开服务器页</string>
     <string name="shortcut_search">全局搜索</string>
-    <string name="shortcut_search_long">搜索网站、订单、日志和设置</string>
+    <string name="shortcut_search_long">搜索网站、日志和设置</string>
 </resources>
