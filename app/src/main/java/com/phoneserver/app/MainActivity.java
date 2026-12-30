@@ -4048,14 +4048,14 @@ public class MainActivity extends Activity {
         box.addView(note);
         EditText pwEt = new EditText(this);
         pwEt.setHint("搬家密码（可不填，至少 6 位）");
-        pwEt.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pwEt.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(this, pwEt);
         UiKit.styleInput(this, pwEt);
         box.addView(pwEt);
         EditText confirmEt = new EditText(this);
         confirmEt.setHint("再填一次搬家密码");
-        confirmEt.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        confirmEt.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        UiKit.addSecretEye(this, confirmEt);
         UiKit.styleInput(this, confirmEt);
         box.addView(confirmEt);
         AlertDialog[] holder = new AlertDialog[1];
@@ -4279,6 +4279,7 @@ public class MainActivity extends Activity {
                                 android.text.InputType.TYPE_CLASS_TEXT
                                         | android.text.InputType
                                                 .TYPE_TEXT_VARIATION_PASSWORD);
+                        UiKit.addSecretEye(this, pwEt);
                         UiKit.styleInput(this, pwEt);
                         box.addView(pwEt);
                         new AlertDialog.Builder(this)
@@ -6373,6 +6374,7 @@ public class MainActivity extends Activity {
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         passwordEdit.setText(AppState.password(this));
         passwordEdit.setHint("不填则知道地址的人都能打开（外网尤其建议设置）");
+        UiKit.addSecretEye(this, passwordEdit);
         settingsCard.addView(passwordEdit);
         localhostSwitch = addSwitch(settingsCard,
                 "只让这台手机打开（更安全，别人打不开）", AppState.localhostOnly(this));
@@ -6580,7 +6582,10 @@ public class MainActivity extends Activity {
         sitePasswordEdit = new EditText(this);
         sitePasswordEdit.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        sitePasswordEdit.setHint("留空表示不修改已保存的站点密码");
+        sitePasswordEdit.setHint("点右眼显示已保存的，留空不改");
+        UiKit.addSecretEye(this, sitePasswordEdit,
+                () -> SecureStore.get(this, SecureStore.sitePasswordKey(
+                        AppState.currentSiteId(this))));
         cfgCard.addView(sitePasswordEdit);
         Button saveCfgBtn = UiKit.bigButton(this, "保存站点设置",
                 Color.parseColor("#1565C0"));
