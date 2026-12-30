@@ -1,52 +1,85 @@
 package main
 
-// 玻璃拟态界面（与手机版一致风格）：深蓝极光渐变 + 半透明玻璃卡片 + 圆角柔光阴影
+// 玻璃拟态界面 + 流动光晕背景（动画/颜色/深浅可设置，默认清新浅色不太蓝）
 const glassCSS = `
 *{box-sizing:border-box}
-body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:#eef4ff;margin:0;padding:28px 20px 40px;min-height:100vh;
-background:radial-gradient(900px 600px at 15% -10%,rgba(56,130,246,.55),transparent 60%),
-radial-gradient(800px 550px at 90% 0%,rgba(139,92,246,.45),transparent 60%),
-radial-gradient(700px 600px at 50% 110%,rgba(6,182,212,.35),transparent 60%),
-linear-gradient(160deg,#07122e 0%,#0a1a42 45%,#101b4d 100%);background-attachment:fixed}
+/* 流动光晕背景（像 DeepSeek 那种慢慢漂移的光团），颜色/深浅/动画可在设置里改，默认清新浅色不太蓝 */
+html[data-mode=light]{--bgbase:linear-gradient(160deg,#f8faf8,#edf3f0 50%,#f5f1e9);--text:#21303c;--muted:#5d6f7d;
+--card:rgba(255,255,255,.52);--card2:rgba(255,255,255,.34);--border:rgba(255,255,255,.85);--input:rgba(255,255,255,.68);
+--pre:rgba(255,255,255,.55);--shadow:0 18px 45px rgba(70,95,95,.16);--orbop:.8;--veil:rgba(255,255,255,.28);
+--ok:#15803d;--bad:#e11d48;--link:#1d6fb8;--ph:#8aa0b0}
+html[data-mode=dark]{--bgbase:linear-gradient(160deg,#10151c,#151a21 50%,#1a1722);--text:#eef2f5;--muted:#a7b3bf;
+--card:rgba(255,255,255,.09);--card2:rgba(255,255,255,.05);--border:rgba(255,255,255,.18);--input:rgba(0,0,0,.28);
+--pre:rgba(0,0,0,.32);--shadow:0 18px 45px rgba(0,0,0,.45);--orbop:.5;--veil:rgba(0,0,0,.16);
+--ok:#4ade80;--bad:#fda4af;--link:#7dd3fc;--ph:#7d8b99}
+html[data-color=fresh]{--c1:#8fe3cf;--c2:#a9c7f5;--c3:#ddefb4;--a1:#14b8a6;--a2:#3b82c4}
+html[data-color=bluepurple]{--c1:#93c5fd;--c2:#c4b5fd;--c3:#67e8f9;--a1:#3b82f6;--a2:#8b5cf6}
+html[data-color=warm]{--c1:#fcd9a8;--c2:#f9a8b8;--c3:#fde68a;--a1:#f59e0b;--a2:#ec4899}
+html[data-color=mint]{--c1:#a7f3d0;--c2:#6ee7c8;--c3:#d9f99d;--a1:#10b981;--a2:#14b8a6}
+html[data-color=rose]{--c1:#fbcfe8;--c2:#ddd6fe;--c3:#fda4af;--a1:#ec4899;--a2:#8b5cf6}
+body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:var(--text);margin:0;padding:28px 20px 40px;min-height:100vh}
+.bg{position:fixed;inset:0;overflow:hidden;z-index:-1;background:var(--bgbase)}
+.orb{position:absolute;border-radius:50%;filter:blur(70px);opacity:var(--orbop);will-change:transform}
+.o1{width:56vw;height:56vw;left:-14vw;top:-24vw;background:radial-gradient(circle at 35% 35%,var(--c1),transparent 68%);animation:drift1 calc(24s/var(--speed,1)) ease-in-out infinite alternate}
+.o2{width:48vw;height:48vw;right:-12vw;top:-16vw;background:radial-gradient(circle at 60% 40%,var(--c2),transparent 68%);animation:drift2 calc(30s/var(--speed,1)) ease-in-out infinite alternate}
+.o3{width:52vw;height:52vw;left:24vw;bottom:-30vw;background:radial-gradient(circle at 50% 50%,var(--c3),transparent 68%);animation:drift3 calc(36s/var(--speed,1)) ease-in-out infinite alternate}
+.o4{width:26vw;height:26vw;right:16vw;bottom:6vh;background:radial-gradient(circle at 50% 50%,var(--c1),transparent 68%);animation:drift2 calc(20s/var(--speed,1)) ease-in-out infinite alternate-reverse}
+@keyframes drift1{from{transform:translate(0,0) scale(1)}to{transform:translate(9vw,7vh) scale(1.18)}}
+@keyframes drift2{from{transform:translate(0,0) scale(1.1)}to{transform:translate(-8vw,10vh) scale(.92)}}
+@keyframes drift3{from{transform:translate(0,0) scale(.95)}to{transform:translate(7vw,-9vh) scale(1.2)}}
+.bgveil{position:absolute;inset:0;background:linear-gradient(180deg,transparent,var(--veil))}
+html.no-anim .orb{animation:none}
+@media (prefers-reduced-motion:reduce){.orb{animation:none}}
 .wrap{max-width:960px;margin:auto}
-.card{background:linear-gradient(145deg,rgba(255,255,255,.13),rgba(255,255,255,.05));
-border:1px solid rgba(255,255,255,.22);border-radius:24px;padding:24px;margin:16px 0;
+.card{background:linear-gradient(145deg,var(--card),var(--card2));
+border:1px solid var(--border);border-radius:24px;padding:24px;margin:16px 0;
 backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);
-box-shadow:0 18px 45px rgba(2,8,35,.45),inset 0 1px 0 rgba(255,255,255,.28)}
+box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.35)}
 .card h3{margin:0 0 14px;font-size:19px;letter-spacing:.5px}
-button{background:linear-gradient(135deg,#2f9bff,#2563eb 55%,#7c3aed);color:#fff;border:1px solid rgba(255,255,255,.35);
+button{background:linear-gradient(135deg,var(--a1),var(--a2));color:#fff;border:1px solid rgba(255,255,255,.4);
 border-radius:14px;padding:11px 20px;font-size:15px;cursor:pointer;margin:4px;
-box-shadow:0 8px 22px rgba(37,99,235,.45),inset 0 1px 0 rgba(255,255,255,.4);transition:.18s}
-button:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(37,99,235,.55),inset 0 1px 0 rgba(255,255,255,.45)}
-button.gray{background:linear-gradient(145deg,rgba(255,255,255,.18),rgba(255,255,255,.07));box-shadow:0 6px 18px rgba(2,8,35,.35),inset 0 1px 0 rgba(255,255,255,.3)}
-button.red{background:linear-gradient(135deg,#fb7185,#e11d48);box-shadow:0 8px 22px rgba(225,29,72,.4),inset 0 1px 0 rgba(255,255,255,.4)}
-button.green{background:linear-gradient(135deg,#34d399,#059669);box-shadow:0 8px 22px rgba(5,150,105,.42),inset 0 1px 0 rgba(255,255,255,.4)}
-input,select{padding:11px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.28);margin:4px;
-background:rgba(8,18,48,.45);color:#eef4ff;backdrop-filter:blur(10px);outline:none;font-size:15px}
-input:focus{border-color:#38bdf8;box-shadow:0 0 0 3px rgba(56,189,248,.3)}
-input::placeholder{color:#9db4dd}
+box-shadow:0 8px 22px rgba(60,90,110,.28),inset 0 1px 0 rgba(255,255,255,.4);transition:.18s}
+button:hover{transform:translateY(-1px)}
+button.gray{background:linear-gradient(145deg,var(--card),var(--card2));color:var(--text);box-shadow:0 6px 18px rgba(60,90,110,.16),inset 0 1px 0 rgba(255,255,255,.35)}
+button.red{background:linear-gradient(135deg,#fb7185,#e11d48)}
+button.green{background:linear-gradient(135deg,#34d399,#059669)}
+input,select{padding:11px 14px;border-radius:14px;border:1px solid var(--border);margin:4px;
+background:var(--input);color:var(--text);backdrop-filter:blur(10px);outline:none;font-size:15px}
+input:focus,select:focus{border-color:var(--a1);box-shadow:0 0 0 3px rgba(20,184,166,.25)}
+input::placeholder{color:var(--ph)}
 input[type=file]{padding:9px 12px}
-a{color:#7dd3fc;text-decoration:none}a:hover{text-decoration:underline}
-.big{font-size:32px;font-weight:800;letter-spacing:1px;background:linear-gradient(90deg,#fff,#a5d8ff 55%,#c4b5fd);
+input[type=checkbox]{width:18px;height:18px;vertical-align:-3px;accent-color:var(--a1)}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+.big{font-size:32px;font-weight:800;letter-spacing:1px;background:linear-gradient(90deg,var(--text),var(--a2));
 -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
-.ok{color:#4ade80}.bad{color:#fda4af}.muted{color:#a9bde0;font-size:14px;line-height:1.7}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.muted{color:var(--muted);font-size:14px;line-height:1.7}
 .tabs{display:flex;flex-wrap:wrap;gap:8px;padding:14px}
-.tabs button{flex:1;min-width:110px;background:linear-gradient(145deg,rgba(255,255,255,.14),rgba(255,255,255,.05));
-box-shadow:inset 0 1px 0 rgba(255,255,255,.28);border-radius:16px;padding:13px 10px}
-.tabs button.on{background:linear-gradient(135deg,#0ea5e9,#2563eb 55%,#7c3aed);
-box-shadow:0 10px 26px rgba(37,99,235,.55),inset 0 1px 0 rgba(255,255,255,.45)}
-pre{background:rgba(5,12,36,.55);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:16px;
-max-height:320px;overflow:auto;font-size:13px;white-space:pre-wrap;line-height:1.7}
+.tabs button{flex:1;min-width:110px;background:linear-gradient(145deg,var(--card),var(--card2));color:var(--text);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.35);border-radius:16px;padding:13px 10px}
+.tabs button.on{background:linear-gradient(135deg,var(--a1),var(--a2));color:#fff;
+box-shadow:0 10px 26px rgba(60,90,110,.32),inset 0 1px 0 rgba(255,255,255,.45)}
+pre{background:var(--pre);border:1px solid var(--border);border-radius:16px;padding:16px;
+max-height:320px;overflow:auto;font-size:13px;white-space:pre-wrap;line-height:1.7;color:var(--text)}
 .row{display:flex;flex-wrap:wrap;gap:14px}
 .stat{flex:1;min-width:140px;text-align:center;padding:18px 10px;border-radius:20px;
-background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.05));
-border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(14px);
-box-shadow:0 12px 30px rgba(2,8,35,.35),inset 0 1px 0 rgba(255,255,255,.3);color:#c7d7f5;font-size:14px}
-.stat b{font-size:26px;display:block;margin-top:6px;color:#fff}
-details{margin-top:12px}summary{cursor:pointer;color:#7dd3fc;padding:6px 0}
-.badge{display:inline-block;padding:3px 12px;border-radius:999px;font-size:13px;border:1px solid rgba(255,255,255,.3);
-background:rgba(255,255,255,.12);vertical-align:middle}
+background:linear-gradient(160deg,var(--card),var(--card2));
+border:1px solid var(--border);backdrop-filter:blur(14px);
+box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.35);color:var(--muted);font-size:14px}
+.stat b{font-size:26px;display:block;margin-top:6px;color:var(--text)}
+details{margin-top:12px}summary{cursor:pointer;color:var(--link);padding:6px 0}
+.badge{display:inline-block;padding:3px 12px;border-radius:999px;font-size:13px;border:1px solid var(--border);
+background:var(--card2);vertical-align:middle}
+.setrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+.setrow label{min-width:96px;font-weight:600}
 `
+
+// 流动背景层 + 打开页面前先套上用户保存的背景设置（动画/颜色/深浅，存在浏览器里）
+const bgHTML = `<div class="bg" aria-hidden="true"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="orb o4"></div><div class="bgveil"></div></div>`
+const bgInitJS = `<script>(function(){try{var b=JSON.parse(localStorage.getItem('ps-bg')||'{}');
+var m=b.mode||'light';if(m=='auto')m=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+document.documentElement.dataset.mode=m;document.documentElement.dataset.color=b.color||'fresh';
+document.documentElement.style.setProperty('--speed',b.speed||1);
+if(b.anim===false)document.documentElement.classList.add('no-anim')}catch(e){}})()</script>`
 
 const loginPage = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>Phone Server 电脑版登录</title>
 <style>` + glassCSS + `
@@ -54,17 +87,17 @@ body{display:flex;align-items:center;justify-content:center}
 .login{width:360px;max-width:92vw;text-align:center;padding:36px 30px}
 .login input{width:100%;text-align:center}
 .login button{width:100%;margin-top:10px}
-.logo{font-size:52px;margin-bottom:6px;filter:drop-shadow(0 10px 24px rgba(56,189,248,.6))}
-</style></head>
-<body><div class="card login"><div class="logo">🌐</div><div class="big">Phone Server</div>
+.logo{font-size:52px;margin-bottom:6px;filter:drop-shadow(0 10px 24px rgba(20,184,166,.45))}
+</style>` + bgInitJS + `</head>
+<body>` + bgHTML + `<div class="card login"><div class="logo">🌐</div><div class="big">Phone Server</div>
 <p class="muted">电脑版 · 请输入管理密码</p><input id="p" type="password" placeholder="管理密码">
 <button onclick="go()">登录</button></div>
 <script>async function go(){let fd=new FormData();fd.append('password',p.value);let r=await fetch('/api/login',{method:'POST',body:fd});if(r.ok)location.reload();else alert(await r.text())}
 p.addEventListener('keydown',e=>{if(e.key=='Enter')go()})</script></body></html>`
 
 const page = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>Phone Server 电脑版</title>
-<style>` + glassCSS + `</style></head><body><div class="wrap">
-<div class="card"><div class="big"><span style="-webkit-text-fill-color:initial">🌐</span> Phone Server 电脑版 <span id="ver" style="-webkit-text-fill-color:#7dd3fc;font-size:20px"></span></div>
+<style>` + glassCSS + `</style>` + bgInitJS + `</head><body>` + bgHTML + `<div class="wrap">
+<div class="card"><div class="big"><span style="-webkit-text-fill-color:initial">🌐</span> Phone Server 电脑版 <span id="ver" style="-webkit-text-fill-color:var(--a1);font-size:20px"></span></div>
 <p class="muted">上传源码 zip 就能开网站，同一 WiFi 可打开，也可开外网通道和固定域名。</p>
 <div class="row">
 <div class="stat">网站<b id="stSites">-</b></div>
@@ -114,7 +147,17 @@ const page = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>
 <p id="monState" class="muted"></p><pre id="logBox">加载中…</pre>
 <button class="gray" onclick="loadLogs()">刷新记录</button></div></div>
 
-<div id="tab-set" style="display:none"><div class="card"><h3>⚙️ 设置</h3>
+<div id="tab-set" style="display:none"><div class="card"><h3>🎨 外观背景</h3>
+<div class="setrow"><label>深浅</label><select id="bgMode" onchange="saveBg()">
+<option value="light">浅色</option><option value="dark">深色</option><option value="auto">跟随系统</option></select></div>
+<div class="setrow"><label>颜色主题</label><select id="bgColor" onchange="saveBg()">
+<option value="fresh">清新青绿（默认，不太蓝）</option><option value="bluepurple">蓝紫</option>
+<option value="warm">暖阳橙粉</option><option value="mint">薄荷绿</option><option value="rose">粉霞紫</option></select></div>
+<div class="setrow"><label>流动动画</label><label style="min-width:0;font-weight:400"><input type="checkbox" id="bgAnim" onchange="saveBg()"> 打开（背景光晕慢慢漂移）</label></div>
+<div class="setrow"><label>动画速度</label><select id="bgSpeed" onchange="saveBg()">
+<option value="0.5">慢</option><option value="1">正常</option><option value="2">快</option></select></div>
+<p class="muted">改完立即生效，保存在这台电脑的浏览器里，下次打开还是这个样子。关掉动画背景就静止，省电也更安静。</p></div>
+<div class="card"><h3>⚙️ 设置</h3>
 <p>管理密码（打开管理界面要登录，留空保存=取消）：<input id="adminPass" type="password" placeholder="新管理密码">
 <button onclick="saveAdmin()">保存</button> <span id="adminState"></span></p>
 <p class="muted">数据在程序旁 PhoneServerData 文件夹，拷走整个文件夹也能搬家。管理界面只在本机 127.0.0.1 打开，别人连不上。</p></div></div>
@@ -182,5 +225,13 @@ alert(await(await fetch('/api/import-all',{method:'POST',body:fd})).text());load
 async function saveAdmin(){let fd=new FormData();fd.append('adminPassword',adminPass.value);
 alert(await(await fetch('/api/settings',{method:'POST',body:fd})).text());load()}
 async function loadLogs(){let l=await(await fetch('/api/logs')).json();logBox.textContent=l.join('\n')||'暂无记录'}
-load();setInterval(load,15000);
+function loadBg(){let b={};try{b=JSON.parse(localStorage.getItem('ps-bg')||'{}')}catch(e){}
+bgMode.value=b.mode||'light';bgColor.value=b.color||'fresh';bgAnim.checked=b.anim!==false;bgSpeed.value=String(b.speed||1)}
+function saveBg(){let b={mode:bgMode.value,color:bgColor.value,anim:bgAnim.checked,speed:parseFloat(bgSpeed.value)};
+try{localStorage.setItem('ps-bg',JSON.stringify(b))}catch(e){}
+let m=b.mode;if(m=='auto')m=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+document.documentElement.dataset.mode=m;document.documentElement.dataset.color=b.color;
+document.documentElement.style.setProperty('--speed',b.speed);
+document.documentElement.classList.toggle('no-anim',!b.anim)}
+loadBg();load();setInterval(load,15000);
 </script></body></html>`
