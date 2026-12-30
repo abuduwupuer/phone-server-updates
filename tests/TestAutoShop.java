@@ -192,10 +192,10 @@ public class TestAutoShop {
         String manifest = new String(Files.readAllBytes(Paths.get(
                 "app/src/main/AndroidManifest.xml")),
                 StandardCharsets.UTF_8);
-        check("version 5.3.1/106",
-                manifest.contains("android:versionName=\"5.3.1\"")
+        check("version 5.4.0/107",
+                manifest.contains("android:versionName=\"5.4.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"106\""));
+                                "android:versionCode=\"107\""));
 
         System.out.println("TestAutoShop: " + passed + " passed, "
                 + failed + " failed");
