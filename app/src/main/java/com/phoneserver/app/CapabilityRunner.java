@@ -347,23 +347,6 @@ public final class CapabilityRunner {
         }
     }
 
-    /** Deploy the bundled card-shop template. Blocking. */
-    public static String deployFakaTemplate(Context ctx) {
-        try (InputStream in = ctx.getAssets().open(
-                "templates/faka-app-ready.zip")) {
-            SiteStore store = new SiteStore(ctx.getFilesDir(),
-                    AppState.phpRuntimeAvailable(ctx),
-                    AppState.javaRuntimeAvailable(ctx));
-            SiteStore.ImportResult result = store.importZip(in,
-                    "发卡商城模板.zip", null);
-            AppState.setCurrentSiteId(ctx, result.site.id);
-            return "发卡商城模板装好了，不用填数据库。"
-                    + "管理员初始密码登录后立刻改，不要外发模板包。";
-        } catch (Exception e) {
-            return "发卡商城模板没装上（已拦下），稍后再试。";
-        }
-    }
-
     private static byte[] zipOf(String entry, String content)
             throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
