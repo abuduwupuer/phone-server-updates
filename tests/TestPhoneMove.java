@@ -26,12 +26,11 @@ public class TestPhoneMove {
         }
     }
 
-    static PhoneMoveCore.Bundle bundle(File siteZip, File qr,
-                                      File outbox) {
+    static PhoneMoveCore.Bundle bundle(File siteZip) {
         PhoneMoveCore.Bundle b = new PhoneMoveCore.Bundle();
         PhoneMoveCore.SiteItem item = new PhoneMoveCore.SiteItem();
         item.id = "shop1";
-        item.name = "自动发卡商城";
+        item.name = "我的商城";
         item.backup = siteZip;
         b.sites.add(item);
         b.settings.setProperty("currentSiteId", "shop1");
@@ -40,10 +39,7 @@ public class TestPhoneMove {
         b.settings.setProperty("allpref.main.freeDomain",
                 "String:example.de5.net");
         b.secrets.setProperty("cloudflare_api_token", "tok-422");
-        b.secrets.setProperty("paywatch_secret", "pay-422");
         b.secrets.setProperty("admin_pass_shop1", "admin-422");
-        if (qr != null) b.payQr.add(qr);
-        if (outbox != null) b.appData.add(outbox);
         b.appVersion = "4.2.2";
         b.createdAt = 1766620800000L;
         return b;
@@ -58,16 +54,14 @@ public class TestPhoneMove {
             z.write("<h1>shop</h1>".getBytes(StandardCharsets.UTF_8));
             z.closeEntry();
         }
-        File qr = new File(dir, "wechat.png");
-        Files.write(qr.toPath(), new byte[]{1, 2, 3, 4});
-        File outbox = new File(dir, "pay_outbox.txt");
-        Files.writeString(outbox.toPath(), "pending-receipt");
+        File notZip = new File(dir, "logo.png");
+        Files.write(notZip.toPath(), new byte[]{1, 2, 3, 4});
 
         for (String pw : new String[]{"", "move-pass-422"}) {
             File pack = new File(dir, pw.isEmpty()
                     ? "plain.zip" : "enc.psmove");
             try (OutputStream os = new FileOutputStream(pack)) {
-                PhoneMoveCore.write(os, bundle(siteZip, qr, outbox),
+                PhoneMoveCore.write(os, bundle(siteZip),
                         pw, null);
             }
             check("encrypted flag pw=" + pw.isEmpty(),
@@ -76,9 +70,7 @@ public class TestPhoneMove {
             String raw = Files.readString(pack.toPath(),
                     StandardCharsets.ISO_8859_1);
             if (!pw.isEmpty()) {
-                check("secrets not readable in encrypted pack",
-                        !raw.contains("tok-422")
-                                && !raw.contains("pay-422"),
+                check("secrets not readable in encrypted pack",!raw.contains("tok-422"),
                         "leak");
             }
             File zip = new File(dir, "open-" + pack.getName() + ".zip");
@@ -86,29 +78,19 @@ public class TestPhoneMove {
             PhoneMoveCore.Contents c = PhoneMoveCore.inspect(zip,
                     !pw.isEmpty(), PhoneMoveCore.MAX_UNCOMPRESSED,
                     null);
-            check("roundtrip contents pw=" + pw.isEmpty(),
-                    c.format == 4 && !c.legacy && c.checksumVerified
-                            && c.siteIds.equals(
-                                    java.util.List.of("shop1"))
-                            && c.hasSecrets
-                            && "tok-422".equals(c.secrets.getProperty(
-                                    "cloudflare_api_token"))
-                            && "shop1".equals(c.settings.getProperty(
-                                    "currentSiteId"))
-                            && c.payQrFiles == 1
-                            && c.appDataFiles == 1,
+            check("roundtrip contents pw=" + pw.isEmpty(),c.format == 4 && !c.legacy && c.checksumVerified && c.siteIds.equals(
+                                    java.util.List.of("shop1")) && c.hasSecrets && "tok-422".equals(c.secrets.getProperty(
+                                    "cloudflare_api_token")) && "shop1".equals(c.settings.getProperty(
+                                    "currentSiteId")),
                     c.format + "/" + c.siteIds);
             File inner = new File(dir, "inner-" + pack.getName());
             PhoneMoveCore.extractSite(zip, c, "shop1", inner, null,
                     new long[1], c.totalBytes);
-            File qrDir = new File(dir, "qr-" + pack.getName());
-            int qrWritten = PhoneMoveCore.extractFolder(zip,
-                    "payqr/", qrDir);
-            check("extract site+qr pw=" + pw.isEmpty(),
-                    inner.length() == siteZip.length()
-                            && qrWritten == 1
-                            && new File(qrDir, "wechat.png").isFile(),
-                    inner.length() + "/" + qrWritten);
+            File sitesDir = new File(dir, "sites-" + pack.getName());
+            int sitesWritten = PhoneMoveCore.extractFolder(zip,
+                    "sites/", sitesDir);
+            check("extract site+folder pw=" + pw.isEmpty(),inner.length() == siteZip.length() && sitesWritten == 1,
+                    inner.length() + "/" + sitesWritten);
         }
 
         // Wrong password: plain error, nothing restored.
@@ -174,7 +156,7 @@ public class TestPhoneMove {
             z.putNextEntry(new ZipEntry("sites/shop1.zip"));
             Files.copy(siteZip.toPath(), z);
             z.closeEntry();
-            z.putNextEntry(new ZipEntry("payqr/alipay.png"));
+            z.putNextEntry(new ZipEntry("misc/old-entry.png"));
             z.write(new byte[]{9, 9});
             z.closeEntry();
         }
@@ -183,12 +165,8 @@ public class TestPhoneMove {
         File legacyInner = new File(dir, "legacy-inner.zip");
         PhoneMoveCore.extractSite(legacy, lc, "shop1", legacyInner,
                 null, new long[1], lc.totalBytes);
-        check("legacy pack imports",
-                lc.legacy && lc.format == 3 && lc.hasSecrets
-                        && "old-tok".equals(lc.secrets.getProperty(
-                                "cloudflare_api_token"))
-                        && legacyInner.length() == siteZip.length()
-                        && lc.payQrFiles == 1,
+        check("legacy pack imports",lc.legacy && lc.format == 3 && lc.hasSecrets && "old-tok".equals(lc.secrets.getProperty(
+                                "cloudflare_api_token")) && legacyInner.length() == siteZip.length(),
                 lc.format + "/" + lc.legacy);
 
         // v4.2.4 regression: REAL legacy packs (format 2/3,
@@ -223,8 +201,8 @@ public class TestPhoneMove {
                     sums.put("secrets.properties",
                             addPropsHash(z, "secrets.properties",
                                     sec));
-                    sums.put("appdata/pay_outbox.txt",
-                            addBytesHash(z, "appdata/pay_outbox.txt",
+                    sums.put("appdata/notes.txt",
+                            addBytesHash(z, "appdata/notes.txt",
                                     "pending".getBytes(
                                             StandardCharsets.UTF_8)));
                 }
@@ -233,8 +211,8 @@ public class TestPhoneMove {
                 z.closeEntry();
                 sums.put("sites/shop1.zip", BackupCore.sha256Hex(
                         Files.readAllBytes(siteZip.toPath())));
-                sums.put("payqr/wechat.png",
-                        addBytesHash(z, "payqr/wechat.png",
+                sums.put("misc/old-entry.png",
+                        addBytesHash(z, "misc/old-entry.png",
                                 new byte[]{9, 9}));
                 sums.put("phone-server-move.txt",
                         addBytesHash(z, "phone-server-move.txt",
@@ -318,7 +296,7 @@ public class TestPhoneMove {
                         && PhoneMoveCore.KIND_SITE_BACKUP.equals(
                                 PhoneMoveCore.sniff(bakZip))
                         && PhoneMoveCore.KIND_NOT_ZIP.equals(
-                                PhoneMoveCore.sniff(qr))
+                                PhoneMoveCore.sniff(notZip))
                         && PhoneMoveCore.kindRouteText(
                                 PhoneMoveCore.KIND_MOVE_ZIP)
                                 .contains("从旧手机导入"),
@@ -355,7 +333,7 @@ public class TestPhoneMove {
                 "move-pack-20261230-1000.zip");
         long hugeSiteLen = hugeSite.length();
         try (OutputStream os = new FileOutputStream(hugePack)) {
-            PhoneMoveCore.write(os, bundle(hugeSite, qr, outbox),
+            PhoneMoveCore.write(os, bundle(hugeSite),
                     "", null);
         }
         hugeSite.delete();
@@ -397,7 +375,7 @@ public class TestPhoneMove {
         for (String pw : new String[]{"", "big-pass-422"}) {
             File pack = new File(dir, pw.isEmpty()
                     ? "big.zip.pack" : "big.psmove");
-            PhoneMoveCore.Bundle b = bundle(bigSite, null, null);
+            PhoneMoveCore.Bundle b = bundle(bigSite);
             try (OutputStream os = new FileOutputStream(pack)) {
                 PhoneMoveCore.write(os, b, pw, null);
             }
@@ -422,7 +400,7 @@ public class TestPhoneMove {
         boolean cancelOk = false;
         try (OutputStream os = new FileOutputStream(
                 new File(dir, "cancel.zip"))) {
-            PhoneMoveCore.write(os, bundle(bigSite, null, null), "",
+            PhoneMoveCore.write(os, bundle(bigSite), "",
                     cancelled);
         } catch (java.io.IOException e) {
             cancelOk = e.getMessage().contains("已取消");
@@ -442,28 +420,14 @@ public class TestPhoneMove {
                 base + "MainActivity.java"));
         String core = Files.readString(Path.of(
                 base + "core/PhoneMoveCore.java"));
-        check("new move wiring",
-                mgr.contains("SecureStore.exportAll")
-                        && mgr.contains("SecureStore.importAll")
-                        && mgr.contains("restoreKeepingId")
-                        && mgr.contains("autoResume")
-                        && mgr.contains("FreeDomainSync")
-                        && mgr.contains("PayHeal.ensureConnected")
-                        && main.contains("buildPhoneMoveCard")
-                        && main.contains("plainWarning")
-                        && main.contains("我知道风险，继续打包")
-                        && main.contains("pickedInfo")
-                        && main.contains("sniffStream")
-                        && core.contains("startsWith(\"#\")")
-                        && !main.contains("Migration")
-                        && !core.contains("readAllBytes"),
+        check("new move wiring",mgr.contains("SecureStore.exportAll") && mgr.contains("SecureStore.importAll") && mgr.contains("restoreKeepingId") && mgr.contains("autoResume") && mgr.contains("FreeDomainSync") && main.contains("buildPhoneMoveCard") && main.contains("plainWarning") && main.contains("我知道风险，继续打包") && main.contains("pickedInfo") && main.contains("sniffStream") && core.contains("startsWith(\"#\")") && !main.contains("Migration") && !core.contains("readAllBytes"),
                 "wiring");
         String manifest = Files.readString(Path.of(
                 "app/src/main/AndroidManifest.xml"));
-        check("version 5.4.1/108",
-                manifest.contains("android:versionName=\"5.4.1\"")
+        check("version 6.0.0/109",
+                manifest.contains("android:versionName=\"6.0.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"108\""),
+                                "android:versionCode=\"109\""),
                 "version");
         check("copy plain language",
                 PhoneMoveCore.intro().contains("搬家包")
