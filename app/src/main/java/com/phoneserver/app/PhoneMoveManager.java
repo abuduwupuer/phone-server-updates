@@ -24,12 +24,14 @@ import java.util.Set;
  * 换手机搬家, rewritten from scratch in v4.2.2 on top of
  * PhoneMoveCore. Everything moves in one pack: all sites with
  * databases, all preferences, every SecureStore secret (fixed
- * domain + Cloudflare token, payment secret, admin auto-login,
- * database env, access passwords, FTP/SMTP/WebDAV/AI keys),
- * payment QR originals and the payment outbox. Import validates
+ * domain + Cloudflare token, admin auto-login, database env,
+ * access passwords, FTP/SMTP/WebDAV/AI keys). Import validates
  * the complete pack and every inner site backup before touching
- * existing data, restores, then resumes payment listening and
- * fixed-domain sync by itself. Blocking; call off the UI thread.
+ * existing data, restores, then resumes fixed-domain sync by
+ * itself. Legacy packs may still contain files/settings of the
+ * removed built-in collection system; those entries are
+ * ignored on import, never an error. Blocking; call off the
+ * UI thread.
  */
 public final class PhoneMoveManager {
 
@@ -37,12 +39,17 @@ public final class PhoneMoveManager {
 
     private static final String[][] PREF_FILES = {
             {"main", "phone_server"},
-            {"payui", "pay_ui"},
             {"account", "phone_server_account"},
     };
 
-    /** Device/ephemeral state that must not move to a new phone. */
+    /** Device/ephemeral state that must not move to a new phone,
+        plus legacy keys of the removed collection system (old
+        packs carrying them import fine, they are just dropped). */
     private static boolean skipPref(String key) {
+        if (key == null || LegacyCleanup.isLegacyKey(key)
+                || "notify_order".equals(key)) {
+            return true;
+        }
         switch (key) {
             case "password":
             case "tunnelmoleLedger":
@@ -57,6 +64,14 @@ public final class PhoneMoveManager {
             default:
                 return false;
         }
+    }
+
+    /** Legacy secret names of the removed collection system:
+        never packed into a new move pack, dropped from old ones. */
+    private static boolean skipSecret(String name) {
+        return name == null || LegacyCleanup.isLegacyKey(name)
+                || name.startsWith("paywatch")
+                || name.startsWith("epay");
     }
 
     public static List<SiteStore.Site> sites(SiteStore store) {
@@ -105,22 +120,12 @@ public final class PhoneMoveManager {
                 item.backup = tmp;
                 bundle.sites.add(item);
             }
-            File[] qrs = PayWatch.qrDir(ctx).listFiles();
-            if (qrs != null) {
-                for (File f : qrs) {
-                    if (f.isFile()) bundle.payQr.add(f);
-                }
-            }
-            File outbox = new File(ctx.getFilesDir(),
-                    "pay_outbox.txt");
-            if (outbox.isFile() && outbox.length() > 0) {
-                bundle.appData.add(outbox);
-            }
             // Reading the global password first migrates any legacy
             // plaintext preference into SecureStore so it moves too.
             AppState.password(ctx);
             for (Map.Entry<String, String> e
                     : SecureStore.exportAll(ctx).entrySet()) {
+                if (skipSecret(e.getKey())) continue;
                 bundle.secrets.setProperty(e.getKey(), e.getValue());
             }
             bundle.settings = collectSettings(ctx);
@@ -179,13 +184,11 @@ public final class PhoneMoveManager {
         public String verifyText = "";
         public String mariaNote = "";
         public long restoredBytes;
-        public int payQrFiles;
         public boolean checksumVerified;
         public int secretsRestored;
         public boolean packHasSecrets;
         public boolean domainConfigured;
         public String domainName = "";
-        public boolean payEnabled;
         public boolean publicAccessOn;
         public String autoNote = "";
     }
@@ -236,7 +239,6 @@ public final class PhoneMoveManager {
             Result result = new Result();
             result.contents = c;
             result.restoredBytes = innerTotal;
-            result.payQrFiles = c.payQrFiles;
             result.checksumVerified = c.checksumVerified;
             result.packHasSecrets = c.hasSecrets;
 
@@ -266,6 +268,8 @@ public final class PhoneMoveManager {
             if (c.hasSecrets) {
                 Map<String, String> secrets = new HashMap<>();
                 for (String name : c.secrets.stringPropertyNames()) {
+                    // Legacy packs: drop removed-system secrets.
+                    if (skipSecret(name)) continue;
                     secrets.put(name, c.secrets.getProperty(name));
                 }
                 if (V2Manager.mariaInitialized(ctx)) {
@@ -311,6 +315,7 @@ public final class PhoneMoveManager {
                     Map<String, String> moved = new HashMap<>();
                     for (String name
                             : c.secrets.stringPropertyNames()) {
+                        if (skipSecret(name)) continue;
                         String mapped = remapSuffix(name, idRemap);
                         if (!mapped.equals(name)) {
                             moved.put(mapped,
@@ -321,21 +326,15 @@ public final class PhoneMoveManager {
                 }
                 applySettings(ctx, c.settings, idRemap);
             }
-            PhoneMoveCore.extractFolder(zip, "payqr/",
-                    PayWatch.qrDir(ctx));
-            PhoneMoveCore.extractFolder(zip, "appdata/",
-                    ctx.getFilesDir());
+            // Legacy packs may carry payqr/ + appdata/ entries of
+            // the removed collection system: intentionally not
+            // extracted (ignored, not an error).
 
             SiteStore.Site current = restored.get(
                     c.settings.getProperty("currentSiteId", ""));
             if (current == null) current = first;
             if (current != null) {
                 AppState.setCurrentSiteId(ctx, current.id);
-            }
-            String bound = PayWatch.boundSiteId(ctx);
-            if (!bound.isEmpty() && store.loadSite(bound) == null
-                    && current != null && c.hasSecrets) {
-                PayWatch.setBoundSiteId(ctx, current.id);
             }
             if (current != null) {
                 result.verifyText =
@@ -344,7 +343,6 @@ public final class PhoneMoveManager {
             result.mariaNote = maria.toString();
             result.domainName = FreeDomainSync.domain(ctx);
             result.domainConfigured = FreeDomainSync.configured(ctx);
-            result.payEnabled = PayWatch.enabled(ctx);
             result.publicAccessOn = AppState.publicAccess(ctx);
             result.autoNote = autoResume(ctx, result);
             AppState.appendLog(ctx, "已从搬家包导入 "
@@ -485,9 +483,8 @@ public final class PhoneMoveManager {
             case "localhostOnly": case "directoryListing":
             case "autostart": case "keepAwake": case "phpDebug":
             case "easyMode": case "onboardingSeenV22":
-            case "easyHasSite": case "paywatch_enabled":
+            case "easyHasSite":
             case "ad_enabled": case "ftpReadOnly":
-            case "notify_pay": case "notify_order":
             case "notify_channel": case "notify_system":
             case "update_auto_check": case "update_wifi_only":
             case "publicAccess":
@@ -509,29 +506,9 @@ public final class PhoneMoveManager {
         return key;
     }
 
-    /** Resume payment + fixed domain with no re-filling. */
+    /** Resume public access + fixed domain with no re-filling. */
     static String autoResume(Context ctx, Result result) {
         StringBuilder note = new StringBuilder();
-        try {
-            String sync = PayWatch.syncToBoundSite(ctx);
-            if (result.payQrFiles > 0) {
-                note.append("收款码已同步到绑定的商城");
-                if (sync != null && !sync.isEmpty()) {
-                    note.append("（").append(sync).append("）");
-                }
-                note.append("。");
-            }
-        } catch (Throwable ignored) { }
-        if (result.payEnabled) {
-            try { PayHeal.ensureConnected(ctx, "搬家导入"); }
-            catch (Throwable ignored) { }
-            try { PayWatch.kickOutbox(ctx); }
-            catch (Throwable ignored) { }
-            note.append(PayWatch.notificationAccessGranted(ctx)
-                    ? "收款监听已自动恢复。"
-                    : "收款已开启，但这台手机还没给通知使用权，"
-                            + "到收款页按提示打开后监听自动恢复。");
-        }
         if (result.publicAccessOn || result.domainConfigured) {
             try {
                 String url = ServerService.tunnelUrl();
