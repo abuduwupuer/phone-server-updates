@@ -485,7 +485,7 @@ public final class AiWorkspaceUi {
                 "填你自己的 AI 服务（OpenAI 兼容接口）。只在点"
                         + "「全面体检 + AI 补充」时联网，发送白名单"
                         + "脱敏状态；不填、不开都不影响网站和外网。"
-                        + "密钥用手机 Keystore 加密保存、不回显。",
+                        + "密钥用手机 Keystore 加密保存，点输入框右眼可显示。",
                 12.5f, false, UiKit.textMuted(activity));
         hint.setSingleLine(false);
         hint.setPadding(0, dp(8), 0, 0);
@@ -517,8 +517,8 @@ public final class AiWorkspaceUi {
         boolean hasKey = SecureStore.has(activity,
                 SecureStore.AI_BUTLER_KEY);
         EditText keyInput = input(hasKey
-                        ? "密钥已保存（不显示，留空=不改）"
-                        : "API 密钥（加密保存，不显示）", "", true);
+                        ? "密钥已保存（点右眼显示，留空=不改）"
+                        : "API 密钥（加密保存）", "", true);
         card.addView(fieldLabel("API 密钥"));
         card.addView(keyInput);
         TextView status = UiKit.label(activity, hasKey
@@ -562,8 +562,8 @@ public final class AiWorkspaceUi {
             boolean nowHas = SecureStore.has(activity,
                     SecureStore.AI_BUTLER_KEY);
             keyInput.setHint(nowHas
-                    ? "密钥已保存（不显示，留空=不改）"
-                    : "API 密钥（加密保存，不显示）");
+                    ? "密钥已保存（点右眼显示，留空=不改）"
+                    : "API 密钥（加密保存）");
             status.setText(nowHas
                     ? "已保存。密钥用手机 Keystore 加密，不会回显。"
                     : "已保存地址和模型名（没填密钥）。");
@@ -573,7 +573,7 @@ public final class AiWorkspaceUi {
             SecureStore.remove(activity,
                     SecureStore.AI_BUTLER_KEY);
             keyInput.setText("");
-            keyInput.setHint("API 密钥（加密保存，不显示）");
+            keyInput.setHint("API 密钥（加密保存）");
             status.setText("密钥已清除。本地规则诊断不受影响。");
             UiKit.toast(activity, "密钥已清除。");
         });
@@ -613,6 +613,8 @@ public final class AiWorkspaceUi {
                 ? InputType.TYPE_TEXT_VARIATION_PASSWORD
                 : InputType.TYPE_TEXT_VARIATION_URI));
         UiKit.styleInput(activity, et);
+        if (password) UiKit.addSecretEye(activity, et,
+                () -> SecureStore.get(activity, SecureStore.AI_BUTLER_KEY));
         return et;
     }
 
