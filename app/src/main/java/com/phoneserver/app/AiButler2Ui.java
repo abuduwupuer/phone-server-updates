@@ -904,8 +904,8 @@ public final class AiButler2Ui {
         EditText model = wizardInput(a, "Model Name",
                 AppState.safeString(a, AiButlerUi.PREF_MODEL, ""), false);
         boolean hasKey = SecureStore.has(a, SecureStore.AI_BUTLER_KEY);
-        EditText key = wizardInput(a, hasKey ? "API Key 已保存（不显示，留空不改）"
-                : "API Key（Keystore 加密，不显示）", "", true);
+        EditText key = wizardInput(a, hasKey ? "API Key 已保存（点右眼显示，留空不改）"
+                : "API Key（Keystore 加密）", "", true);
         LinearLayout provRow = UiKit.row(a);
         for (String[] p : AiButler2Core.PROVIDERS) {
             Button b = UiKit.smallButton(a, p[0]);
@@ -1002,6 +1002,8 @@ public final class AiButler2Ui {
                 ? InputType.TYPE_TEXT_VARIATION_PASSWORD
                 : InputType.TYPE_TEXT_VARIATION_URI));
         UiKit.styleInput(a, et);
+        if (password) UiKit.addSecretEye(a, et,
+                () -> SecureStore.get(a, SecureStore.AI_BUTLER_KEY));
         return et;
     }
     static String testConnection(String rawUrl, String model, String key) {
