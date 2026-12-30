@@ -85,8 +85,11 @@ public class TestV2Integration {
         cfg.siteDomain = "test.local";
         cfg.save(dir);
         SiteConfig loaded = SiteConfig.load(dir);
-        check("siteconfig php version roundtrip",
-                loaded.phpVersion.equals("7.4"));
+        check("siteconfig php 7.4 migrated to default 8.3 once",
+                loaded.phpVersion.equals("8.3"));
+        loaded.phpVersion = "7.4"; loaded.save(dir);
+        check("siteconfig manual 7.4 kept after migration",
+                SiteConfig.load(dir).phpVersion.equals("7.4"));
         check("siteconfig port roundtrip", loaded.sitePort == 8081);
         check("siteconfig domain roundtrip",
                 loaded.siteDomain.equals("test.local"));
