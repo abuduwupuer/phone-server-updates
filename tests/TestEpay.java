@@ -17,10 +17,10 @@ public class TestEpay {
     public static void main(String[] args) throws Exception {
         String manifest = Files.readString(Path.of(
                 "app/src/main/AndroidManifest.xml"));
-        check("version 5.2.0/104",
-                manifest.contains("android:versionName=\"5.2.0\"")
+        check("version 5.3.0/105",
+                manifest.contains("android:versionName=\"5.3.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"104\""));
+                                "android:versionCode=\"105\""));
 
         // Signing: known epay-style vector.
         Map<String, String> p = new LinkedHashMap<>();
@@ -106,7 +106,7 @@ public class TestEpay {
                 http.contains("EpayCore.PATH_PREFIX"));
         check("arrival matches epay orders",
                 payWatch.contains("PayEpay.onArrival"));
-        check("two-step UI", ui.contains("收款开通：就两步")
+        check("integrated UI", ui.contains("收款一体化：上传收款码就行")
                 && ui.contains("一键复制全部参数")
                 && ui.contains("易支付(彩虹)"));
 
