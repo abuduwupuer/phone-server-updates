@@ -909,6 +909,11 @@ public class MainActivity extends Activity {
 
         setContentView(frame);
         showTab(EasyCore.homeTab(easyMode));
+        // V5.0: first-run AI/manual choice + due local patrol.
+        navBar.post(() -> {
+            AiButler2Ui.maybeShowFirstWizard(this);
+            AiButler2Ui.maybePatrol(this);
+        });
         navBar.post(() -> moveNavIndicator(currentTab, false));
     }
 
