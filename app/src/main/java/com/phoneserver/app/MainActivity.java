@@ -130,15 +130,13 @@ public class MainActivity extends Activity {
     private final UiKit.IconView[] tabIcons = new UiKit.IconView[13];
     private final TextView[] tabLabels = new TextView[13];
     // v4.1 stage 2 sub-pages + professional pay/monitor pages.
-    private PayCenterUi payCenterUi;
     private MonitorCenterUi monitorCenterUi;
     private CapabilityUi capabilityUi;
     private int subPageReturnTab = EasyCore.TAB_HOME;
     private LinearLayout navItemsRow;
     private UiKit.PulseDot headDot;
     private TextView headState, headSite, headSpeed, headSpeedNote, headVisits, headUptime;
-    private TextView headPay, headPayNote;
-    private long headPayAt;
+    private TextView headServer, headServerNote;
     private boolean easyMode = true;
     private View navIndicator;
     private FrameLayout navBar;
@@ -190,7 +188,6 @@ public class MainActivity extends Activity {
     private TextView easyBackupText;
     private String easyBackupSiteId = "";
     private long easyBackupLoadAt = 0;
-    private TextView easyPayWatchText;
     private TextView homeSetupText;
     private TextView mineBackupText;
     // v2.8 server workbench dashboard + house ad slots.
@@ -206,7 +203,6 @@ public class MainActivity extends Activity {
     private Button heroManageBtn;
     private Button heroStopBtn;
     private TextView sitesOverviewText;
-    private TextView payOverviewText;
     private TextView aiOverviewText;
     private long cpuSampleAt;
     private long cpuSampleMs;
@@ -319,9 +315,6 @@ public class MainActivity extends Activity {
             } else if (currentTab == EasyCore.TAB_MY_SITES
                     && domainUi != null) {
                 domainUi.refresh();
-            } else if (currentTab == EasyCore.TAB_PAY
-                    && tickCount % 5 == 0) {
-                refreshPayPage();
             } else if (currentTab == EasyCore.TAB_MONITOR
                     && tickCount % 5 == 0) {
                 if (toolsUi != null) toolsUi.refresh();
@@ -346,7 +339,7 @@ public class MainActivity extends Activity {
     };
 
     /**
-     * v2.10.1: record uncaught crashes into 监控→监控记录 before the
+     * v2.10.1: record uncaught crashes into 服务器→运行记录 before the
      * system kills the process, so a crash leaves evidence the
      * user can screenshot instead of vanishing silently. The
      * previous handler still runs (we do not swallow crashes).
@@ -362,6 +355,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         UiKit.applyAppTheme(this);
         installCrashLogger();
+        LegacyCleanup.runOnce(this);
         store = new SiteStore(getFilesDir(), AppState.phpRuntimeAvailable(this),
                     AppState.javaRuntimeAvailable(this));
         easyMode = AppState.easyMode(this);
@@ -456,9 +450,6 @@ public class MainActivity extends Activity {
         super.onResume();
         handler.removeCallbacks(ticker);
         handler.post(ticker);
-        // v4.1.4:回前台（含从系统设置回来）自动修复收款连接。
-        try { PayHeal.ensureConnected(this, "回到前台"); }
-        catch (Throwable ignored) { }
         refreshAll();
         // v2.6.5: daily silent update check (notifies only),
         // and coming back from the install-permission page
@@ -605,11 +596,8 @@ public class MainActivity extends Activity {
         stateRow.addView(settings);
         box.addView(stateRow);
 
-        // v4.1.5: three metrics share one row at EQUAL width;
-        // the payment cell gets its own full-width row below.
-        // Four cells in one row squeezed "今日外部访问" into a
-        // wrap that overlapped its value and clipped the
-        // payment note (user screenshot 2026-12-30).
+        // Three metrics share one row at EQUAL width; the
+        // server status strip gets its own full-width row below.
         LinearLayout metrics = new LinearLayout(this);
         metrics.setPadding(0, dp(6), 0, 0);
         headSpeed = headerMetric(metrics,
@@ -618,11 +606,11 @@ public class MainActivity extends Activity {
                 DashboardCore.LABEL_HEAD_VISITS, false, 1f);
         headUptime = headerMetric(metrics, "已运行", false, 1f);
         box.addView(metrics);
-        View payCell = buildHeadPayCell();
-        LinearLayout.LayoutParams payLp =
-                (LinearLayout.LayoutParams) payCell.getLayoutParams();
-        payLp.topMargin = dp(8);
-        box.addView(payCell);
+        View serverCell = buildHeadServerCell();
+        LinearLayout.LayoutParams serverLp =
+                (LinearLayout.LayoutParams) serverCell.getLayoutParams();
+        serverLp.topMargin = dp(8);
+        box.addView(serverCell);
         return box;
     }
 
@@ -671,17 +659,9 @@ public class MainActivity extends Activity {
         return value;
     }
 
-    /** v4.1.2 payment status cell at the right of the header
-     *  metrics row: on/off + listener health as the value,
-     *  pending count or today's auto-confirmed amount/count as
-     *  the note (real PayWatch data, refreshed in refreshHeader).
-     *  Whole cell is one tap target into the payment centre.
-     *  Glass plate + theme colours keep it readable in both
-     *  light and dark mode; single-line autosize shrinks a long
-     *  amount instead of truncating it. */
-    private View buildHeadPayCell() {
-        // v4.1.5: full-width horizontal strip, tall enough that
-        // label + state + today's amount all show in full.
+    /** v6.0.0 server status strip under the header metrics:
+     *  running state + public-access state, tap into 服务器. */
+    private View buildHeadServerCell() {
         LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.HORIZONTAL);
         cell.setGravity(Gravity.CENTER_VERTICAL);
@@ -694,46 +674,45 @@ public class MainActivity extends Activity {
         cell.setBackground(UiKit.glass(this, 14));
         cell.setClickable(true);
         cell.setFocusable(true);
-        cell.setContentDescription("收款系统状态，点进收款中心");
-        cell.setOnClickListener(v -> showTab(EasyCore.TAB_PAY));
+        cell.setContentDescription("服务器状态，点进服务器页");
+        cell.setOnClickListener(v -> showTab(EasyCore.TAB_SERVER));
         UiKit.pressable(cell);
-        TextView name = UiKit.label(this,
-                DashboardCore.LABEL_HEAD_PAY, 11, false,
+        TextView name = UiKit.label(this, "服务器", 11, false,
                 UiKit.textMuted(this));
         name.setSingleLine(true);
         name.setEllipsize(null);
         cell.addView(name);
-        headPay = UiKit.label(this, DashboardCore.MISSING, 15, true,
+        headServer = UiKit.label(this, DashboardCore.MISSING, 15, true,
                 UiKit.textMuted(this));
-        headPay.setSingleLine(true);
-        headPay.setEllipsize(null);
+        headServer.setSingleLine(true);
+        headServer.setEllipsize(null);
         LinearLayout.LayoutParams hpLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         hpLp.leftMargin = dp(10);
-        headPay.setLayoutParams(hpLp);
+        headServer.setLayoutParams(hpLp);
         if (Build.VERSION.SDK_INT >= 26) {
-            headPay.setAutoSizeTextTypeUniformWithConfiguration(
+            headServer.setAutoSizeTextTypeUniformWithConfiguration(
                     12, 15, 1,
                     android.util.TypedValue.COMPLEX_UNIT_SP);
         }
-        cell.addView(headPay);
-        headPayNote = UiKit.label(this, "", 11, false,
+        cell.addView(headServer);
+        headServerNote = UiKit.label(this, "", 11, false,
                 UiKit.textMuted(this));
-        headPayNote.setSingleLine(true);
-        headPayNote.setEllipsize(null);
-        headPayNote.setGravity(Gravity.END);
+        headServerNote.setSingleLine(true);
+        headServerNote.setEllipsize(null);
+        headServerNote.setGravity(Gravity.END);
         LinearLayout.LayoutParams hnLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         hnLp.leftMargin = dp(10);
-        headPayNote.setLayoutParams(hnLp);
-        headPayNote.setFontFeatureSettings("tnum");
+        headServerNote.setLayoutParams(hnLp);
+        headServerNote.setFontFeatureSettings("tnum");
         if (Build.VERSION.SDK_INT >= 26) {
-            headPayNote.setAutoSizeTextTypeUniformWithConfiguration(
+            headServerNote.setAutoSizeTextTypeUniformWithConfiguration(
                     9, 11, 1,
                     android.util.TypedValue.COMPLEX_UNIT_SP);
         }
-        cell.addView(headPayNote);
+        cell.addView(headServerNote);
         return cell;
     }
 
@@ -765,43 +744,19 @@ public class MainActivity extends Activity {
         UiKit.setTextIfChanged(headUptime, running
                 ? DashboardCore.formatUptimeSec(ServerService.uptimeMs() / 1000)
                 : DashboardCore.MISSING);
-        refreshHeadPay();
+        refreshHeadServer(running, online);
     }
 
-    /** v4.1.2: payment cell from real PayWatch state/statistics.
-     *  Throttled to 5s because payStats reads the outbox file;
-     *  the 1s header ticker must not do file IO every second. */
-    private void refreshHeadPay() {
-        if (headPay == null) return;
-        long now = System.currentTimeMillis();
-        if (headPayAt != 0 && now - headPayAt < 5000) return;
-        headPayAt = now;
-        try {
-            boolean enabled = PayWatch.enabled(this);
-            boolean access = PayWatch.notificationAccessGranted(this);
-            boolean connected = PayWatch.listenerConnected();
-            com.phoneserver.app.core.PayQrCore.Today today =
-                    PayWatch.todaySummary(this);
-            com.phoneserver.app.core.PayOutboxCore.Stats stats =
-                    PayWatch.payStats(this);
-            int pending = stats.waiting + stats.manual + stats.failed;
-            UiKit.setTextIfChanged(headPay,
-                    DashboardCore.headPayStateText(enabled, access,
-                            connected));
-            headPay.setTextColor(!enabled ? UiKit.textMuted(this)
-                    : (access && connected ? UiKit.success(this)
-                            : UiKit.warning(this)));
-            UiKit.setTextIfChanged(headPayNote,
-                    DashboardCore.headPayNoteText(today.cents,
-                            today.count, pending));
-            headPayNote.setTextColor(pending > 0
-                    ? UiKit.warning(this) : UiKit.textMuted(this));
-        } catch (Exception ignored) {
-            // Never invent a payment state: say it is unreadable.
-            UiKit.setTextIfChanged(headPay, "暂不可用");
-            headPay.setTextColor(UiKit.textMuted(this));
-            UiKit.setTextIfChanged(headPayNote, "");
-        }
+    private void refreshHeadServer(boolean running, boolean online) {
+        if (headServer == null) return;
+        UiKit.setTextIfChanged(headServer,
+                running ? "运行中" : "已停止");
+        headServer.setTextColor(running ? UiKit.success(this)
+                : UiKit.textMuted(this));
+        UiKit.setTextIfChanged(headServerNote, !running ? "点这里启动"
+                : online ? "外网已开" : "外网未开");
+        headServerNote.setTextColor(online ? UiKit.success(this)
+                : UiKit.textMuted(this));
     }
 
     private int dp(int v) { return UiKit.dp(this, v); }
@@ -978,7 +933,6 @@ public class MainActivity extends Activity {
                 });
                 panels[5].addView(toolsUi.build());
                 break;
-            case EasyCore.TAB_PAY: buildPayPanel(panels[idx]); break;
             case EasyCore.PANEL_MONITOR_OVERVIEW:
                 buildMonitorPanel(panels[idx]); break;
             case EasyCore.PANEL_AI_WORKSPACE:
@@ -1010,7 +964,7 @@ public class MainActivity extends Activity {
                                         .SubTabCore.SITES_BACKUP);
                     }
                     @Override public void ai() {
-                        showSubPage(EasyCore.PANEL_AI_WORKSPACE);
+                        showTab(EasyCore.TAB_AI);
                     }
                 });
                 capabilityUi.build(panels[idx]);
@@ -1033,7 +987,7 @@ public class MainActivity extends Activity {
                         + e);
             } catch (Throwable ignored) { }
             UiKit.toast(this, "这个页面打开时出了点问题，"
-                    + "已记在监控→监控记录。再点一次试试，"
+                    + "已记在服务器→运行记录。再点一次试试，"
                     + "还不行把记录截图发我。");
         }
     }
@@ -1183,10 +1137,10 @@ public class MainActivity extends Activity {
     private void registerPanelSubTabs(int idx) {
         switch (idx) {
             case EasyCore.TAB_HOME:
-                // v4.1 workbench: hero/upload/wizard/quick/cockpit/
-                // sites/pay/AI | address/check | guide/setup
+                // Workbench: hero/upload/wizard/quick/cockpit/
+                // sites/AI | address/check | guide/setup
                 groupChildren(idx, panels[idx], new int[]{
-                        0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 1}, 0);
+                        0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 1}, 0);
                 break;
             case EasyCore.TAB_MY_SITES:
                 registerSubTabView(idx,
@@ -1212,14 +1166,12 @@ public class MainActivity extends Activity {
                 if (panels[idx].getChildCount() > 0
                         && panels[idx].getChildAt(0)
                                 instanceof LinearLayout) {
-                    // Old tools cards: maria/php/java/engine and
+                    // Server cards: maria/php/java/engine and
                     // multi-site -> runtime; ftp/editor/composer/
-                    // mail/web -> files; the old payment card now
-                    // lives under 概览 as a shortcut (full payment
-                    // page is its own bottom tab).
+                    // mail/web -> files.
                     groupChildren(idx,
                             (LinearLayout) panels[idx].getChildAt(0),
-                            new int[]{1, 1, 1, 1, 2, 2, 2, 2, 2, 0, 1},
+                            new int[]{1, 1, 1, 1, 2, 2, 2, 2, 2, 1},
                             2);
                 }
                 break;
@@ -1289,8 +1241,6 @@ public class MainActivity extends Activity {
             if (panelBuilt[1]) { refreshSiteList(); loadSiteSettingsIntoUi(); }
             if (databaseUi != null) databaseUi.refresh();
             if (domainUi != null) domainUi.refresh();
-        } else if (idx == EasyCore.TAB_PAY) {
-            refreshPayPage();
         } else if (idx == EasyCore.TAB_MONITOR) {
             if (toolsUi != null) toolsUi.refresh();
             refreshMonitorPage();
@@ -1347,9 +1297,8 @@ public class MainActivity extends Activity {
     private void goTarget(String target) {
         if (target == null) return;
         switch (target) {
-            case "pay": showTab(EasyCore.TAB_PAY); break;
             case "ai":
-                showSubPage(EasyCore.PANEL_AI_WORKSPACE); break;
+                showTab(EasyCore.TAB_AI); break;
             case "capability":
                 showSubPage(EasyCore.PANEL_CAPABILITY); break;
             case "sites": showTab(EasyCore.TAB_MY_SITES); break;
@@ -1411,10 +1360,10 @@ public class MainActivity extends Activity {
         if (page == null || page.isEmpty()) return;
         intent.removeExtra("open_page");
         switch (page) {
-            case "pay": showTab(EasyCore.TAB_PAY); break;
-            case "monitor": showTab(EasyCore.TAB_MONITOR); break;
+            case "server": case "monitor":
+                showTab(EasyCore.TAB_SERVER); break;
             case "ai":
-                showSubPage(EasyCore.PANEL_AI_WORKSPACE); break;
+                showTab(EasyCore.TAB_AI); break;
             case "capability":
                 showSubPage(EasyCore.PANEL_CAPABILITY); break;
             case "search":
@@ -1441,7 +1390,7 @@ public class MainActivity extends Activity {
         if (navItemsRow == null) return;
         navItemsRow.removeAllViews();
         int[] icons = {UiKit.ICON_GRID, UiKit.ICON_GLOBE,
-                UiKit.ICON_WALLET, UiKit.ICON_ACTIVITY,
+                UiKit.ICON_SERVER, UiKit.ICON_SPARK,
                 UiKit.ICON_USER};
         for (int i = 0; i < EasyCore.NAV_TABS.length; i++) {
             int idx = EasyCore.NAV_TABS[i];
@@ -1611,7 +1560,6 @@ public class MainActivity extends Activity {
         buildQuickGrid(root);
         buildDashboard(root);
         buildSitesOverview(root);
-        buildPayOverview(root);
         buildAiOverview(root);
 
         easyAddressCard = UiKit.card(this, root, "网站网址");
@@ -1698,30 +1646,6 @@ public class MainActivity extends Activity {
         card.addView(row);
     }
 
-    /** Payment overview: today + channels + anomalies; the whole
-        card jumps to the payment page. */
-    private void buildPayOverview(LinearLayout root) {
-        LinearLayout card = UiKit.card(this, root, "收款经营");
-        payOverviewText = UiKit.label(this, "", 14, false,
-                UiKit.textPrimary(this));
-        payOverviewText.setPadding(0, dp(8), 0, 0);
-        card.addView(payOverviewText);
-        easyPayWatchText = UiKit.label(this, PayWatchUi.summary(this),
-                13, false, UiKit.textMuted(this));
-        easyPayWatchText.setPadding(0, dp(6), 0, 0);
-        card.addView(easyPayWatchText);
-        LinearLayout row = UiKit.row(this);
-        Button goBtn = UiKit.smallButton(this, "进入收款页");
-        goBtn.setOnClickListener(v -> showTab(EasyCore.TAB_PAY));
-        Button centreBtn = UiKit.smallButton(this, "收款中心");
-        centreBtn.setOnClickListener(v -> PayWatchUi.show(this));
-        row.addView(goBtn);
-        row.addView(centreBtn);
-        card.addView(row);
-        card.setClickable(true);
-        card.setOnClickListener(v -> showTab(EasyCore.TAB_PAY));
-    }
-
     /** AI butler entry card: last check time/state, opens the
         read-only butler. */
     private void buildAiOverview(LinearLayout root) {
@@ -1743,7 +1667,7 @@ public class MainActivity extends Activity {
         card.addView(line);
         Button autoBtn = UiKit.bigButton(this,
                 com.phoneserver.app.core.AutoShopCore.ENTRY_LABEL
-                        + "（上传源码+收款码，其余管家自己做）",
+                        + "（上传源码，其余管家自己做）",
                 Color.parseColor("#00897B"));
         autoBtn.setSingleLine(false);
         autoBtn.setOnClickListener(v -> AutoShopUi.start(this));
@@ -1752,10 +1676,10 @@ public class MainActivity extends Activity {
         openBtn.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        openBtn.setOnClickListener(v -> showSubPage(EasyCore.PANEL_AI_WORKSPACE));
+        openBtn.setOnClickListener(v -> showTab(EasyCore.TAB_AI));
         card.addView(openBtn);
         card.setClickable(true);
-        card.setOnClickListener(v -> showSubPage(EasyCore.PANEL_AI_WORKSPACE));
+        card.setOnClickListener(v -> showTab(EasyCore.TAB_AI));
     }
 
     // ---- v4.1 data cockpit -------------------------------------------
@@ -1763,7 +1687,7 @@ public class MainActivity extends Activity {
     private void buildDashboard(LinearLayout root) {
         LinearLayout card = UiKit.card(this, root, "服务器工作台");
         String[] names = {"今日外部访问", "累计外部访问",
-                "今日收款金额", "今日收款笔数",
+                "运行状态", "已运行",
                 "网站数", "本应用 CPU",
                 "整机内存占用", "手机剩余空间",
                 "网络", "公网状态",
@@ -1818,17 +1742,16 @@ public class MainActivity extends Activity {
         }
         dashSpeedNote = dashNotes[10];
         dashVisitNote = dashNotes[0];
-        // Clear entries: payment page, monitor records, AI butler.
         LinearLayout entryRow = UiKit.row(this);
-        Button payEntryBtn = UiKit.smallButton(this, "收款中心");
-        payEntryBtn.setOnClickListener(v -> showTab(EasyCore.TAB_PAY));
-        Button monitorEntryBtn = UiKit.smallButton(this, "监控记录");
+        Button serverEntryBtn = UiKit.smallButton(this, "服务器");
+        serverEntryBtn.setOnClickListener(v -> showTab(EasyCore.TAB_SERVER));
+        Button monitorEntryBtn = UiKit.smallButton(this, "运行记录");
         monitorEntryBtn.setOnClickListener(v -> showTabSub(
                 EasyCore.TAB_MONITOR,
                 com.phoneserver.app.core.SubTabCore.MONITOR_LOGS));
         Button aiEntryBtn = UiKit.smallButton(this, "AI 智能管家");
-        aiEntryBtn.setOnClickListener(v -> showSubPage(EasyCore.PANEL_AI_WORKSPACE));
-        entryRow.addView(payEntryBtn);
+        aiEntryBtn.setOnClickListener(v -> showTab(EasyCore.TAB_AI));
+        entryRow.addView(serverEntryBtn);
         entryRow.addView(monitorEntryBtn);
         entryRow.addView(aiEntryBtn);
         card.addView(entryRow);
@@ -1854,19 +1777,19 @@ public class MainActivity extends Activity {
         // collapsible glass groups; every cell opens the thing
         // itself. Order inside groups follows daily use:
         // 上传源码 / 启动停止 / 打开网站 / 外网 / 进入后台 /
-        // 复制网址 / 发给别人 / 收款 / 备份恢复 / 开店向导 /
+        // 复制网址 / 发给别人 / AI管家 / 备份恢复 / 新手向导 /
         // 检查更新 / 打不开检查.
         LinearLayout card = UiKit.card(this, root, "快捷操作");
-        String[] groupNames = {"常用", "经营", "维护"};
+        String[] groupNames = {"常用", "网站", "维护"};
         String[][] labels = {
                 {"上传源码", "启动网站", "打开网站", "开外网"},
-                {"进入后台", "复制网址", "发给别人", "收款中心"},
-                {"备份恢复", "开店向导", "检查更新", "打不开检查"}};
+                {"进入后台", "复制网址", "发给别人", "AI管家"},
+                {"备份恢复", "新手向导", "检查更新", "打不开检查"}};
         int[][] icons = {
                 {UiKit.ICON_UPLOAD, UiKit.ICON_PLAY,
                         UiKit.ICON_EXTERNAL, UiKit.ICON_WIFI},
                 {UiKit.ICON_GLOBE, UiKit.ICON_COPY,
-                        UiKit.ICON_SHARE, UiKit.ICON_WALLET},
+                        UiKit.ICON_SHARE, UiKit.ICON_SPARK},
                 {UiKit.ICON_SHIELD, UiKit.ICON_CHECK,
                         UiKit.ICON_REFRESH, UiKit.ICON_ACTIVITY}};
         final int[][] actions = {{1, 0, 8, 9}, {2, 3, 10, 4},
@@ -1949,8 +1872,8 @@ public class MainActivity extends Activity {
 
     /**
      * v2.10: every quick button opens the thing itself, never just
-     * a tab the user then has to search. 收款 pops the payment
-     * dialog, 检查更新 runs the check, no-site cases open the file
+     * a tab the user then has to search. 检查更新 runs the
+     * check, no-site cases open the file
      * picker instead of only toasting.
      */
     private void quickAction(int action) {
@@ -1976,7 +1899,7 @@ public class MainActivity extends Activity {
                 }
                 break;
             case 3: copyEasyAddress(); break;
-            case 4: showTab(EasyCore.TAB_PAY); break;
+            case 4: showTab(EasyCore.TAB_AI); break;
             case 5:
                 if (site == null) {
                     UiKit.toast(this, "还没有网站，先选你的源码 zip。");
@@ -2015,13 +1938,14 @@ public class MainActivity extends Activity {
                                             + " 次（不算在内）"
                                     : ""));
         }
-        com.phoneserver.app.core.PayQrCore.Today today =
-                PayWatch.todaySummary(this);
         UiKit.setTextIfChanged(dashValues[2],
-                DashboardCore.formatMoneyCents(today.cents));
-        UiKit.setTextIfChanged(dashValues[3], today.count + " 笔");
-        UiKit.setTextIfChanged(dashNotes[2], "自动确认到账");
-        UiKit.setTextIfChanged(dashNotes[3], "自动确认到账");
+                running ? "运行中" : "已停止");
+        UiKit.setTextIfChanged(dashValues[3], running
+                ? DashboardCore.formatUptimeSec(
+                        ServerService.uptimeMs() / 1000) : "—");
+        UiKit.setTextIfChanged(dashNotes[2],
+                site == null ? "还没有网站" : "当前「" + site.name + "」");
+        UiKit.setTextIfChanged(dashNotes[3], running ? "" : "点启动网站");
         long latency = ServerService.tunnelState()
                 == ServerService.TunnelState.ON
                 ? ServerService.tunnelLatencyMs() : -1;
@@ -2064,18 +1988,17 @@ public class MainActivity extends Activity {
         UiKit.setTextIfChanged(dashNotes[9],
                 publicNote == null ? "" : publicNote);
         UiKit.setTextIfChanged(dashSiteText, site == null
-                ? "还没有网站，上传源码 zip 就能开店。"
+                ? "还没有网站，上传源码 zip 就能上线。"
                 : "当前网站「" + site.name + "」"
                         + (running ? " · 已运行 "
                                 + DashboardCore.formatUptimeSec(
                                         ServerService.uptimeMs() / 1000)
                                 : " · 已停止"));
         UiKit.setTextIfChanged(dashSummaryText,
-                DashboardCore.todaySummary(
-                        visitsToday, today.cents, latency));
+                DashboardCore.todaySummary(visitsToday, latency));
         if (tickCount % 5 == 0 || sitesOverviewText != null
                 && sitesOverviewText.getText().length() == 0) {
-            refreshWorkbenchExtras(site, today);
+            refreshWorkbenchExtras(site);
         }
         // Slow metrics at most every 15s, off the scroll path.
         long now = System.currentTimeMillis();
@@ -2139,10 +2062,9 @@ public class MainActivity extends Activity {
         applySlowDash();
     }
 
-    /** Sites / payment / AI overview cards (real data, throttled
+    /** Sites / AI overview cards (real data, throttled
         by the caller because they touch files). */
-    private void refreshWorkbenchExtras(SiteStore.Site site,
-            com.phoneserver.app.core.PayQrCore.Today today) {
+    private void refreshWorkbenchExtras(SiteStore.Site site) {
         try {
             java.util.List<SiteStore.Site> sites = store.listSites();
             int total = sites.size();
@@ -2159,7 +2081,7 @@ public class MainActivity extends Activity {
                     ? "还没有当前网站" : "当前「" + site.name + "」");
             if (sitesOverviewText != null) {
                 UiKit.setTextIfChanged(sitesOverviewText, total == 0
-                        ? "还没有网站。上传源码 zip 就能开店。"
+                        ? "还没有网站。上传源码 zip 就能上线。"
                         : "共 " + total + " 个 · 运行 " + runningCount
                                 + " · 停止 " + stopped
                                 + " · 异常 " + abnormal
@@ -2172,42 +2094,6 @@ public class MainActivity extends Activity {
             if (sitesOverviewText != null) {
                 UiKit.setTextIfChanged(sitesOverviewText,
                         "网站列表暂时读不到，稍后再看。");
-            }
-        }
-        try {
-            com.phoneserver.app.core.PayOutboxCore.Stats stats =
-                    PayWatch.payStats(this);
-            String split;
-            if (today.channelSplitComplete() || today.count == 0) {
-                split = "微信 "
-                        + DashboardCore.formatMoneyCents(
-                                today.wechatCents)
-                        + " · " + today.wechatCount + " 笔"
-                        + "　支付宝 "
-                        + DashboardCore.formatMoneyCents(
-                                today.alipayCents)
-                        + " · " + today.alipayCount + " 笔";
-            } else {
-                split = "微信 / 支付宝分开的数暂时不可用";
-            }
-            if (payOverviewText != null) {
-                UiKit.setTextIfChanged(payOverviewText,
-                        "今日 " + DashboardCore.formatMoneyCents(
-                                today.cents)
-                                + " · " + today.count + " 笔"
-                                + "\n" + split
-                                + "\n待匹配 " + stats.waiting
-                                + " · 待人工 " + stats.manual
-                                + " · 回调失败 " + stats.failed);
-            }
-            if (easyPayWatchText != null) {
-                UiKit.setTextIfChanged(easyPayWatchText,
-                        PayWatchUi.summary(this));
-            }
-        } catch (Exception ignored) {
-            if (payOverviewText != null) {
-                UiKit.setTextIfChanged(payOverviewText,
-                        "收款数据暂时读不到，稍后再看。");
             }
         }
         if (aiOverviewText != null) {
@@ -3207,10 +3093,6 @@ public class MainActivity extends Activity {
     /** Home card one-liner: where the current site's data lives.
         Loaded off the main thread, at most every 15 seconds. */
     private void loadEasyDbSummary(SiteStore.Site site) {
-        if (easyPayWatchText != null) {
-            UiKit.setTextIfChanged(easyPayWatchText,
-                    PayWatchUi.summary(this));
-        }
         if (easyDbSummaryText == null) return;
         if (site == null) {
             UiKit.setTextIfChanged(easyDbSummaryText,
@@ -3587,7 +3469,7 @@ public class MainActivity extends Activity {
                 "默认关，打开直接进工作台。开启后打开 APP 要输密码，"
                         + "防别人乱动；它不是云账号，换手机不会自动"
                         + "跟过去，换手机用下面的「换手机搬家」。"
-                        + "锁住时正在运行的网站和收款提醒照常工作。",
+                        + "锁住时正在运行的网站照常工作。",
                 13, false, UiKit.textMuted(this));
         note.setPadding(0, dp(8), 0, 0);
         note.setLineSpacing(0, 1.4f);
@@ -3777,11 +3659,11 @@ public class MainActivity extends Activity {
         UiKit.riskHelp(this, card, "move-pack",
                 "搬家包里有全部数据，像保管密码一样保管它。",
                 com.phoneserver.app.core.PhoneMoveCore.intro()
-                        + "包里有全部网站文件、数据库、收款码、"
+                        + "包里有全部网站文件、数据库、"
                         + "全部设置，还有固定网址配置和 Cloudflare "
-                        + "令牌、收款密钥、后台自动登录、数据库"
+                        + "令牌、后台自动登录、数据库"
                         + "连接等全部密码密钥，新手机导入后不用"
-                        + "重新填，固定网址自动同步、收款监听"
+                        + "重新填，固定网址自动同步"
                         + "自动恢复。设了搬家密码，密钥就随整包"
                         + "加密（AES-GCM），导入输密码解密；"
                         + "不设密码密钥是明文，打包前会明确警告"
@@ -4149,7 +4031,7 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), 0);
         TextView note = UiKit.label(this,
-                "把全部网站、数据库、收款码、固定网址和令牌、收款"
+                "把全部网站、数据库、固定网址和令牌、"
                         + "密钥、后台自动登录和全部设置打成一个"
                         + "搬家包，新手机导入后不用重新填。强烈建议"
                         + "设搬家密码：密钥会随整包加密，导入时输"
@@ -4456,10 +4338,6 @@ public class MainActivity extends Activity {
                                     + "\n数据约 "
                                     + HttpServerCore.humanSize(
                                             out.restoredBytes)
-                                    + (out.payQrFiles > 0
-                                            ? "，收款码 " + out.payQrFiles
-                                                    + " 张已恢复"
-                                            : "")
                                     + (out.checksumVerified
                                             ? "，校验和核对通过"
                                             : "（旧版搬家包，没有校验和）")
@@ -4468,8 +4346,7 @@ public class MainActivity extends Activity {
                                             : "\n" + out.mariaNote)
                                     + (out.packHasSecrets
                                             ? "\n\n固定网址配置、Cloudflare "
-                                                    + "令牌、收款码和"
-                                                    + "收款密钥、后台自动"
+                                                    + "令牌、后台自动"
                                                     + "登录、数据库连接和"
                                                     + "全部设置都已恢复（"
                                                     + out.secretsRestored
@@ -4479,16 +4356,14 @@ public class MainActivity extends Activity {
                                                     + "没有密码密钥："
                                                     + "数据库连接、固定"
                                                     + "网址令牌、后台自动"
-                                                    + "登录、收款密钥"
-                                                    + "需要重新填一次。")
+                                                    + "登录需要重新填一次。")
                                     + (out.autoNote.isEmpty() ? ""
                                             : "\n" + out.autoNote)
                                     + "\n\n还要在这台手机上重新打开的"
                                     + "（系统开关，搬不过来）："
-                                    + "\n· 通知使用权、微信/支付宝到账通知、"
-                                    + "电池优化、自启动（到收款页按提示"
-                                    + "打开）"
-                                    + "\n· 商城后台登录（用原来的账号密码，"
+                                    + "\n· 电池优化、自启动、通知"
+                                    + "（到「我的」稳定运行检查里打开）"
+                                    + "\n· 网站后台登录（用原来的账号密码，"
                                     + "自动登录已恢复的话不用输）")
                             .setPositiveButton("知道了", null)
                             .show();
@@ -4836,8 +4711,8 @@ public class MainActivity extends Activity {
         TextView widgetNote = UiKit.label(this,
                 "桌面小组件：长按桌面空白处添加小组件，选"
                         + "「手机服务器状态」，能看服务器在线、"
-                        + "当前网站和收款监听状态；长按 APP 图标"
-                        + "有收款/AI/监控/搜索快捷方式。",
+                        + "当前网站状态；长按 APP 图标"
+                        + "有 AI管家/服务器/搜索快捷方式。",
                 12.5f, false, UiKit.textMuted(this));
         widgetNote.setSingleLine(false);
         widgetNote.setPadding(0, dp(10), 0, 0);
@@ -4873,7 +4748,7 @@ public class MainActivity extends Activity {
         Button replayBtn = UiKit.smallButton(this, "再看一遍新手引导");
         replayBtn.setOnClickListener(v -> showOnboarding());
         guideCard.addView(replayBtn);
-        Button shopGuideBtn = UiKit.smallButton(this, "新手开店向导");
+        Button shopGuideBtn = UiKit.smallButton(this, "新手新手向导");
         shopGuideBtn.setOnClickListener(v -> openGuide());
         guideCard.addView(shopGuideBtn);
 
@@ -4912,8 +4787,8 @@ public class MainActivity extends Activity {
         TextView advText = UiKit.label(this,
                 "网址后面的数字、访问密码、开机自启、PHP 调试这些"
                         + "一般不用改的设置在这里。网站自己的设置、"
-                        + "数据库、固定网址在「网站」页；收款、传文件、"
-                        + "收款在「收款」页，传文件、改代码在「监控」页。",
+                        + "数据库、固定网址在「网站」页；传文件、"
+                        + "改代码、运行环境在「服务器」页。",
                 14, false, UiKit.textMuted(this));
         advText.setPadding(0, dp(10), 0, 0);
         advCard.addView(advText);
@@ -5100,8 +4975,6 @@ public class MainActivity extends Activity {
                 getSystemService(android.app.NotificationManager.class);
         if (nm != null && !nm.areNotificationsEnabled()) notif = false;
         done[SetupCore.Item.NOTIFICATION.ordinal()] = notif;
-        done[SetupCore.Item.PAY_LISTENER.ordinal()] =
-                PayWatch.notificationAccessGranted(this);
         done[SetupCore.Item.AUTOSTART.ordinal()] =
                 AppState.safeBoolean(this, "setup_autostart_done", false);
         done[SetupCore.Item.WAKE_WIFI.ordinal()] =
@@ -5179,9 +5052,6 @@ public class MainActivity extends Activity {
     }
 
     private String heartbeatLine() {
-        boolean listening = PayWatch.enabled(this)
-                && PayWatch.notificationAccessGranted(this);
-        String pay = listening ? "收款监听正常" : "收款监听未开启";
         String health = ServerService.isRunning()
                 ? "网站运行中" : "网站未启动";
         long lat = ServerService.tunnelLatencyMs();
@@ -5189,7 +5059,7 @@ public class MainActivity extends Activity {
                 && lat >= 0) {
             health += "，别人打开延迟约 " + lat + " 毫秒";
         }
-        return "心跳：" + health + "；" + pay + "。";
+        return "心跳：" + health + "。";
     }
 
     private void markSetupDone(SetupCore.Item item) {
@@ -5219,12 +5089,6 @@ public class MainActivity extends Activity {
                                 .putExtra(Settings.EXTRA_APP_PACKAGE,
                                         getPackageName()));
                     }
-                    return;
-                case PAY_LISTENER:
-                    startActivity(new Intent(
-                            Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-                    UiKit.toast(this, "找到「手机服务器」，打开它的通知使用权，"
-                            + "这样到账了才能自动确认。");
                     return;
                 case AUTOSTART:
                     openAutostartSettings();
@@ -5305,7 +5169,7 @@ public class MainActivity extends Activity {
         if (AppState.safeBoolean(this, key, false)) return;
         AppState.prefs(this).edit().putBoolean(key, true).apply();
         StringBuilder msg = new StringBuilder(
-                "有几项没开好，网站可能被系统关掉，或者收不到到账：\n");
+                "有几项没开好，网站可能被系统关掉：\n");
         for (SetupCore.Item item : SetupCore.Item.values()) {
             if (!done[item.ordinal()]) {
                 msg.append("\n· ").append(item.title);
@@ -5333,8 +5197,6 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), dp(4));
         String[][] rows = {
-                {"收款到账通知（建议一直开）", Notify.KEY_NOTIFY_PAY},
-                {"新订单通知", Notify.KEY_NOTIFY_ORDER},
                 {"网址变化通知", Notify.KEY_NOTIFY_CHANNEL},
                 {"系统提醒通知", Notify.KEY_NOTIFY_SYSTEM},
         };
@@ -5366,19 +5228,19 @@ public class MainActivity extends Activity {
     // progress is saved so leaving and coming back resumes.
 
     private void buildGuideCard(LinearLayout root) {
-        LinearLayout card = UiKit.card(this, root, "新手开店向导");
+        LinearLayout card = UiKit.card(this, root, "新手新手向导");
         guideEntryText = UiKit.label(this, "", 14, false,
                 UiKit.textMuted(this));
         guideEntryText.setPadding(0, dp(10), 0, 0);
         card.addView(guideEntryText);
         Button autoBtn = UiKit.bigButton(this,
                 com.phoneserver.app.core.AutoShopCore.ENTRY_LABEL
-                        + "（上传源码+收款码，其余管家自己做）",
+                        + "（上传源码，其余管家自己做）",
                 Color.parseColor("#00897B"));
         autoBtn.setSingleLine(false);
         autoBtn.setOnClickListener(v -> AutoShopUi.start(this));
         card.addView(autoBtn);
-        Button openBtn = UiKit.bigButton(this, "开始开店向导",
+        Button openBtn = UiKit.bigButton(this, "开始新手向导",
                 Color.parseColor("#1565C0"));
         openBtn.setOnClickListener(v -> openGuide());
         card.addView(openBtn);
@@ -5391,15 +5253,15 @@ public class MainActivity extends Activity {
         GuideCore.Facts f = guideFacts();
         String text;
         if (st.finished) {
-            text = "已走完一遍。网站、网址、后台、收款、备份"
+            text = "已走完一遍。网站、网址、后台、备份"
                     + "都配好了；想再检查一遍随时点开。";
         } else if (st.settledCount(f) > 0 || st.index > 0) {
             text = "上次走到一半，已保存进度（"
                     + st.progressText(f) + "）。点开接着走，"
                     + "做好的会自动跳过。";
         } else {
-            text = "共 12 步，每步只做一件事：源码、网址、启动、"
-                    + "必要设置、对外打开、后台、收款、备份。"
+            text = "每步只做一件事：源码、网址、启动、"
+                    + "必要设置、对外打开、后台、备份。"
                     + "一步一步来，不用自己找设置。";
         }
         UiKit.setTextIfChanged(guideEntryText, text);
@@ -5412,10 +5274,10 @@ public class MainActivity extends Activity {
         AppState.prefs(this).edit()
                 .putBoolean("guide_prompted", true).apply();
         new AlertDialog.Builder(this)
-                .setTitle("新手开店向导")
-                .setMessage("共 12 步，每步只做一件事：有没有源码、"
+                .setTitle("新手新手向导")
+                .setMessage("每步只做一件事：有没有源码、"
                         + "有没有网址名字、启动、必要设置、"
-                        + "让别人打开、进后台、收款码、备份。\n\n"
+                        + "让别人打开、进后台、备份。\n\n"
                         + "做好的会自动跳过，中途退出下次接着走。")
                 .setPositiveButton("现在开始", (d, w) -> openGuide())
                 .setNegativeButton("以后再说", null)
@@ -5452,12 +5314,6 @@ public class MainActivity extends Activity {
         f.publicOn = ServerService.tunnelState()
                 == ServerService.TunnelState.ON;
         f.adminReady = hasAdminCreds(site);
-        f.hasQr = PayWatch.hasQr(this,
-                com.phoneserver.app.core.PayQrCore.CHANNEL_WECHAT)
-                || PayWatch.hasQr(this,
-                        com.phoneserver.app.core.PayQrCore.CHANNEL_ALIPAY);
-        f.payEnabled = PayWatch.enabled(this)
-                && PayWatch.notificationAccessGranted(this);
         f.hasBackup = site != null
                 && store.latestSnapshot(site.id) != null;
         return f;
@@ -5485,7 +5341,7 @@ public class MainActivity extends Activity {
                 .create();
         guideDialog.setOnCancelListener(d -> {
             saveGuideState();
-            UiKit.toast(this, "进度已保存，下次点「新手开店向导」接着走。");
+            UiKit.toast(this, "进度已保存，下次点「新手新手向导」接着走。");
         });
         guideDialog.show();
         renderGuideIntro(box, 3);
@@ -5669,7 +5525,7 @@ public class MainActivity extends Activity {
         exitBtn.setOnClickListener(v -> {
             saveGuideState();
             guideDialog.dismiss();
-            UiKit.toast(this, "进度已保存，下次点「新手开店向导」接着走。");
+            UiKit.toast(this, "进度已保存，下次点「新手新手向导」接着走。");
         });
         navRow.addView(exitBtn);
         box.addView(navRow);
@@ -5682,13 +5538,6 @@ public class MainActivity extends Activity {
                     return "网址已生成：" + ServerService.tunnelUrl()
                             + "\n复制发给别人，对方用浏览器就能打开。"
                             + "手机要一直开机、联网。";
-                }
-                return step.body;
-            case PAY_QR:
-                if (f.hasQr && !f.payEnabled) {
-                    return "收款码已上传。再打开自动确认："
-                            + "点下面按钮进收款中心，打开监听开关，"
-                            + "并确认通知使用权已开。";
                 }
                 return step.body;
             default:
@@ -5714,13 +5563,13 @@ public class MainActivity extends Activity {
                 guideDialog.dismiss();
                 pickZip(null);
                 UiKit.toast(this, "选好源码 zip 放进来后，"
-                        + "回工作台点「新手开店向导」接着走。");
+                        + "回工作台点「新手新手向导」接着走。");
                 break;
             case DOMAIN:
                 guideDialog.dismiss();
                 goAdvanced(3);
                 UiKit.toast(this, "在这里配固定网址。配好后回工作台，"
-                        + "点「新手开店向导」接着走。");
+                        + "点「新手新手向导」接着走。");
                 break;
             case START:
                 if (ServerService.isRunning()) {
@@ -5738,7 +5587,6 @@ public class MainActivity extends Activity {
                 break;
             case SETUP_BATTERY:
             case SETUP_NOTIFICATION:
-            case SETUP_PAY_LISTENER:
             case SETUP_AUTOSTART:
             case SETUP_WAKE:
                 openSetupItem(step.setupItem());
@@ -5778,17 +5626,10 @@ public class MainActivity extends Activity {
                     guideDialog.dismiss();
                     openSiteAdmin(site);
                     UiKit.toast(this, "看完后台回来，"
-                            + "点「新手开店向导」接着走。");
+                            + "点「新手新手向导」接着走。");
                 }
                 break;
             }
-            case PAY_QR:
-                guideDialog.dismiss();
-                PayWatchUi.show(this);
-                UiKit.toast(this, "上传微信 / 支付宝收款码，"
-                        + "打开自动确认，保存后自动同步到商城。"
-                        + "回来点「新手开店向导」接着走。");
-                break;
             case BACKUP: {
                 SiteStore.Site site = currentSiteCached();
                 if (site == null) {
@@ -5797,7 +5638,7 @@ public class MainActivity extends Activity {
                     guideDialog.dismiss();
                     showBackupDialog(site);
                     UiKit.toast(this, "导出整站备份存好后，"
-                            + "回来点「新手开店向导」看汇总。");
+                            + "回来点「新手新手向导」看汇总。");
                 }
                 break;
             }
@@ -5835,19 +5676,6 @@ public class MainActivity extends Activity {
                             guideAdvanceIfSettled();
                         }
                     });
-                }
-                break;
-            }
-            case PAY_QR: {
-                SiteStore.Site site = currentSiteCached();
-                if (site == null) {
-                    UiKit.toast(this, "还没有网站，先回第一步。");
-                } else {
-                    guideDialog.dismiss();
-                    openSiteAdmin(site);
-                    UiKit.toast(this, "在后台支付设置里配商户。"
-                            + "配好回来点「新手开店向导」，"
-                            + "这步可以跳过。");
                 }
                 break;
             }
@@ -6287,19 +6115,6 @@ public class MainActivity extends Activity {
         return box;
     }
 
-    // ---- v4.1 stage 2: professional payment page (PayCenterUi)
-    // and monitor page (MonitorCenterUi). The full existing
-    // payment centre / runtime / files / records stay reachable
-    // exactly as before. ------------------------------------------
-    private void buildPayPanel(LinearLayout root) {
-        payCenterUi = new PayCenterUi(this);
-        payCenterUi.build(root);
-    }
-
-    private void refreshPayPage() {
-        if (payCenterUi != null) payCenterUi.refresh();
-    }
-
     private void buildMonitorPanel(LinearLayout root) {
         monitorCenterUi = new MonitorCenterUi(this,
                 new MonitorCenterUi.Nav() {
@@ -6319,7 +6134,7 @@ public class MainActivity extends Activity {
                                 .MONITOR_FILES);
             }
             @Override public void ai() {
-                showSubPage(EasyCore.PANEL_AI_WORKSPACE);
+                showTab(EasyCore.TAB_AI);
             }
             @Override public void capability() {
                 showSubPage(EasyCore.PANEL_CAPABILITY);
@@ -6753,7 +6568,7 @@ public class MainActivity extends Activity {
 
         LinearLayout backupCard = UiKit.card(this, root, "备份 / 换手机恢复");
         UiKit.help(this, backupCard, "sites-backup",
-                "导出当前站点整站备份 zip（含网站文件、上传图片/收款码、"
+                "导出当前站点整站备份 zip（含网站文件、上传图片、"
                 + "活数据库 SQLite/MariaDB SQL、站点设置和表行数清单；"
                 + "不含 Keystore 里的密码和密钥）。导入恢复会先预览"
                 + "站点名/日期/商品用户订单行数，确认后先自动留当前"
@@ -6789,7 +6604,7 @@ public class MainActivity extends Activity {
     }
 
     private void buildLogsPanel(LinearLayout root) {
-        LinearLayout logsCard = UiKit.card(this, root, "监控记录（运行日志）");
+        LinearLayout logsCard = UiKit.card(this, root, "运行记录（运行日志）");
         UiKit.help(this, logsCard, "logs-run",
                 "访问记录、外网开关、错误原因都在这里。Token 和密码不会写进日志。");
         // v2.9.2: the box is as tall as its content. Empty is one
@@ -6832,11 +6647,11 @@ public class MainActivity extends Activity {
         logRow.addView(logToggleBtn);
         logRow.addView(clearLogBtn);
         logsCard.addView(logRow);
-        // v3.7.0 persisted history (访问/收款/通道/探活/备份/
+        // v3.7.0 persisted history (访问/通道/探活/备份/
         // 异常): survives restarts, newest first, grows with
         // content like the log box above.
         TextView historyTitle = UiKit.label(this,
-                "历史事件（访问 / 收款 / 通道 / 探活 / 备份 / 异常）",
+                "历史事件（访问 / 通道 / 探活 / 备份 / 异常）",
                 14, true, UiKit.textPrimary(this));
         historyTitle.setPadding(0, dp(16), 0, 0);
         historyTitle.setSingleLine(false);
@@ -6856,7 +6671,7 @@ public class MainActivity extends Activity {
         Button aiDiagBtn = UiKit.smallButton(this,
                 "AI 智能管家诊断（只读）");
         aiDiagBtn.setSingleLine(false);
-        aiDiagBtn.setOnClickListener(v -> showSubPage(EasyCore.PANEL_AI_WORKSPACE));
+        aiDiagBtn.setOnClickListener(v -> showTab(EasyCore.TAB_AI));
         logsCard.addView(aiDiagBtn);
         // v2.9.2: the old 使用说明 card under the log made this
         // page long even with no records; that copy lives in
@@ -7295,13 +7110,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        // v2.6.1: 收款系统 gallery picks go straight to PayWatchUi,
-        // before the zip/import cancel handling below, so cancelling
-        // a QR pick touches nothing else.
-        if (PayWatchUi.isQrPickRequest(requestCode)) {
-            PayWatchUi.onPickResult(this, requestCode, resultCode, data);
-            return;
-        }
         if (requestCode == REQ_SCAN_MOVE) {
             if (resultCode == RESULT_OK && data != null) {
                 handleLanMoveScanned(data.getStringExtra("payload"));
@@ -7808,7 +7616,7 @@ showTab(EasyCore.TAB_HOME);
         content.setPadding(dp(20), dp(12), dp(20), dp(12));
         File latest = store.latestSnapshot(site.id);
         content.addView(UiKit.label(this,
-                "整站备份包含网站文件、上传的图片和收款码、"
+                "整站备份包含网站文件、上传的图片、"
                         + "用户/订单/商品等全部数据和站点设置。\n"
                         + (latest != null
                                 ? "最近自动备份：" + BackupCore.formatWhen(
@@ -8178,7 +7986,7 @@ showTab(EasyCore.TAB_HOME);
                                         + "的自动备份里选它。\n");
                     }
                     msg.append("APP 加密保存的密码和密钥不在备份里，"
-                            + "后台自动登录、收款系统密钥等需要重新填一次。");
+                            + "后台自动登录等需要重新填一次。");
                     new AlertDialog.Builder(this)
                             .setTitle("恢复完成")
                             .setMessage(msg.toString())
@@ -8225,7 +8033,7 @@ showTab(EasyCore.TAB_HOME);
                 runOnUiThread(() -> {
                     dismissQuietly(progress);
                     if (alive()) UiKit.toast(this, "找数据库时出了点问题，"
-                            + "已记在监控→监控记录。");
+                            + "已记在服务器→运行记录。");
                 });
                 try {
                     AppState.appendLog(this, "找数据库出错（已拦下）："
@@ -8781,7 +8589,7 @@ showTab(EasyCore.TAB_HOME);
                     new AlertDialog.Builder(this)
                             .setTitle("整站备份已导出")
                             .setMessage("「" + site.name + "」的整站备份"
-                                    + "已存好，里面有网站文件、图片/收款码"
+                                    + "已存好，里面有网站文件、图片"
                                     + "和全部数据（用户、订单、商品）。\n\n"
                                     + "请像保管密码一样保管这个文件。"
                                     + "以后恢复：点「备份 / 恢复」→"
@@ -9039,7 +8847,7 @@ showTab(EasyCore.TAB_HOME);
             } catch (Throwable ignored) { }
             runOnUiThread(() -> {
                 if (alive()) UiKit.toast(this,
-                        "自检没跑完，已记在监控→监控记录。"
+                        "自检没跑完，已记在服务器→运行记录。"
                         + "网站本身不受影响。");
             });
           }
@@ -9519,7 +9327,7 @@ showTab(EasyCore.TAB_HOME);
                 if (alive()) {
                     refreshAll();
                     UiKit.toast(this, "删除时出了点问题，"
-                            + "已记在监控→监控记录。先确认网站还在不在，"
+                            + "已记在服务器→运行记录。先确认网站还在不在，"
                             + "自动备份在「我的网站」下面能恢复。");
                 }
             });
@@ -9532,7 +9340,7 @@ showTab(EasyCore.TAB_HOME);
         java.util.List<String> lines = HistoryLog.displayLines(
                 this, 30);
         UiKit.setTextIfChanged(historyText, lines.isEmpty()
-                ? "暂无历史事件（有人访问、收款到账、通道变化后"
+                ? "暂无历史事件（有人访问、通道变化后"
                         + "会记在这里，重启不丢）"
                 : String.join("\n", lines));
     }
