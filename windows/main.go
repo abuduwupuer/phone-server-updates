@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "v2.3.0"
+const version = "v2.4.0"
 
 var (
 	mu       sync.Mutex
