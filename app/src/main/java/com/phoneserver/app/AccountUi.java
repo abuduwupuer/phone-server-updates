@@ -2,7 +2,6 @@ package com.phoneserver.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.graphics.Color;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -10,9 +9,11 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.view.inputmethod.EditorInfo;
 
 import com.phoneserver.app.core.AccountCore;
 import com.phoneserver.app.core.FingerprintCore;
@@ -22,6 +23,11 @@ import com.phoneserver.app.core.FingerprintCore;
  * removed: a single-device account cannot sync to a new phone).
  * Only shown when the user turned the app lock on in 我的.
  * Overlay only: website/notifications/payment keep running.
+ *
+ * v4.2.7: top art is the v4.2.1 launcher icon (cloud + server
+ * + phone + WeChat/Alipay shield) via UiKit.logoView, not the
+ * old hand-drawn cabinet glyph; glass card, fingerprint first,
+ * password fallback, forgot-password as a quiet tertiary action.
  */
 public final class AccountUi {
 
@@ -56,7 +62,8 @@ public final class AccountUi {
         scroll.setVerticalScrollBarEnabled(false);
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(24), dp(48), dp(24), dp(32));
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(20), dp(40), dp(20), dp(28));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -73,28 +80,37 @@ public final class AccountUi {
         });
         overlay.requestApplyInsets();
 
-        // Aurora logo tile, same as header / launcher icon.
-        LinearLayout logo = new LinearLayout(activity);
-        logo.setGravity(Gravity.CENTER);
-        android.graphics.drawable.GradientDrawable logoBg =
-                new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable
-                                .Orientation.TL_BR,
-                        new int[]{0xFF5B4BD6, 0xFF2E6BF0, 0xFF0FB5C9});
-        logoBg.setCornerRadius(dp(16));
-        logo.setBackground(logoBg);
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(
-                dp(64), dp(64));
-        logoLp.gravity = Gravity.CENTER_HORIZONTAL;
+        // v4.2.7: the v4.2.1 launcher art itself (cloud + server
+        // + phone + WeChat/Alipay shield, @mipmap/ic_launcher via
+        // UiKit.logoView) on a glass plate. The old blue tile with
+        // the hand-drawn white cabinet glyph is gone, so the lock
+        // page, desktop icon and brand bar finally show one icon.
+        FrameLayout plate = new FrameLayout(activity);
+        plate.setBackground(UiKit.glassStrong(activity, 28));
+        plate.setElevation(dp(4));
+        LinearLayout.LayoutParams plateLp =
+                new LinearLayout.LayoutParams(dp(108), dp(108));
+        plateLp.gravity = Gravity.CENTER_HORIZONTAL;
+        plate.setLayoutParams(plateLp);
+        ImageView logo = UiKit.logoView(activity, 92);
+        logo.setContentDescription("手机服务器图标");
+        FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(
+                dp(92), dp(92), Gravity.CENTER);
         logo.setLayoutParams(logoLp);
-        logo.addView(UiKit.icon(activity, UiKit.ICON_PHONE_SERVER, 40,
-                Color.WHITE));
-        root.addView(logo);
+        plate.addView(logo);
+        root.addView(plate);
 
         TextView title = UiKit.label(activity, "手机服务器", 20, true,
                 UiKit.textPrimary(activity));
         title.setGravity(Gravity.CENTER);
-        title.setPadding(0, dp(14), 0, 0);
+        title.setSingleLine(false);
+        title.setEllipsize(null);
+        title.setPadding(dp(8), dp(16), dp(8), 0);
+        LinearLayout.LayoutParams titleLp =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        title.setLayoutParams(titleLp);
         root.addView(title);
 
         boolean fp = FingerprintCore.shouldPrompt(
@@ -102,30 +118,88 @@ public final class AccountUi {
                 AccountManager.fingerprintEnabled(activity),
                 BiometricLock.capability(activity));
         TextView sub = UiKit.label(activity,
-                fp ? "按指纹解锁，或输应用锁密码"
+                fp ? "指纹优先：按指纹就能进，也可以用密码"
                         : "应用锁已开启，输密码解锁",
                 13.5f, false, UiKit.textMuted(activity));
         sub.setGravity(Gravity.CENTER);
-        sub.setPadding(0, dp(6), 0, 0);
+        sub.setSingleLine(false);
+        sub.setEllipsize(null);
+        sub.setLineSpacing(0, 1.4f);
+        sub.setPadding(dp(12), dp(6), dp(12), 0);
+        LinearLayout.LayoutParams subLp =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        sub.setLayoutParams(subLp);
         root.addView(sub);
 
+        // Glass card holding the whole unlock form, so the
+        // password field and buttons read as one group over the
+        // aurora canvas in both light and dark themes.
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(UiKit.glassStrong(activity, 24));
+        card.setElevation(dp(3));
+        card.setPadding(dp(18), dp(18), dp(18), dp(16));
+        LinearLayout.LayoutParams cardLp =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.topMargin = dp(22);
+        card.setLayoutParams(cardLp);
+        root.addView(card);
 
         formBox = new LinearLayout(activity);
         formBox.setOrientation(LinearLayout.VERTICAL);
-        formBox.setPadding(0, dp(10), 0, 0);
-        root.addView(formBox);
+        card.addView(formBox);
 
+        // Error stays inside the card, in a tinted pill, wrapped
+        // in full (never truncated) and actually in danger color:
+        // UiKit.label neutralizes text color, so set it after.
         errorText = UiKit.label(activity, "", 13.5f, false,
                 UiKit.danger(activity));
-        errorText.setPadding(0, dp(10), 0, 0);
+        errorText.setTextColor(UiKit.danger(activity));
+        errorText.setGravity(Gravity.CENTER);
+        errorText.setSingleLine(false);
+        errorText.setEllipsize(null);
+        errorText.setLineSpacing(0, 1.4f);
+        errorText.setPadding(dp(12), dp(10), dp(12), dp(10));
+        android.graphics.drawable.GradientDrawable errBg =
+                new android.graphics.drawable.GradientDrawable();
+        int danger = UiKit.danger(activity);
+        errBg.setColor(android.graphics.Color.argb(28,
+                android.graphics.Color.red(danger),
+                android.graphics.Color.green(danger),
+                android.graphics.Color.blue(danger)));
+        errBg.setCornerRadius(dp(14));
+        errBg.setStroke(Math.max(1, dp(1)),
+                android.graphics.Color.argb(120,
+                        android.graphics.Color.red(danger),
+                        android.graphics.Color.green(danger),
+                        android.graphics.Color.blue(danger)));
+        errorText.setBackground(errBg);
+        LinearLayout.LayoutParams errLp =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        errLp.topMargin = dp(12);
+        errorText.setLayoutParams(errLp);
         errorText.setVisibility(View.GONE);
-        root.addView(errorText);
+        card.addView(errorText);
 
         TextView note = UiKit.label(activity,
                 AccountCore.localAccountNote(), 12.5f, false,
                 UiKit.textMuted(activity));
-        note.setPadding(0, dp(18), 0, 0);
+        note.setGravity(Gravity.CENTER);
+        note.setSingleLine(false);
+        note.setEllipsize(null);
+        note.setPadding(dp(10), dp(16), dp(10), 0);
         note.setLineSpacing(0, 1.45f);
+        LinearLayout.LayoutParams noteLp =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        note.setLayoutParams(noteLp);
         root.addView(note);
 
         renderForm();
@@ -154,46 +228,108 @@ public final class AccountUi {
         UiKit.styleTree(activity, formBox);
     }
 
+    /**
+     * v4.2.7 button hierarchy: fingerprint is the one primary
+     * action when it is on (and opens by itself), password is
+     * the clearly-labelled fallback below an 「或用密码解锁」
+     * divider, and 忘记密码 is a quiet centered tertiary pill.
+     * Without fingerprint, password + 解锁 is the primary path.
+     * Every label wraps in full; nothing is truncated.
+     */
     private void renderLogin() {
+        boolean fp = FingerprintCore.shouldPrompt(
+                AccountManager.appLockEnabled(activity),
+                AccountManager.fingerprintEnabled(activity),
+                BiometricLock.capability(activity));
+
+        if (fp) {
+            Button fpBtn = UiKit.bigButton(activity, "指纹解锁",
+                    UiKit.accent(activity));
+            fpBtn.setContentDescription("指纹解锁");
+            LinearLayout.LayoutParams fpLp =
+                    (LinearLayout.LayoutParams) fpBtn.getLayoutParams();
+            fpLp.topMargin = dp(2);
+            fpBtn.setLayoutParams(fpLp);
+            fpBtn.setOnClickListener(v -> promptFingerprint());
+            formBox.addView(fpBtn);
+
+            TextView divider = UiKit.label(activity, "或用密码解锁",
+                    12.5f, false, UiKit.textMuted(activity));
+            divider.setGravity(Gravity.CENTER);
+            divider.setSingleLine(false);
+            divider.setEllipsize(null);
+            divider.setPadding(dp(8), dp(16), dp(8), 0);
+            formBox.addView(divider);
+        }
+
         EditText passwordEt = field("应用锁密码",
                 InputType.TYPE_CLASS_TEXT
                         | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        Button loginBtn = UiKit.bigButton(activity, "解锁",
-                UiKit.accent(activity));
-        loginBtn.setOnClickListener(v -> {
-            AccountManager.LoginOutcome out = AccountManager.unlock(
-                    activity, passwordEt.getText().toString());
-            switch (out.result) {
-                case OK:
-                    done.onLoggedIn();
-                    break;
-                case LOCKED:
-                    showError(AccountCore.lockText(out.lockedMs));
-                    break;
-                default:
-                    showError("密码不对，再检查一下。");
-                    break;
+        passwordEt.setContentDescription("应用锁密码");
+        passwordEt.setMinHeight(dp(56));
+        passwordEt.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        passwordEt.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                tryPassword(passwordEt);
+                return true;
             }
+            return false;
         });
+
+        Button loginBtn = fp
+                ? UiKit.secondaryBigButton(activity, "密码解锁")
+                : UiKit.bigButton(activity, "解锁",
+                        UiKit.accent(activity));
+        loginBtn.setContentDescription(fp ? "密码解锁" : "解锁");
+        LinearLayout.LayoutParams loginLp =
+                (LinearLayout.LayoutParams) loginBtn.getLayoutParams();
+        loginLp.topMargin = dp(2);
+        loginBtn.setLayoutParams(loginLp);
+        loginBtn.setOnClickListener(v -> tryPassword(passwordEt));
         formBox.addView(loginBtn);
 
-        if (FingerprintCore.shouldPrompt(
-                AccountManager.appLockEnabled(activity),
-                AccountManager.fingerprintEnabled(activity),
-                BiometricLock.capability(activity))) {
-            Button fpBtn = UiKit.bigButton(activity, "指纹解锁",
-                    UiKit.accent(activity));
-            fpBtn.setOnClickListener(v -> promptFingerprint());
-            formBox.addView(fpBtn);
+        Button forgotBtn = UiKit.smallButton(activity, "忘记密码");
+        forgotBtn.setContentDescription("忘记密码");
+        forgotBtn.setMinHeight(dp(48));
+        LinearLayout.LayoutParams forgotLp =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        forgotLp.gravity = Gravity.CENTER_HORIZONTAL;
+        forgotLp.topMargin = dp(12);
+        forgotBtn.setLayoutParams(forgotLp);
+        forgotBtn.setOnClickListener(v -> showRecoveryDialog());
+        formBox.addView(forgotBtn);
+
+        if (fp) {
             // Open straight into the fingerprint sheet; the
             // password field below stays as the fallback.
             formBox.post(this::promptFingerprint);
         }
-        LinearLayout row = UiKit.row(activity);
-        Button forgotBtn = UiKit.smallButton(activity, "忘记密码");
-        forgotBtn.setOnClickListener(v -> showRecoveryDialog());
-        row.addView(forgotBtn);
-        formBox.addView(row);
+    }
+
+    private void tryPassword(EditText passwordEt) {
+        String password = passwordEt.getText().toString();
+        if (password.isEmpty()) {
+            showError("先输应用锁密码，再点解锁。");
+            passwordEt.requestFocus();
+            return;
+        }
+        AccountManager.LoginOutcome out = AccountManager.unlock(
+                activity, password);
+        switch (out.result) {
+            case OK:
+                done.onLoggedIn();
+                break;
+            case LOCKED:
+                showError(AccountCore.lockText(out.lockedMs));
+                break;
+            default:
+                showError("密码不对，再检查一下。");
+                passwordEt.requestFocus();
+                passwordEt.selectAll();
+                break;
+        }
     }
 
     private boolean fpPrompting;
