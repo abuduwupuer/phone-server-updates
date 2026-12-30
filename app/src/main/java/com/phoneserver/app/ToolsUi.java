@@ -133,6 +133,11 @@ public final class ToolsUi {
     }
 
     private EditText input(String hint, String value, boolean password) {
+        return input(hint, value, password, null);
+    }
+
+    private EditText input(String hint, String value, boolean password,
+                           String secretKey) {
         EditText et = new EditText(activity);
         et.setHint(hint);
         if (value != null) et.setText(value);
@@ -141,6 +146,9 @@ public final class ToolsUi {
                     | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         }
         UiKit.styleInput(activity, et);
+        if (password) UiKit.addSecretEye(activity, et,
+                secretKey == null ? null
+                        : () -> SecureStore.get(activity, secretKey));
         return et;
     }
 
@@ -312,7 +320,7 @@ public final class ToolsUi {
                 + "只读模式只能下载。明文传输意味着同一网络里可能被窃听，"
                 + "传完就关，不要在公共 Wi-Fi 下开。");
         EditText ftpUser = input("FTP 账号", AppState.safeString(activity, "ftpUser", "ftp"), false);
-        EditText ftpPass = input("FTP 密码（保存后不回显）", "", true);
+        EditText ftpPass = input("FTP 密码（点右眼显示已保存的）", "", true, SecureStore.FTP_PASSWORD);
         EditText ftpPort = input("端口（默认 2121）",
                 String.valueOf(AppState.safeInt(activity, "ftpPort", 2121)),
                 false);
@@ -416,7 +424,7 @@ public final class ToolsUi {
         smtpPort.setInputType(InputType.TYPE_CLASS_NUMBER);
         EditText smtpUser = input("邮箱账号",
                 AppState.safeString(activity, "smtpUser", ""), false);
-        EditText smtpPass = input("授权码/密码（保存后不回显）", "", true);
+        EditText smtpPass = input("授权码/密码（点右眼显示已保存的）", "", true, SecureStore.SMTP_PASSWORD);
         EditText smtpFrom = input("发件人邮箱（可空，默认同账号）",
                 AppState.safeString(activity, "smtpFrom", ""), false);
         mailCard.addView(smtpHost);
