@@ -241,6 +241,7 @@ public class MainActivity extends Activity {
             new java.util.HashMap<>();
     private View accountOverlay;
     private TextView accountCardText;
+    private TextView fingerprintCardText;
     // v2.6.4: must-enable settings checklist + heartbeat line.
     private LinearLayout setupCard;
     private TextView setupTitleText;
@@ -3628,6 +3629,18 @@ public class MainActivity extends Activity {
         });
         row2.addView(deleteBtn);
         card.addView(row2);
+        // v4.2.6 指纹锁: optional shortcut, password stays fallback.
+        fingerprintCardText = UiKit.label(this, "", 13.5f, false,
+                UiKit.textMuted(this));
+        fingerprintCardText.setPadding(0, dp(10), 0, 0);
+        fingerprintCardText.setLineSpacing(0, 1.4f);
+        card.addView(fingerprintCardText);
+        LinearLayout row3 = UiKit.row(this);
+        Button fpBtn = UiKit.smallButton(this, "开启指纹解锁");
+        fpBtn.setId(0x7f0a2902);
+        fpBtn.setOnClickListener(v -> toggleFingerprint());
+        row3.addView(fpBtn);
+        card.addView(row3);
         refreshAccountCard();
     }
 
@@ -3648,6 +3661,68 @@ public class MainActivity extends Activity {
             UiKit.setTextIfChanged((Button) toggle,
                     on ? "关闭应用锁" : "开启应用锁");
         }
+        if (fingerprintCardText != null) {
+            UiKit.setTextIfChanged(fingerprintCardText,
+                    com.phoneserver.app.core.FingerprintCore.statusText(
+                            on, AccountManager.fingerprintEnabled(this),
+                            BiometricLock.capability(this)));
+        }
+        View fp = findViewById(0x7f0a2902);
+        if (fp instanceof Button) {
+            UiKit.setTextIfChanged((Button) fp,
+                    AccountManager.fingerprintEnabled(this)
+                            ? "关闭指纹解锁" : "开启指纹解锁");
+        }
+    }
+
+    /** v4.2.6: verify finger once before turning fingerprint on. */
+    private void toggleFingerprint() {
+        if (AccountManager.fingerprintEnabled(this)) {
+            AccountUi.showVerifyDialog(this, "关闭指纹解锁？",
+                    "关闭后打开 APP 只能输应用锁密码。",
+                    () -> {
+                        AccountManager.setFingerprintEnabled(this, false);
+                        refreshAccountCard();
+                        UiKit.toast(this, "指纹解锁已关闭。");
+                    });
+            return;
+        }
+        if (!AccountManager.appLockEnabled(this)) {
+            UiKit.toast(this, "先开启应用锁，再开指纹解锁。");
+            return;
+        }
+        int cap = BiometricLock.capability(this);
+        if (!com.phoneserver.app.core.FingerprintCore.canEnable(
+                true, cap)) {
+            UiKit.toast(this, "现在开不了指纹解锁："
+                    + com.phoneserver.app.core.FingerprintCore
+                            .capabilityText(cap)
+                    + "。去手机设置里录入指纹后再来。");
+            return;
+        }
+        BiometricLock.prompt(this, "开启指纹解锁",
+                "按一下指纹确认是你本人，之后打开 APP 按指纹就行",
+                new BiometricLock.Callback() {
+                    @Override public void onSuccess() {
+                        AccountManager.setFingerprintEnabled(
+                                MainActivity.this, true);
+                        refreshAccountCard();
+                        UiKit.toast(MainActivity.this,
+                                "指纹解锁已开启，下次打开按指纹就行，"
+                                        + "密码还能兜底。");
+                    }
+                    @Override public void onError(int code) {
+                        String text = com.phoneserver.app.core
+                                .FingerprintCore.errorText(code);
+                        if (!text.isEmpty()) {
+                            UiKit.toast(MainActivity.this, text);
+                        }
+                    }
+                    @Override public void onFailed() {
+                        UiKit.toast(MainActivity.this,
+                                "指纹没认出来，再按一次。");
+                    }
+                });
     }
 
     /**
