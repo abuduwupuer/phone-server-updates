@@ -17,10 +17,10 @@ public class TestEpay {
     public static void main(String[] args) throws Exception {
         String manifest = Files.readString(Path.of(
                 "app/src/main/AndroidManifest.xml"));
-        check("version 5.4.0/107",
-                manifest.contains("android:versionName=\"5.4.0\"")
+        check("version 5.4.1/108",
+                manifest.contains("android:versionName=\"5.4.1\"")
                         && manifest.contains(
-                                "android:versionCode=\"107\""));
+                                "android:versionCode=\"108\""));
 
         // Signing: known epay-style vector.
         Map<String, String> p = new LinkedHashMap<>();
