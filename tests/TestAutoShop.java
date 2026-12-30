@@ -1,6 +1,5 @@
 import com.phoneserver.app.core.AutoShopCore;
 import com.phoneserver.app.core.EasyCore;
-import com.phoneserver.app.core.PaySetupCore;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -115,40 +114,20 @@ public class TestAutoShop {
                                 AutoShopCore.shareAddress(false, false,
                                         "", "https://free.example.net")));
 
-        // ---- payment plan split ----
-        boolean[] done = new boolean[PaySetupCore.itemCount()];
-        boolean[] skipped = new boolean[PaySetupCore.itemCount()];
-        AutoShopCore.PayPlan plan = AutoShopCore.payPlan(done, skipped);
-        check("listener access is user's switch",
-                plan.needUser.contains(
-                        PaySetupCore.Item.LISTENER_ACCESS));
-        check("bind site auto",
-                plan.autoFixed.contains(PaySetupCore.Item.BIND_SITE));
-        check("no qr detail guides upload",
-                AutoShopCore.payDetail(false, plan)
-                        .contains("上传收款码"));
-        for (int i = 0; i < done.length; i++) done[i] = true;
-        check("all done settled",
-                AutoShopCore.payPlan(done, skipped).allSettled());
-        check("all done detail asks real test payment",
-                AutoShopCore.payDetail(true,
-                        AutoShopCore.payPlan(done, skipped))
-                        .contains("小额测试单"));
-
         // ---- steps / progress / copy ----
-        check("7 steps in order",
-                AutoShopCore.Step.values().length == 7
+        check("6 steps in order",
+                AutoShopCore.Step.values().length == 6
                         && AutoShopCore.Step.values()[0]
                                 == AutoShopCore.Step.DEPLOY
-                        && AutoShopCore.Step.values()[6]
+                        && AutoShopCore.Step.values()[5]
                                 == AutoShopCore.Step.DONE);
         check("step line mark",
                 AutoShopCore.stepLine(AutoShopCore.Step.PHP,
                         AutoShopCore.State.OK, "已选 8.3")
                         .startsWith("✓"));
         check("progress text",
-                "已完成 3 / 7 步".equals(
-                        AutoShopCore.progressText(3, 7)));
+                "已完成 3 / 6 步".equals(
+                        AutoShopCore.progressText(3, 6)));
         check("failure names reason+next+resume",
                 AutoShopCore.failureText(AutoShopCore.Step.PUBLIC,
                         "网址没生成", "换个网络再试")
@@ -182,20 +161,14 @@ public class TestAutoShop {
                 ws.contains("AutoShopCore.ENTRY_LABEL"));
         check("deploy resume hook",
                 main.contains("AutoShopUi.onDeployDone(this)"));
-        check("orchestration covers chain",
-                ui.contains("detectForSite")
-                        && ui.contains("ServerService.tunnelOn")
-                        && ui.contains("FreeDomainSync.syncAsync")
-                        && ui.contains("PayHeal.autoSetup")
-                        && ui.contains("PayWatch.testCallback")
-                        && ui.contains("Notify.channel"));
+        check("orchestration covers chain",ui.contains("detectForSite") && ui.contains("ServerService.tunnelOn") && ui.contains("FreeDomainSync.syncAsync") && ui.contains("Notify.channel"));
         String manifest = new String(Files.readAllBytes(Paths.get(
                 "app/src/main/AndroidManifest.xml")),
                 StandardCharsets.UTF_8);
-        check("version 5.4.1/108",
-                manifest.contains("android:versionName=\"5.4.1\"")
+        check("version 6.0.0/109",
+                manifest.contains("android:versionName=\"6.0.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"108\""));
+                                "android:versionCode=\"109\""));
 
         System.out.println("TestAutoShop: " + passed + " passed, "
                 + failed + " failed");
