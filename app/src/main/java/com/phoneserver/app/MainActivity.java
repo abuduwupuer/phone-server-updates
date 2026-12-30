@@ -531,7 +531,7 @@ public class MainActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         android.widget.ImageView logo = UiKit.logoView(this, 34);
-        logo.setContentDescription("Phone Server 标志，点回工作台");
+        logo.setContentDescription("VEYR 标志，点回工作台");
         logo.setClickable(true);
         logo.setFocusable(true);
         logo.setOnClickListener(v -> showTab(EasyCore.TAB_HOME));
@@ -543,7 +543,7 @@ public class MainActivity extends Activity {
                     getPackageName(), 0).versionName;
         } catch (Exception ignored) { }
         TextView brandName = UiKit.label(this,
-                "Phone Server 手机服务器"
+                "VEYR Server"
                         + (ver.isEmpty() ? "" : " v" + ver),
                 16, true, UiKit.textPrimary(this));
         brandName.setSingleLine(true);
@@ -3770,7 +3770,7 @@ public class MainActivity extends Activity {
                 ? com.phoneserver.app.core.AppShareCore
                         .humanSize(apk.length())
                 : "约 135 MB";
-        addShareNote(box, "把「手机服务器」软件本身发到另一台手机安装"
+        addShareNote(box, "把「VEYR Server」软件本身发到另一台手机安装"
                 + "（安装包 " + size + "）。对方装好后，再用上面的"
                 + "搬家包把网站和数据搬过去。选一种方式：");
         AlertDialog[] holder = new AlertDialog[1];
@@ -3927,7 +3927,7 @@ public class MainActivity extends Activity {
                     if (!alive()) return;
                     ShareKit.shareFile(this, out,
                             "application/vnd.android.package-archive",
-                            "发送手机服务器安装包");
+                            "发送 VEYR Server 安装包");
                 });
             } catch (Throwable e) {
                 runOnUiThread(() -> {
@@ -4155,7 +4155,7 @@ public class MainActivity extends Activity {
                             .setMessage("文件：" + out2.getName() + "（"
                                     + HttpServerCore.humanSize(out2.length())
                                     + "）\n\n点「发送」发到新手机，"
-                                    + "新手机装好手机服务器后，"
+                                    + "新手机装好 VEYR Server 后，"
                                     + "在「我的 → 换手机搬家」点"
                                     + "「从旧手机导入」选这个文件"
                                     + (password.isEmpty() ? "。"
@@ -4829,7 +4829,8 @@ public class MainActivity extends Activity {
                     getPackageName(), 0).versionName;
         } catch (Exception ignored) { }
         TextView aboutText = UiKit.label(this,
-                "手机服务器 v" + ver
+                "VEYR Server v" + ver
+                        + " · MOBILE SERVER · AI OPERATIONS"
                         + "。把这台手机变成小服务器：上传源码 zip，"
                         + "APP 自动配好，点启动就能把网址发给别人打开。"
                         + "覆盖安装保留全部网站和数据，不要卸载、"
@@ -5143,7 +5144,7 @@ public class MainActivity extends Activity {
                         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.parse("package:" + getPackageName())));
             } catch (Exception ignored) {
-                UiKit.toast(this, "打不开系统设置，请手动到设置里找「手机服务器」。");
+                UiKit.toast(this, "打不开系统设置，请手动到设置里找「VEYR Server」。");
             }
         }
     }
@@ -5181,7 +5182,7 @@ public class MainActivity extends Activity {
             UiKit.toast(this, "在应用信息里打开自启动、后台弹出，"
                     + "开好后回来点「我开好了」。");
         } catch (Exception ignored) {
-            UiKit.toast(this, "请到系统设置的应用管理里找「手机服务器」，"
+            UiKit.toast(this, "请到系统设置的应用管理里找「VEYR Server」，"
                     + "打开自启动和后台弹出。");
         }
     }
@@ -5899,7 +5900,7 @@ public class MainActivity extends Activity {
                         } catch (Exception e) {
                             UiKit.toast(this, "打不开那个设置页面，"
                                     + "请到手机设置里搜「安装未知应用」，"
-                                    + "允许手机服务器。");
+                                    + "允许 VEYR Server。");
                         }
                     })
                     .setNegativeButton("先不更新", (d, w) ->
@@ -6395,7 +6396,7 @@ public class MainActivity extends Activity {
         batteryBtn.setOnClickListener(v -> openBatterySettings());
         settingsCard.addView(batteryBtn);
         UiKit.help(this, settingsCard, "server-settings",
-                "如果服务器经常自己停掉，请把「手机服务器」设为不优化/允许后台运行。"
+                "如果服务器经常自己停掉，请把「VEYR Server」设为不优化/允许后台运行。"
                 + "不同品牌手机名字可能叫“自启动管理”“后台耗电管理”。");
 
         // ---- PHP runtime card ----
@@ -8935,7 +8936,7 @@ showTab(EasyCore.TAB_HOME);
             try {
                 startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
             } catch (Exception e2) {
-                UiKit.toast(this, "请到系统设置里手动允许「手机服务器」后台运行。");
+                UiKit.toast(this, "请到系统设置里手动允许「VEYR Server」后台运行。");
             }
         }
     }
