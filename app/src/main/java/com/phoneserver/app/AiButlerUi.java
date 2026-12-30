@@ -480,6 +480,15 @@ public final class AiButlerUi {
                     + "填自己的 API 地址再点一次；"
                     + "不开启也不影响本地诊断和网站运行。";
         }
+        int budget = AppState.safeInt(activity,
+                AiButler2Ui.PREF_BUDGET, 0);
+        int used = AppState.safeInt(activity, AiButler2Ui.PREF_USED, 0);
+        if (com.phoneserver.app.core.AiButler2Core
+                .budgetExceeded(used, budget)) {
+            return "AI 调用已达到你设的预算（" + budget
+                    + " 次），这次没联网。本地诊断在上面；"
+                    + "可在 AI 工作空间运维设置里调整预算。";
+        }
         String rawUrl = AppState.safeString(activity, PREF_URL, "");
         String urlErr = AiDiagCore.apiUrlError(rawUrl);
         if (!urlErr.isEmpty()) {
@@ -507,6 +516,8 @@ public final class AiButlerUi {
                 conn.setRequestProperty("Authorization",
                         "Bearer " + key);
             }
+            AppState.prefs(activity).edit().putInt(
+                    AiButler2Ui.PREF_USED, used + 1).apply();
             byte[] payload = body.getBytes(StandardCharsets.UTF_8);
             try (OutputStream out = conn.getOutputStream()) {
                 out.write(payload);
