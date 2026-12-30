@@ -1,17 +1,17 @@
 {
-  "versionCode": 109,
-  "versionName": "6.0.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
+  "versionCode": 110,
+  "versionName": "6.1.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.0.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.1.0/phone-server-debug.apk"
   ],
-  "sha256": "a7df694addae77d1ef546f1aebda6cd4842af328c353962fae407f90f42f7085",
+  "sha256": "53614be4ec03d003ee2250f10b340bc08437f0029b2b22c46d6e5af9c27118e6",
   "size": 127275779,
-  "notes": "纯服务器版：彻底移除内置收款系统（收款中心、到账监听、易支付网关、收款码、订单自动确认全部删除），导航改为工作台/网站/服务器/AI管家/我的。网站、PHP、数据库、域名外网、AI管家、备份搬家保留。旧收款配置升级时先备份再清理，网站和数据库数据不动。覆盖安装，不要卸载。",
+  "notes": "全局UI精简：少文字、统一设计、AI管家简洁对话",
   "minVersionCode": 40
 }
