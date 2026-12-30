@@ -1,17 +1,17 @@
 {
-  "versionCode": 104,
-  "versionName": "5.2.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.2.0/phone-server-debug.apk",
+  "versionCode": 105,
+  "versionName": "5.3.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.3.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.2.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.2.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.2.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.2.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.2.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.2.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.3.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.3.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.3.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.3.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.3.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v5.3.0/phone-server-debug.apk"
   ],
-  "sha256": "91d9bfb44a90fb77b4c76d3db4db0d825f5a42fc2422c9ea0cf0a445ac02b833",
-  "size": 127685460,
-  "notes": "收款简化两步：开通到账通知检测、上传收款码，生成易支付驱动参数一键复制填到网站后台，付款直达你的收款码、到账立刻自动确认。覆盖安装，不要卸载。",
+  "sha256": "5d8ee41295113aba74f5d5ee30ee99c89e4a2c495b018a7cd641e21bbb3eef47",
+  "size": 127689556,
+  "notes": "收款一体化：上传收款码后自动绑定网站、自动填好支付通道，不用复制参数；顾客点充值/付款直接出现你的收款码照片（纯照片，没有打开支付宝/一键付款按钮），扫码付完到账自动确认。覆盖安装，不要卸载。",
   "minVersionCode": 40
 }
