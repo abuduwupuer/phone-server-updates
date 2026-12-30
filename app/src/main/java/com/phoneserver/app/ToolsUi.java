@@ -201,14 +201,16 @@ public final class ToolsUi {
         phpCard.addView(siteInfo);
         LinearLayout phpRow = UiKit.row(activity);
         for (PhpVersionCore.Version ver : PhpVersionCore.VERSIONS) {
-            Button chip = UiKit.smallButton(activity, ver.id);
+            Button chip = UiKit.smallButton(activity,
+                    PhpVersionCore.DEFAULT_ID.equals(ver.id)
+                            ? ver.id + " 默认" : ver.id);
             chip.setOnClickListener(v -> selectPhpVersion(ver.id));
             phpChips.add(chip);
             phpRow.addView(chip);
         }
         phpCard.addView(phpRow);
         UiKit.help(activity, phpCard, "tools-php-version",
-                "老源码跑不了新版时切 7.4/7.3；新站建议 8.2 以上。切换后重启服务器生效。"
+                "默认 PHP 8.3（8.0 以上），新站自动用 8.3；老源码跑不了时才切 7.4/7.3。切换后重启服务器生效。"
                 + "旧版本为兼容老源码保留、不删除：7.3/7.4 已停止安全更新（EOL），"
                 + "只建议临时跑老源码，不要长期开外网。");
 
