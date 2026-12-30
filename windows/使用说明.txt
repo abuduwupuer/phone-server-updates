@@ -1,4 +1,4 @@
-Phone Server 电脑版 v2.4（Windows 独立版，单文件）
+Phone Server 电脑版 v2.5（Windows 独立版，单文件）
 
 双击 PhoneServer-Windows.exe，浏览器自动打开管理界面（127.0.0.1:18080）。
 第一次启动 Windows 防火墙弹窗时点「允许访问」，局域网和外网通道才通。
@@ -11,10 +11,14 @@ Phone Server 电脑版 v2.4（Windows 独立版，单文件）
 【数据库】SQLite 不用装，随网站文件走，网站卡片里列出 .db 文件。
   MySQL/MariaDB：把 mariadb 文件夹放到程序旁边（mariadb/bin/mariadbd.exe）
   或安装 MariaDB，在「数据库」页启动，连接 127.0.0.1:3306。
-【外网通道】网站启动后点「开外网通道」，免费通道给一个 https 外网网址，
-  别人不用同一 WiFi 也能打开；网址每次重开会变。需要 Windows OpenSSH 客户端
-  （设置→应用→可选功能→添加 OpenSSH 客户端），没装界面会提示。
-  备用通道是 Pinggy（有警告页，尽量用主通道）。
+【外网通道】网站启动后点「开外网通道（自动选最快）」，程序会测速
+  localhost.run / Serveo / Pinggy 三条免费通道，自动选最快的给一个 https
+  外网网址，别人不用同一 WiFi 也能打开；网址每次重开会变。通道断了会
+  自动重连、探活发现通道已死会自动换通道，不用手动管。网站卡片会显示
+  当前通道和延迟。需要 Windows OpenSSH 客户端（设置→应用→可选功能→
+  添加 OpenSSH 客户端），没装界面会提示。Pinggy 有警告页，只作最后兜底。
+  外网打开速度：网页自动 gzip 压缩，图片/CSS/JS 等静态文件带一天缓存，
+  连接复用，第二次打开明显更快。
 【固定域名】域名托管在 Cloudflare 时，网站设置里填域名+Cloudflare 令牌
   （DNS 编辑权限），点「同步固定域名到本机」自动把域名指向本机公网 IP；
   还需路由器把网站端口映射到本机。域名不变，适合长期营业。
