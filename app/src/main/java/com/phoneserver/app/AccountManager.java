@@ -28,6 +28,7 @@ public final class AccountManager {
     private static final String KEY_FAILURES = "login_failures";
     private static final String KEY_LAST_FAILURE = "login_last_failure";
     private static final String KEY_APP_LOCK = "app_lock_enabled";
+    private static final String KEY_FINGERPRINT = "fingerprint_enabled";
     /** Unlocked for this process only; a fresh start locks again. */
     private static volatile boolean unlockedThisProcess = false;
 
@@ -94,6 +95,25 @@ public final class AccountManager {
         if (on) unlockedThisProcess = true;
     }
 
+    // ---- v4.2.6 optional fingerprint unlock (default off) ----------
+
+    /** Only meaningful while the app lock itself is on. */
+    public static boolean fingerprintEnabled(Context ctx) {
+        return appLockEnabled(ctx)
+                && safeBoolean(ctx, KEY_FINGERPRINT, false);
+    }
+
+    public static void setFingerprintEnabled(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_FINGERPRINT, on).apply();
+    }
+
+    /** System said the finger matches: same state as password OK. */
+    public static void unlockWithBiometric(Context ctx) {
+        clearFailures(ctx);
+        startSession(ctx);
+        unlockedThisProcess = true;
+    }
+
     /** Gate only when the user turned the app lock on themselves. */
     public static boolean needsUnlock(Context ctx) {
         return appLockEnabled(ctx) && !unlockedThisProcess;
@@ -126,6 +146,7 @@ public final class AccountManager {
         SecureStore.remove(ctx, KEY_RECORD);
         SecureStore.remove(ctx, KEY_SESSION);
         prefs(ctx).edit().remove(KEY_APP_LOCK)
+                .remove(KEY_FINGERPRINT)
                 .remove(KEY_FAILURES).remove(KEY_LAST_FAILURE).apply();
         unlockedThisProcess = false;
     }
