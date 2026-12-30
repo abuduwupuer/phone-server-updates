@@ -53,6 +53,11 @@ public class ServerService extends Service {
 
     private static volatile HttpServerCore core;
     private static volatile String lastError = "";
+    // v4.2.8: real start/stop phases for the hologram visual.
+    private static volatile boolean starting;
+    private static volatile boolean stopping;
+    public static boolean isStarting() { return starting; }
+    public static boolean isStopping() { return stopping; }
     private static volatile String runningSiteName = "";
     private static volatile TunnelState tunnelState = TunnelState.OFF;
     private static volatile String tunnelUrl = "";
@@ -321,9 +326,11 @@ public class ServerService extends Service {
 
     private void handleAction(String action) {
         if (ACTION_STOP.equals(action)) {
+            stopping = true;
             tunnelDesired = false;
             stopTunnel("用户停止服务器");
             stopServer();
+            stopping = false;
             AppState.setWasRunning(this, false);
             AppState.setPublicAccess(this, false);
             stopForeground(true);
@@ -427,6 +434,13 @@ public class ServerService extends Service {
     // ---- HTTP server ------------------------------------------------------
 
     private void startServer() {
+        if (isRunning()) { startServerInner(); return; }
+        starting = true;
+        try { startServerInner(); }
+        finally { starting = false; }
+    }
+
+    private void startServerInner() {
         if (isRunning()) {
             updateNotification();
             // v3.5.0: site is up - flush persisted receipts.
