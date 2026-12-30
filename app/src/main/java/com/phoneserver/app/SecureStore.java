@@ -172,7 +172,9 @@ public final class SecureStore {
             "worker_visitor_secret";
     public static final String PAYWATCH_SECRET = "paywatch_secret";
     // v2.5.5: per-site admin account for auto-login. Both halves are
-    // encrypted; the password is never shown back, only masked.
+    // encrypted; v4.2.3 后台设置 may decrypt the password back into
+    // its field only when the user taps the 显示 eye (hidden by
+    // default), and saving re-encrypts it through put().
     public static String adminUserKey(String siteId) {
         return "admin_user_" + siteId;
     }
