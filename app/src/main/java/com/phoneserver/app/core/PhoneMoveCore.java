@@ -36,9 +36,10 @@ import javax.crypto.spec.SecretKeySpec;
  * 换手机搬家包, rewritten from scratch in v4.2.2.
  *
  * One file carries the whole phone: every site backup, all
- * preferences, every secret (domain token, payment secret,
- * auto-login, database passwords), payment QR originals and the
- * payment outbox. With a move password the whole file is
+ * preferences and every secret (domain token, auto-login,
+ * database passwords). No payment/collection data is carried
+ * (v6.0.0 pure-server build); entries from older packs are
+ * ignored on import. With a move password the whole file is
  * AES-256-GCM encrypted (PBKDF2-HmacSHA256); without one it is a
  * plain zip and the caller must warn that secrets are readable.
  *
@@ -53,7 +54,6 @@ import javax.crypto.spec.SecretKeySpec;
  *   phone-move/secrets.properties
  *   phone-move/README.txt
  *   sites/&lt;siteId&gt;.sitepack
- *   payqr/&lt;file&gt;  appdata/&lt;file&gt;
  *   SHA256SUMS
  * Packs written by older versions (format 1-3, PSMOVE1 header)
  * still import through the same reader.
@@ -92,8 +92,6 @@ public final class PhoneMoveCore {
         public final List<SiteItem> sites = new ArrayList<>();
         public Properties settings = new Properties();
         public Properties secrets = new Properties();
-        public final List<File> payQr = new ArrayList<>();
-        public final List<File> appData = new ArrayList<>();
         public String appVersion = "";
         public long createdAt;
     }
@@ -109,8 +107,6 @@ public final class PhoneMoveCore {
         public Properties settings = new Properties();
         public Properties secrets = new Properties();
         public boolean hasSecrets;
-        public int payQrFiles;
-        public int appDataFiles;
         public long totalBytes;
         public boolean checksumVerified;
 
@@ -167,8 +163,6 @@ public final class PhoneMoveCore {
             throws Exception {
         long total = 0;
         for (SiteItem s : b.sites) total += s.backup.length();
-        for (File f : b.payQr) if (f.isFile()) total += f.length();
-        for (File f : b.appData) if (f.isFile()) total += f.length();
         long[] done = {0};
         Map<String, String> sums = new LinkedHashMap<>();
         try (ZipOutputStream zos = new ZipOutputStream(out)) {
@@ -207,18 +201,6 @@ public final class PhoneMoveCore {
                 String entry = "sites/" + s.id + ".sitepack";
                 sums.put(entry, putFile(zos, entry, s.backup,
                         progress, "正在打包网站", done, total));
-            }
-            for (File f : b.payQr) {
-                if (!f.isFile()) continue;
-                String entry = "payqr/" + f.getName();
-                sums.put(entry, putFile(zos, entry, f, progress,
-                        "正在打包收款码", done, total));
-            }
-            for (File f : b.appData) {
-                if (!f.isFile()) continue;
-                String entry = "appdata/" + f.getName();
-                sums.put(entry, putFile(zos, entry, f, progress,
-                        "正在打包收款记录", done, total));
             }
             zos.setLevel(6);
             StringBuilder sb = new StringBuilder();
@@ -334,10 +316,8 @@ public final class PhoneMoveCore {
                                 StandardCharsets.UTF_8);
                         break;
                     default:
-                        if (name.startsWith("payqr/")) c.payQrFiles++;
-                        if (name.startsWith("appdata/")) {
-                            c.appDataFiles++;
-                        }
+                        // Legacy payment entries in old packs
+                        // are ignored (checksum still verified).
                         break;
                 }
             }
@@ -476,7 +456,7 @@ public final class PhoneMoveCore {
         }
     }
 
-    /** Extract payqr/ or appdata/ files (flat) into dir. */
+    /** Extract files under a prefix (flat) into dir. */
     public static int extractFolder(File zip, String prefix, File dir)
             throws IOException {
         int written = 0;
@@ -858,16 +838,16 @@ public final class PhoneMoveCore {
     public static String intro() {
         return "单机版没有云账号，换手机靠搬家包：旧手机在这里"
                 + "打包发到新手机，新手机点「从旧手机导入」选这个"
-                + "文件，全部网站、数据、固定网址、收款码、密钥和"
+                + "文件，全部网站、数据、固定网址、密钥和"
                 + "设置就都回来了，不用重新做、不用重新填。";
     }
 
     public static String plainWarning() {
         return "你没有设搬家密码。这个搬家包里有全部密码密钥"
-                + "（Cloudflare 令牌、收款密钥、后台自动登录、"
+                + "（Cloudflare 令牌、后台自动登录、"
                 + "数据库密码等），不设密码它们就是明文：谁拿到"
                 + "这个文件，谁就能看到全部密钥、接管你的固定网址"
-                + "和商城。\n\n建议回去设一个搬家密码再打包；"
+                + "和网站。\n\n建议回去设一个搬家密码再打包；"
                 + "确定不设密码、就这样打包吗？搬完请立刻删掉"
                 + "这个文件。";
     }
@@ -878,10 +858,10 @@ public final class PhoneMoveCore {
         return "手机服务器换手机搬家包\n"
                 + "打包时间：" + BackupCore.formatWhen(createdAt) + "\n"
                 + "里面有 " + siteCount + " 个网站（文件、数据库、"
-                + "上传图片）、全部 APP 设置和收款码原图"
+                + "上传图片）和全部 APP 设置"
                 + (hasSecrets
                         ? "，还有固定网址配置和 Cloudflare 令牌、"
-                                + "收款密钥、后台自动登录、数据库"
+                                + "后台自动登录、数据库"
                                 + "连接等全部密码密钥"
                         : "")
                 + "。\n"
@@ -889,7 +869,7 @@ public final class PhoneMoveCore {
                 + "换手机搬家」点「从旧手机导入」，选这个文件"
                 + (encrypted ? "，再输入打包时设的搬家密码" : "")
                 + "，全部网站和设置就回来了，不用重新填，"
-                + "固定网址会自动同步、收款监听会自动恢复。\n"
+                + "固定网址会自动同步。\n"
                 + (hasSecrets
                         ? (encrypted
                                 ? "密码密钥在这个包里用搬家密码加密"
@@ -898,13 +878,13 @@ public final class PhoneMoveCore {
                                 : "警告：这个包没有设搬家密码，里面的"
                                         + "密码密钥是明文，谁拿到这个"
                                         + "文件谁就能看到全部密钥、接管"
-                                        + "你的固定网址和商城。只发给"
+                                        + "你的固定网址和网站。只发给"
                                         + "自己的新手机，搬完立刻删掉"
                                         + "这个文件。\n")
                         : "这个包里没有 APP 加密保存的密码和密钥，"
                                 + "到新手机后需要重新填一次。\n")
-                + "通知使用权、电池优化、自启动这些系统开关要在"
-                + "新手机上重新打开（收款页会按提示带你开）。\n"
+                + "通知、电池优化、自启动这些系统开关要在"
+                + "新手机上重新打开。\n"
                 + "包里带每个文件的 SHA-256 校验，导入时会自动"
                 + "核对，损坏的包会被拒绝、不会恢复一半。\n"
                 + "注意：搬家包里有全部数据和密钥，请像保管密码"
