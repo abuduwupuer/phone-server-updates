@@ -342,8 +342,7 @@ public final class PhoneMoveCore {
                 }
             }
             if (manifest == null) {
-                throw bad("这个文件不是手机服务器的换手机搬家包。"
-                        + "单站备份请在「备份 / 恢复」里导入。");
+                throw bad(notMovePackText(names));
             }
             c.format = (int) parseLong(
                     manifest.getProperty("format", "1"));
@@ -386,17 +385,25 @@ public final class PhoneMoveCore {
                                    String body, Contents c,
                                    BackupCore.Progress progress)
             throws IOException {
+        // Legacy packs (format 2/3, v4.1.6-v4.2.1) wrote
+        // checksums.sha256 via BackupCore.checksumsText, which
+        // starts with two "# ..." comment lines. v4.2.2 parsed
+        // those comments as file entries, so every legacy pack
+        // failed with "少了文件" and could not import at all.
+        // Skip comments and anything that is not a 64-hex hash,
+        // exactly like BackupCore.parseChecksums.
         Map<String, String> expected = new LinkedHashMap<>();
         for (String line : body.split("\n")) {
             String t = line.trim();
-            if (t.isEmpty()) continue;
+            if (t.isEmpty() || t.startsWith("#")) continue;
             int sp = t.indexOf(' ');
             if (sp <= 0) continue;
             String hash = t.substring(0, sp).trim();
+            if (!hash.matches("[0-9a-fA-F]{64}")) continue;
             String name = t.substring(sp).trim()
                     .replace('\\', '/');
             if (name.startsWith("*")) name = name.substring(1);
-            expected.put(name, hash);
+            if (!name.isEmpty()) expected.put(name, hash);
         }
         if (expected.isEmpty()) {
             throw bad("这个搬家包的校验文件是空的，已拒绝导入。");
@@ -437,7 +444,17 @@ public final class PhoneMoveCore {
                     + "重新打包再发一次。");
         }
         if (seen.size() != expected.size()) {
-            throw bad("搬家包里少了文件，校验没通过，已拒绝导入。");
+            StringBuilder missing = new StringBuilder();
+            for (String name : expected.keySet()) {
+                if (!seen.contains(name)) {
+                    if (missing.length() > 0) missing.append("、");
+                    missing.append("「").append(name).append("」");
+                    if (missing.length() > 200) break;
+                }
+            }
+            throw bad("搬家包里少了文件" + missing
+                    + "，校验没通过，已拒绝导入。"
+                    + "重新打包再发一次。");
         }
     }
 
@@ -484,6 +501,143 @@ public final class PhoneMoveCore {
             }
         }
         return written;
+    }
+
+    // ---- sniffing: what did the user actually pick? -------------
+
+    public static final String KIND_MOVE_ENCRYPTED = "move-encrypted";
+    public static final String KIND_MOVE_ZIP = "move-zip";
+    public static final String KIND_SITE_BACKUP = "site-backup";
+    public static final String KIND_ZIP = "zip";
+    public static final String KIND_NOT_ZIP = "not-zip";
+
+    /** Plain-language name for a sniffed kind. */
+    public static String kindText(String kind) {
+        switch (kind == null ? "" : kind) {
+            case KIND_MOVE_ENCRYPTED:
+                return "设了密码的换手机搬家包";
+            case KIND_MOVE_ZIP:
+                return "换手机搬家包（zip）";
+            case KIND_SITE_BACKUP:
+                return "单个网站的整站备份";
+            case KIND_ZIP:
+                return "普通 zip 压缩包";
+            default:
+                return "不是 zip 的文件";
+        }
+    }
+
+    /** Where a picked file belongs, for wrong-entry guidance. */
+    public static String kindRouteText(String kind) {
+        switch (kind == null ? "" : kind) {
+            case KIND_MOVE_ENCRYPTED:
+            case KIND_MOVE_ZIP:
+                return "这是换手机搬家包，要在「我的 → 换手机搬家」"
+                        + "点「从旧手机导入」选它，这里处理不了它。";
+            case KIND_SITE_BACKUP:
+                return "这是单个网站的整站备份，要在「备份 / 恢复」"
+                        + "里导入恢复。";
+            default:
+                return "";
+        }
+    }
+
+    private static String notMovePackText(Set<String> names) {
+        boolean hasFiles = false, source = false;
+        for (String n : names) {
+            if (n.startsWith("files/")) hasFiles = true;
+            String l = n.toLowerCase(Locale.ROOT);
+            if (l.endsWith("index.php") || l.endsWith("index.html")
+                    || l.endsWith("index.htm")) source = true;
+        }
+        boolean backup = names.contains("meta.properties") && hasFiles;
+        if (backup) {
+            return "这个文件是单个网站的整站备份，"
+                    + "不是换手机搬家包。整站备份请在"
+                    + "「备份 / 恢复」里导入；搬家包是"
+                    + "「手机服务器-换手机搬家包-日期」这样的文件。";
+        }
+        if (source) {
+            return "这个文件像网站源码包，不是换手机搬家包。"
+                    + "源码请回工作台点「上传源码 zip」；搬家包是"
+                    + "「手机服务器-换手机搬家包-日期」这样的文件。";
+        }
+        return "这个文件不是手机服务器的换手机搬家包"
+                + "（里面没有搬家清单，共有 " + names.size()
+                + " 个文件）。搬家包是「手机服务器-换手机"
+                + "搬家包-日期」这样的文件，在旧手机"
+                + "「我的 → 换手机搬家」打包出来的那个。";
+    }
+
+    /** Sniff a local file by magic + zip entry names. */
+    public static String sniff(File f) {
+        if (f == null || !f.isFile() || f.length() == 0) {
+            return KIND_NOT_ZIP;
+        }
+        try {
+            if (isEncrypted(f)) return KIND_MOVE_ENCRYPTED;
+        } catch (Exception ignored) { }
+        try (ZipFile zf = new ZipFile(f, StandardCharsets.UTF_8)) {
+            boolean backupMeta = false, backupFiles = false;
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            int scanned = 0;
+            while (en.hasMoreElements() && scanned++ < 100000) {
+                String name = en.nextElement().getName()
+                        .replace('\\', '/');
+                if (name.equals(MANIFEST)
+                        || name.equals("move-manifest.properties")) {
+                    return KIND_MOVE_ZIP;
+                }
+                if (name.equals("meta.properties")) backupMeta = true;
+                if (name.startsWith("files/")) backupFiles = true;
+            }
+            if (backupMeta && backupFiles) return KIND_SITE_BACKUP;
+            return KIND_ZIP;
+        } catch (Exception e) {
+            return KIND_NOT_ZIP;
+        }
+    }
+
+    /**
+     * Sniff a picked stream without copying it first (source-zip
+     * entry): reads the head and at most the first 16 zip entry
+     * names. The move manifest is the first entry in every pack
+     * this app has written, so a move pack is recognised before
+     * any large entry data is skipped. Consumes the stream.
+     */
+    public static String sniffStream(InputStream in) {
+        try {
+            java.io.PushbackInputStream pin =
+                    new java.io.PushbackInputStream(in, 16);
+            byte[] head = new byte[MAGIC_V2.length];
+            int got = fill(pin, head);
+            if (got == head.length
+                    && (same(head, MAGIC_V2) || same(head, MAGIC_V1))) {
+                return KIND_MOVE_ENCRYPTED;
+            }
+            if (got < 4 || head[0] != 'P' || head[1] != 'K') {
+                return KIND_NOT_ZIP;
+            }
+            pin.unread(head, 0, got);
+            try (java.util.zip.ZipInputStream zin =
+                         new java.util.zip.ZipInputStream(pin,
+                                 StandardCharsets.UTF_8)) {
+                ZipEntry e;
+                int scanned = 0;
+                while ((e = zin.getNextEntry()) != null
+                        && scanned++ < 16) {
+                    String name = e.getName().replace('\\', '/');
+                    if (name.equals(MANIFEST)
+                            || name.equals(
+                                    "move-manifest.properties")) {
+                        return KIND_MOVE_ZIP;
+                    }
+                }
+            }
+            return KIND_ZIP;
+        } catch (Exception e) {
+            return KIND_ZIP;
+        }
     }
 
     // ---- crypto ----------------------------------------------------
