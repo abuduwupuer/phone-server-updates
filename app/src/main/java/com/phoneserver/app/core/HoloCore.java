@@ -66,6 +66,8 @@ public final class HoloCore {
         private double speed;
         private double ripple = 1.0;
         private double breathPhase;
+        private double netFactor=1.0, netTarget=1.0, radarPhase;
+        private boolean netConnected=true;
         private final double[] angles = {0.6, 2.4, 4.2};
 
         public int state() { return state; }
@@ -73,6 +75,25 @@ public final class HoloCore {
         public double speed() { return speed; }
         public double ripple() { return ripple; }
         public double angle(int orbit) { return angles[orbit]; }
+        public double netFactor(){return netFactor;}
+        public double radar(){return radarPhase;}
+        public boolean netConnected(){return netConnected;}
+        /** v6.2: real public-network probe -> animation factor.
+         * Latency is not throughput: only orbit speed/brightness
+         * follow it, smoothly. <=300ms fast 1.35, <=900 normal 1,
+         * >900 slow 0.45, disconnected 0.12 (particles fade). */
+        public static double netTargetFor(boolean connected,long latencyMs){
+            if(!connected) return 0.12;
+            if(latencyMs<0) return 0.8;
+            if(latencyMs<=300) return 1.35;
+            if(latencyMs<=900) return 1.0;
+            if(latencyMs<=2000) return 0.6;
+            return 0.45;
+        }
+        public void setNetwork(boolean connected,long latencyMs){
+            netConnected=connected;
+            netTarget=netTargetFor(connected,latencyMs);
+        }
 
         /** -1..1 breathing, scaled by energy by the caller. */
         public double breath() {
@@ -83,7 +104,8 @@ public final class HoloCore {
         public boolean animating() {
             return targetSpeed(state) > 0 || speed > 0.003
                     || Math.abs(energy - targetEnergy(state)) > 0.003
-                    || ripple < 1.0;
+                    || ripple < 1.0 || Math.abs(netFactor-netTarget)>0.003
+                    || (state==RUNNING||state==CONNECTING);
         }
 
         /**
@@ -116,10 +138,12 @@ public final class HoloCore {
             if (dt > 0.05) dt = 0.05;
             energy = approach(energy, targetEnergy(state),
                     dt / (targetEnergy(state) > energy ? 1.8 : 1.6));
+            netFactor = approach(netFactor, netTarget, dt/1.2);
+            radarPhase=(radarPhase+dt*0.25*Math.max(0.2,netFactor))%1.0;
             speed = approach(speed, targetSpeed(state),
                     dt / (targetSpeed(state) > speed ? 2.0 : 1.5));
             for (int i = 0; i < angles.length; i++) {
-                angles[i] += DIRECTIONS[i] * speed
+                angles[i] += DIRECTIONS[i] * speed * netFactor
                         * (Math.PI * 2.0 / PERIODS[i]) * dt;
                 if (angles[i] > Math.PI * 200.0
                         || angles[i] < -Math.PI * 200.0) {
