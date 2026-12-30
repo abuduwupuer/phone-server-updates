@@ -49,10 +49,10 @@ public final class HelpCore {
             // 工具
             "tools-maria", "tools-php-version", "tools-java", "tools-engine",
             "tools-ftp", "tools-editor", "tools-composer",
-            "tools-mail", "tools-web-admin", "tools-paywatch",
+            "tools-mail", "tools-web-admin",
             "tools-multi-site",
-            // v4.1 收款 / 监控 pages
-            "pay-page", "monitor-page",
+            // v4.1 监控 page
+            "monitor-page",
             // v4.1 stage 2 AI workspace / capability centre
             "ai-workspace-quick", "cap-cron",
             // v4.1.6 换手机搬家
