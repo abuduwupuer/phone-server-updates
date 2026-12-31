@@ -833,6 +833,9 @@ public class ServerService extends Service {
             // background on this tick while the server is up,
             // honouring their configured intervals (0 = off).
             AiButler2Ui.maybeOpsCheck(this);
+            // v6.7.1 audit #17: WebDAV auto upload of new
+            // snapshots (opt-in inside CapabilityRunner).
+            CapabilityRunner.maybeAutoWebDav(this);
             if (now - lastResourceWarnMs >= 5 * 60_000L) {
                 lastResourceWarnMs = now;
                 CapabilityRunner.maybeResourceWarn(this);
