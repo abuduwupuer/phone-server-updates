@@ -18,7 +18,7 @@ public class TestV658 {
     static String read(String p)throws Exception{return new String(Files.readAllBytes(new File(p).toPath()),StandardCharsets.UTF_8);}
     public static void main(String[] a)throws Exception{
         String manifest=read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.3/130",manifest.contains("versionName=\"6.7.3\"")&&manifest.contains("versionCode=\"141\""));
+        check("version 6.6.3/130",manifest.contains("versionName=\"6.7.4\"")&&manifest.contains("versionCode=\"142\""));
 
         // Payload-less manifests are refused for every type.
         for (String type : new String[]{"template","theme","tool-link"}) {
