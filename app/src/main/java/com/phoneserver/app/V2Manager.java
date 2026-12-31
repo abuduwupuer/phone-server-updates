@@ -533,6 +533,16 @@ public final class V2Manager {
                 if (mpayPort > 0 && !mpaySiteId(ctx).equals(site.id)) {
                     guard.mpayPort = mpayPort;
                 }
+                // v6.6.1: bound domains of OTHER sites become nginx
+                // vhosts proxying to those sites' own ports, same
+                // Host routing the builtin engine now does.
+                for (MultiSiteCore.SiteBinding b
+                        : buildHostBindings(ctx)) {
+                    if (b.port == port) continue;
+                    for (String d : b.domains) {
+                        guard.hostRoutes.put(d, b.port);
+                    }
+                }
                 guard.phpEnv = PhpCgiCore.sanitizeEnv(DbCore.parseEnv(
                         SecureStore.get(ctx,
                                 SecureStore.siteEnvKey(site.id))));
@@ -970,6 +980,48 @@ public final class V2Manager {
                 AppState.javaRuntimeAvailable(ctx));
     }
 
+    /** v6.6.1 audit fix #7: the shared domain-binding table.
+        Every site with a bound domain appears once: the current
+        (main) site routes to the main port, other sites to their
+        own extra port. Sites with a domain but no port (and not
+        main) cannot be reached by Host routing, so they are left
+        out instead of silently serving the wrong site. */
+    public static synchronized List<MultiSiteCore.SiteBinding>
+            buildHostBindings(Context ctx) {
+        List<MultiSiteCore.SiteBinding> out = new ArrayList<>();
+        try {
+            SiteStore store = extraStore(ctx);
+            String mainId = AppState.currentSiteId(ctx);
+            int mainPort = AppState.port(ctx);
+            for (SiteStore.Site site : store.listSites()) {
+                SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
+                String domain = MultiSiteCore.normalizeDomainBinding(
+                        cfg.siteDomain);
+                if (domain.isEmpty()) continue;
+                int port = site.id.equals(mainId) && mainPort > 0
+                        ? mainPort : cfg.sitePort;
+                if (port <= 0) continue;
+                MultiSiteCore.SiteBinding b =
+                        new MultiSiteCore.SiteBinding(
+                                site.id, site.name, port, domain);
+                b.rootPath = site.filesDir.getAbsolutePath();
+                out.add(b);
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    /** Push the current binding table to the main listener and
+        every extra-site listener, live. */
+    public static synchronized void refreshHostBindings(Context ctx) {
+        List<MultiSiteCore.SiteBinding> bindings =
+                buildHostBindings(ctx);
+        for (HttpServerCore server : extraServers.values()) {
+            server.setHostBindings(bindings);
+        }
+        ServerService.setHostBindings(bindings);
+    }
+
     /** The user's MPay site id, or "" when none is deployed. */
     public static synchronized String mpaySiteId(Context ctx) {
         try {
@@ -1062,6 +1114,7 @@ public final class V2Manager {
                     || new File(site.filesDir, "index.php").isFile();
             cfg.phpPoolSize = siteCfg.phpPool ? 2 : 0;
         }
+        cfg.hostBindings = buildHostBindings(ctx);
         HttpServerCore server = new HttpServerCore(cfg,
                 line -> AppState.appendLog(ctx, line));
         server.start();
@@ -1097,9 +1150,13 @@ public final class V2Manager {
                 bindings.add(b);
                 if (!isMpay) byId.put(site.id, site);
             }
-            if (byId.isEmpty()) return null;
+            if (byId.isEmpty()) {
+                refreshHostBindings(ctx);
+                return null;
+            }
             List<String> conflicts = MultiSiteCore.findConflicts(bindings);
             if (!conflicts.isEmpty()) {
+                refreshHostBindings(ctx);
                 return "多站点配置有冲突：" + String.join("；", conflicts);
             }
             StringBuilder started = new StringBuilder();
@@ -1112,9 +1169,11 @@ public final class V2Manager {
                         .append(siteCfg.sitePort).append("；");
             }
             AppState.appendLog(ctx, "多站点已启动：" + started);
+            refreshHostBindings(ctx);
             return null;
         } catch (Exception e) {
             stopExtraSitesExcept(mpayId);
+            refreshHostBindings(ctx);
             return ErrorCore.plain("多站点启动失败", e);
         }
     }
@@ -1146,6 +1205,7 @@ public final class V2Manager {
                     startOneExtra(ctx, store, site, cfg));
             AppState.appendLog(ctx, "MPay 已单独启动（本机端口 "
                     + cfg.sitePort + "），不跟商城一起启停");
+            refreshHostBindings(ctx);
             return null;
         } catch (Exception e) {
             stopExtraSite(mpayId);
@@ -1177,6 +1237,7 @@ public final class V2Manager {
         MPay keeps whatever state its own tab left it in. */
     public static synchronized void stopExtraSites(Context ctx) {
         stopExtraSitesExcept(mpaySiteId(ctx));
+        refreshHostBindings(ctx);
     }
 
     public static synchronized int extraSiteCount() {
