@@ -65,6 +65,10 @@ public final class AiButler2Core {
         if (t == null || !t.executable) return Decision.BLOCKED;
         if (t.risk == Risk.HIGH) return Decision.BLOCKED;
         if (t.risk == Risk.LOW) return Decision.AUTO;
+        // v6.7.0 audit #16: tiers must actually differ.
+        // 0=read-only blocks medium tools, 1=confirm plan first,
+        // 2=medium may run without the confirm dialog (audited).
+        if (autoFix <= 0) return Decision.BLOCKED;
         if (autoFix >= 2) return Decision.AUTO;
         return planConfirmed ? Decision.AUTO : Decision.CONFIRM_PLAN;
     }
@@ -110,6 +114,20 @@ public final class AiButler2Core {
         return "";
     }
     public static int clampPatrolHours(int h){ return h<=0?0:Math.min(168,Math.max(1,h)); }
+    /** Patrol due when enabled and the interval has elapsed
+     *  (never run = due). v6.7.0 audit #16. */
+    public static boolean patrolDue(long lastMs, int hours, long nowMs){
+        if (hours <= 0) return false;
+        return lastMs <= 0 || nowMs - lastMs >= hours * 3600_000L;
+    }
+    /** Auto-backup due by the user's own interval, not a fixed
+     *  day. latestModifiedMs<=0 means no snapshot yet. */
+    public static boolean backupDue(long latestModifiedMs, int hours,
+                                    long nowMs){
+        if (hours <= 0) return false;
+        return latestModifiedMs <= 0
+            || nowMs - latestModifiedMs >= hours * 3600_000L;
+    }
     public static int clampBudget(int n){ return Math.min(100000,Math.max(0,n)); }
     public static boolean budgetExceeded(int used,int budget){
         return budget>0 && used>=budget;
