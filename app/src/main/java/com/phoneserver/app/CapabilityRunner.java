@@ -1,7 +1,10 @@
 package com.phoneserver.app;
 
 import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.content.Context;
+import android.content.Intent;
 import android.util.Base64;
 
 import com.phoneserver.app.core.CapabilityCore;
@@ -137,20 +140,70 @@ public final class CapabilityRunner {
         return r;
     }
 
+    private static final Object HEALTH_LOCK = new Object();
+
+    private static PendingIntent healthAlarmIntent(Context ctx) {
+        Intent i = new Intent(ctx, HealthCheckReceiver.class)
+                .setAction(HealthCheckReceiver.ACTION);
+        return PendingIntent.getBroadcast(ctx, 6741, i,
+                PendingIntent.FLAG_UPDATE_CURRENT
+                        | PendingIntent.FLAG_IMMUTABLE);
+    }
+
     /**
-     * Scheduled health check (ServerService tick). Records
-     * history + notifies + emails only on transitions.
+     * v6.7.4 audit #20: keep health checks alive outside the
+     * server process. Before this the only caller was the
+     * in-server 30s tick, so a dead server meant a dead
+     * checker and no alert. One inexact allow-while-idle
+     * alarm, re-armed on enable / interval change / app start
+     * / boot / every check; cancelled when switched off. No
+     * exact-alarm permission is needed for this alarm type.
+     */
+    public static void scheduleHealthAlarm(Context ctx) {
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(
+                    Context.ALARM_SERVICE);
+            if (am == null) return;
+            PendingIntent pi = healthAlarmIntent(ctx);
+            if (!AppState.safeBoolean(ctx, PREF_HEALTH_ON, false)) {
+                am.cancel(pi);
+                return;
+            }
+            int intervalMin = AppState.safeInt(ctx,
+                    PREF_HEALTH_INTERVAL, 5);
+            long at = CapabilityCore.nextHealthCheckMs(
+                    AppState.safeLong(ctx, PREF_HEALTH_LAST, 0),
+                    intervalMin, System.currentTimeMillis());
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        } catch (Throwable ignored) {
+            // Scheduling must never break the UI or serving;
+            // the in-server tick still checks while running.
+        }
+    }
+
+    /**
+     * Scheduled health check (in-server tick + health alarm).
+     * Records history + notifies + emails only on transitions.
+     * A server that was supposed to be running but is not
+     * probes DOWN and alerts; one the user stopped on purpose
+     * (wasRunning=false) stays silent.
      */
     public static void maybeHealthCheck(Context ctx) {
+      synchronized (HEALTH_LOCK) {
         try {
-            if (!AppState.safeBoolean(ctx, PREF_HEALTH_ON, false)) {
+            if (!CapabilityCore.healthShouldProbe(
+                    AppState.safeBoolean(ctx, PREF_HEALTH_ON, false),
+                    ServerService.isRunning(),
+                    AppState.wasRunning(ctx))) {
                 return;
             }
             int intervalMin = Math.max(1, Math.min(1440,
                     AppState.safeInt(ctx, PREF_HEALTH_INTERVAL, 5)));
             long now = System.currentTimeMillis();
             long last = AppState.safeLong(ctx, PREF_HEALTH_LAST, 0);
-            if (now - last < intervalMin * 60_000L) return;
+            if (!CapabilityCore.healthDue(last, intervalMin, now)) {
+                return;
+            }
             AppState.prefs(ctx).edit()
                     .putLong(PREF_HEALTH_LAST, now).apply();
             HealthResult r = probeSite(ctx);
@@ -163,7 +216,7 @@ public final class CapabilityRunner {
                     before, r.health)) {
                 boolean down = r.health == CapabilityCore.Health.DOWN;
                 String text = down
-                        ? "网站健康检查打不开，顾客可能进不去。"
+                        ? "网站健康检查打不开（服务器可能已停止），顾客可能进不去。"
                                 + "打开 APP 看工作台和监控记录。"
                         : "网站健康检查恢复正常。";
                 HistoryLog.record(ctx, down ? HistoryCore.ANOMALY
@@ -177,6 +230,7 @@ public final class CapabilityRunner {
         } catch (Throwable ignored) {
             // A health-check bug must never break serving.
         }
+      }
     }
 
     private static CapabilityCore.Health parseHealth(String name) {
