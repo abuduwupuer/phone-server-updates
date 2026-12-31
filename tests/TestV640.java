@@ -87,9 +87,9 @@ public class TestV640 {
                 SecurityCore.systemErrorText(14).contains("锁屏密码"));
 
         String manifest = read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.1/129 package unchanged",
-                manifest.contains("versionName=\"6.6.1\"")
-                && manifest.contains("versionCode=\"129\"")
+        check("version 6.6.2/130 package unchanged",
+                manifest.contains("versionName=\"6.6.2\"")
+                && manifest.contains("versionCode=\"130\"")
                 && manifest.contains("package=\"com.phoneserver.app\""));
         check("biometric permission + optional face/fingerprint",
                 manifest.contains("USE_BIOMETRIC")
