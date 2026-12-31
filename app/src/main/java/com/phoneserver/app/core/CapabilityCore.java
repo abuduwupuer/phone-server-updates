@@ -43,6 +43,12 @@ public final class CapabilityCore {
         public String script = "";      // relative .php in site
         public int intervalMin = 60;
         public boolean enabled = true;
+        /** v6.7.4 audit #20: site this task belongs to. Empty
+            only for tasks saved before site binding existed;
+            those never run until bound in the UI, so switching
+            the current site can no longer run a task's script
+            inside the wrong site. */
+        public String siteId = "";
         public long lastRunMs = 0;
         public String lastResult = "";  // human line, no secrets
     }
@@ -70,6 +76,21 @@ public final class CapabilityCore {
                 && CronCore.isDue(t.lastRunMs, t.intervalMin, nowMs);
     }
 
+    /** True only when the task is bound to exactly this site. */
+    public static boolean taskBelongsToSite(CronTask t,
+                                            String siteId) {
+        return t != null && siteId != null && !siteId.isEmpty()
+                && siteId.equals(t.siteId == null ? ""
+                        : t.siteId.trim());
+    }
+
+    /** Due AND bound to the site that is actually running. */
+    public static boolean taskDueForSite(CronTask t, long nowMs,
+                                         String siteId) {
+        return taskDue(t, nowMs)
+                && taskBelongsToSite(t, siteId);
+    }
+
     public static long nextRunMs(CronTask t, long nowMs) {
         if (t == null || !t.enabled) return -1;
         if (t.lastRunMs <= 0) return nowMs;
@@ -77,7 +98,8 @@ public final class CapabilityCore {
                 + CronCore.sanitizeIntervalMin(t.intervalMin) * 60_000L;
     }
 
-    // name|script|interval|enabled|lastRun|lastResult (sanitized)
+    // name|script|interval|enabled|lastRun|lastResult|siteId
+    // (sanitized; siteId absent in pre-v6.7.4 rows = unbound)
     public static String encodeTasks(List<CronTask> tasks) {
         StringBuilder sb = new StringBuilder();
         if (tasks == null) return "";
@@ -93,7 +115,8 @@ public final class CapabilityCore {
                     .append('|').append(t.enabled ? '1' : '0')
                     .append('|').append(t.lastRunMs).append('|')
                     .append(AiDiagCore.sanitize(t.lastResult)
-                            .replace("|", " "));
+                            .replace("|", " "))
+                    .append('|').append(clean(t.siteId));
         }
         return sb.toString();
     }
@@ -102,7 +125,7 @@ public final class CapabilityCore {
         List<CronTask> out = new ArrayList<>();
         if (raw == null || raw.isEmpty()) return out;
         for (String line : raw.split("\n")) {
-            String[] p = line.split("\\|", 6);
+            String[] p = line.split("\\|", 7);
             if (p.length < 5) continue;
             CronTask t = new CronTask();
             t.name = p[0].trim();
@@ -115,6 +138,7 @@ public final class CapabilityCore {
             }
             t.enabled = "1".equals(p[3].trim());
             t.lastResult = p.length > 5 ? p[5].trim() : "";
+            t.siteId = p.length > 6 ? p[6].trim() : "";
             if (!validateTask(t).isEmpty()) continue;
             out.add(t);
             if (out.size() >= MAX_TASKS) break;
@@ -161,6 +185,74 @@ public final class CapabilityCore {
         }
         return after == Health.DOWN
                 || (before == Health.DOWN && after == Health.OK);
+    }
+
+    /** v6.7.4 audit #20: health checks must keep running when
+        the server process is gone (that is exactly when the
+        alert matters), driven by an alarm instead of only the
+        in-server tick. A server the user stopped on purpose
+        (wasRunning=false) stays silent; a server that was
+        supposed to be up but is not probes as DOWN. */
+    public static boolean healthShouldProbe(boolean enabled,
+                                            boolean serverRunning,
+                                            boolean wasRunning) {
+        return enabled && (serverRunning || wasRunning);
+    }
+
+    /** Next alarm time: last check + interval, but never in
+        the past and never more than a few seconds out when a
+        check is already overdue / has never run. */
+    public static long nextHealthCheckMs(long lastMs,
+                                         int intervalMin,
+                                         long nowMs) {
+        int iv = Math.max(1, Math.min(1440, intervalMin));
+        if (lastMs <= 0) return nowMs + 10_000L;
+        long next = lastMs + iv * 60_000L;
+        return next <= nowMs ? nowMs + 10_000L : next;
+    }
+
+    public static boolean healthDue(long lastMs, int intervalMin,
+                                    long nowMs) {
+        int iv = Math.max(1, Math.min(1440, intervalMin));
+        return lastMs <= 0 || nowMs - lastMs >= iv * 60_000L;
+    }
+
+    // ---- home-screen widget freshness (audit #20) ------------
+
+    /** Snapshot older than this must not claim 运行中. The
+        running server rewrites it about once a minute. */
+    public static final long WIDGET_FRESH_MS = 180_000L;
+
+    public static boolean widgetSnapshotFresh(long snapshotAtMs,
+                                              long nowMs) {
+        return snapshotAtMs > 0 && nowMs >= snapshotAtMs
+                && nowMs - snapshotAtMs <= WIDGET_FRESH_MS;
+    }
+
+    /** Honest widget server line: live state wins; a fresh
+        snapshot is labelled with its age; a stale snapshot
+        says unknown instead of repeating 运行中 forever. */
+    public static String widgetServerLine(boolean liveRunning,
+                                          boolean liveTunnelOn,
+                                          long snapshotAtMs,
+                                          boolean snapshotOn,
+                                          boolean snapshotTunnelOn,
+                                          long nowMs) {
+        if (liveRunning) {
+            return "服务器：运行中"
+                    + (liveTunnelOn ? " · 外网已开" : "");
+        }
+        if (!widgetSnapshotFresh(snapshotAtMs, nowMs)) {
+            return snapshotAtMs > 0
+                    ? "服务器：状态未知（点开确认）"
+                    : "服务器：未知";
+        }
+        long ageSec = Math.max(0, (nowMs - snapshotAtMs) / 1000);
+        String age = ageSec < 60 ? "刚刚更新"
+                : (ageSec / 60) + "分钟前更新";
+        return "服务器：" + (snapshotOn
+                ? "运行中" + (snapshotTunnelOn ? " · 外网已开" : "")
+                : "已停止") + "（" + age + "）";
     }
 
     // ---- 3. WebDAV off-site backup --------------------------------
