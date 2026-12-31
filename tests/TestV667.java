@@ -30,7 +30,7 @@ public class TestV667 {
     FingerprintCore.capabilityText(FingerprintCore.CAP_OK).contains("不单独区分")
     &&FingerprintCore.statusText(true,true,FingerprintCore.CAP_OK).contains("系统选择"));
   String manifest=read("app/src/main/AndroidManifest.xml");
-  check("version 6.6.8/135",manifest.contains("versionName=\"6.6.9\"")&&manifest.contains("versionCode=\"137\""));
+  check("version 6.6.8/135",manifest.contains("versionName=\"6.7.0\"")&&manifest.contains("versionCode=\"138\""));
   String main=read("app/src/main/java/com/phoneserver/app/MainActivity.java");
   check("security center passes both hardware flags",
     main.contains("fingerprintLine(hasFingerprint, hasFace, cap)")
