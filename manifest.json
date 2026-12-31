@@ -1,17 +1,17 @@
 {
-  "versionCode": 121,
-  "versionName": "6.5.3",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.3/phone-server-debug.apk",
+  "versionCode": 122,
+  "versionName": "6.5.4",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.3/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.3/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.3/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.3/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.3/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.3/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk"
   ],
-  "sha256": "2b296aa7b0efb294dc51b14a73cff760326c9de8ec0aa1cc62284178b051f70b",
+  "sha256": "baacc157afe6ce6ba9a775d4f433c04207e24f928c728190a4bb0d755429be60",
   "size": 128275358,
-  "notes": "MPay 单独一个底部 tab，单独启动、单独停止，不跟商城一起启动：启动商城不会带起 MPay，停止商城也不会停掉正在运行的 MPay；想用时在 MPay 页点启动，不想用就点停止。MPay 状态按真实运行显示，配了端口没启动会写已停止。覆盖安装保留全部数据，不要卸载。更新后 MPay 默认是停止的，需要用时到底部 MPay 页点启动。",
+  "notes": "监听助手改成 APP 内直接下载安装：底部 MPay 页点「一键下载安装监听助手」，不再弹出文件管理器、不用选文件，APP 内多线路下载原版 1.0.1，校验包名、官方签名和文件指纹通过后自动打开系统安装页，点一次安装即可。覆盖安装保留全部数据，不要卸载。",
   "minVersionCode": 40
 }
