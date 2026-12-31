@@ -66,8 +66,53 @@ public final class CapabilityUi {
         rebuild();
     }
 
+    /** v6.5.2: refresh/rebuild must never crash the tap. A card
+        that fails is skipped with a Chinese hint + run-log entry;
+        the rest of the page still opens. */
     public void refresh() {
-        if (rootBox != null) rebuild();
+        try {
+            if (rootBox != null) rebuild();
+        } catch (Throwable e) {
+            failHint("能力中心刷新", e);
+        }
+    }
+
+    private void failHint(String where, Throwable e) {
+        try {
+            AppState.appendLog(activity, where
+                    + "出错（已拦下，不影响网站运行）：" + e);
+        } catch (Throwable ignored) { }
+        try {
+            UiKit.toast(activity, where
+                    + "出了点问题，已记在服务器→运行记录，"
+                    + "网站运行不受影响。");
+        } catch (Throwable ignored) { }
+    }
+
+    /** Query failures: log only; the card itself shows 未检测到. */
+    private void logOnly(String where, Throwable e) {
+        try {
+            AppState.appendLog(activity, where
+                    + "出错（已拦下）：" + e);
+        } catch (Throwable ignored) { }
+    }
+
+    private void safeCard(String name, Runnable build) {
+        int before = rootBox.getChildCount();
+        try {
+            build.run();
+        } catch (Throwable e) {
+            while (rootBox.getChildCount() > before) {
+                rootBox.removeViewAt(rootBox.getChildCount() - 1);
+            }
+            failHint(name, e);
+            try {
+                LinearLayout card = UiKit.card(activity, rootBox, name);
+                body(card, "这一项暂时没检测到（读取出错，"
+                        + "已记在运行记录）。其它功能照常能用，"
+                        + "把运行记录截图发我。");
+            } catch (Throwable ignored) { }
+        }
     }
 
     private void rebuild() {
@@ -85,17 +130,17 @@ public final class CapabilityUi {
         back.setOnClickListener(v -> nav.back());
         head.addView(back);
 
-        paymentSystemCard();
-        cronCard();
-        healthCard();
-        webDavCard();
-        remoteCard();
-        templateCard();
-        trafficCard();
-        resourceCard();
-        smtpAlertCard();
-        securityCard();
-        pluginCard();
+        safeCard("收款系统", this::paymentSystemCard);
+        safeCard("定时任务", this::cronCard);
+        safeCard("健康检查", this::healthCard);
+        safeCard("WebDAV 备份", this::webDavCard);
+        safeCard("远程管理", this::remoteCard);
+        safeCard("模板中心", this::templateCard);
+        safeCard("流量分析", this::trafficCard);
+        safeCard("资源预警", this::resourceCard);
+        safeCard("邮件告警", this::smtpAlertCard);
+        safeCard("安全体检", this::securityCard);
+        safeCard("插件", this::pluginCard);
     }
 
     private LinearLayout itemCard(int index) {
@@ -123,7 +168,13 @@ public final class CapabilityUi {
                           Runnable run) {
         Button b = UiKit.smallButton(activity, label);
         b.setSingleLine(false);
-        b.setOnClickListener(v -> run.run());
+        b.setOnClickListener(v -> {
+            try {
+                run.run();
+            } catch (Throwable e) {
+                failHint(label, e);
+            }
+        });
         card.addView(b);
         return b;
     }
@@ -491,13 +542,52 @@ public final class CapabilityUi {
 
     private void paymentSystemCard() {
         LinearLayout card = UiKit.card(activity, rootBox, "收款系统");
-        SiteStore.Site mpay = CapabilityRunner.findMpaySite(activity);
-        int port = CapabilityRunner.mpayPort(activity);
-        boolean shopRunning = ServerService.isRunning();
-        long listenerCode =
-                ListenerInstaller.installedVersionCode(activity);
-        boolean listenerLocal =
-                ListenerInstaller.localApk(activity) != null;
+        // v6.5.2: each query tolerates failure on its own; a
+        // failed query shows 未检测到 instead of crashing the page.
+        SiteStore.Site mpay = null;
+        boolean mpayQueryFailed = false;
+        try {
+            mpay = CapabilityRunner.findMpaySite(activity);
+        } catch (Throwable e) {
+            mpayQueryFailed = true;
+            logOnly("MPay 网站查询", e);
+        }
+        int port = 0;
+        boolean portQueryFailed = false;
+        try {
+            port = CapabilityRunner.mpayPort(activity);
+        } catch (Throwable e) {
+            portQueryFailed = true;
+            logOnly("MPay 端口查询", e);
+        }
+        boolean shopRunning = false;
+        try {
+            shopRunning = ServerService.isRunning();
+        } catch (Throwable ignored) { }
+        long listenerCode = -1;
+        boolean listenerQueryFailed = false;
+        try {
+            listenerCode =
+                    ListenerInstaller.installedVersionCode(activity);
+        } catch (Throwable e) {
+            listenerQueryFailed = true;
+            logOnly("监听助手查询", e);
+        }
+        boolean listenerLocal = false;
+        try {
+            listenerLocal =
+                    ListenerInstaller.localApk(activity) != null;
+        } catch (Throwable e) {
+            listenerQueryFailed = true;
+            logOnly("监听助手本地包查询", e);
+        }
+        String listenerVersion = "";
+        if (listenerCode > 0) {
+            try {
+                listenerVersion = ListenerInstaller
+                        .installedVersionName(activity);
+            } catch (Throwable ignored) { }
+        }
         body(card, MpayCore.paymentChainLine(shopRunning,
                 mpay != null, port > 0, listenerCode, listenerLocal));
         String shopName = "";
@@ -510,25 +600,34 @@ public final class CapabilityUi {
                 + (shopName.isEmpty() ? "还没选当前网站" : shopName)
                 + (shopRunning ? "，运行中" : "，未启动")
                 + "\n2. MPay 支付服务："
-                + (mpay == null
+                + (mpayQueryFailed
+                        ? "未检测到（查询出错，已记运行记录，"
+                                + "其它按钮照常能点）。"
+                        : mpay == null
                         ? "还没部署。回工作台上传你的 MPay 源码 zip"
                                 + "部署成网站，再回来一键启用。"
                         : port > 0
                                 ? "「" + mpay.name + "」运行中，本机端口 "
                                         + port + "，外网收银台在商城"
                                         + "网址后面加 __mpay/。"
-                                : "已找到「" + mpay.name
-                                        + "」，还没启用。点一键启用后"
-                                        + "和商城同时运行，商城不用停。")
+                                : portQueryFailed
+                                        ? "已找到「" + mpay.name
+                                                + "」，端口未检测到"
+                                                + "（查询出错，已记"
+                                                + "运行记录）。"
+                                        : "已找到「" + mpay.name
+                                                + "」，还没启用。"
+                                                + "点一键启用后和商城"
+                                                + "同时运行，商城"
+                                                + "不用停。")
                 + "\n3. 监听助手："
-                + (listenerCode > 0
+                + (listenerQueryFailed && listenerCode <= 0
+                        && !listenerLocal
+                        ? "未检测到（查询出错，已记运行记录）。"
+                        : listenerCode > 0
                         ? "已安装"
-                                + (ListenerInstaller
-                                        .installedVersionName(activity)
-                                        .isEmpty() ? ""
-                                        : " v" + ListenerInstaller
-                                                .installedVersionName(
-                                                        activity))
+                                + (listenerVersion.isEmpty() ? ""
+                                        : " v" + listenerVersion)
                                 + "，负责把微信/支付宝到账通知"
                                         + "转发给 MPay。"
                         : listenerLocal
