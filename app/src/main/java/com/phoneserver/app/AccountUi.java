@@ -17,6 +17,7 @@ import android.view.inputmethod.EditorInfo;
 
 import com.phoneserver.app.core.AccountCore;
 import com.phoneserver.app.core.FingerprintCore;
+import com.phoneserver.app.core.SecurityCore;
 
 /**
  * v2.9.1 optional app-lock unlock page (v2.9.0 forced login was
@@ -113,12 +114,15 @@ public final class AccountUi {
         title.setLayoutParams(titleLp);
         root.addView(title);
 
+        boolean systemLock = AccountManager.systemLockEnabled(activity);
         boolean fp = FingerprintCore.shouldPrompt(
                 AccountManager.appLockEnabled(activity),
                 AccountManager.fingerprintEnabled(activity),
                 BiometricLock.capability(activity));
         TextView sub = UiKit.label(activity,
-                fp ? "指纹优先：按指纹就能进，也可以用密码"
+                systemLock
+                        ? "用指纹、人脸或手机锁屏密码验证"
+                        : fp ? "指纹优先：按指纹就能进，也可以用密码"
                         : "应用锁已开启，输密码解锁",
                 13.5f, false, UiKit.textMuted(activity));
         sub.setGravity(Gravity.CENTER);
@@ -239,7 +243,97 @@ public final class AccountUi {
      * Without fingerprint, password + 解锁 is the primary path.
      * Every label wraps in full; nothing is truncated.
      */
+    private boolean systemPromptedOnce;
+
+    /** v6.4.0: system biometric / lock-screen credential gate. */
+    private void renderSystemLogin() {
+        boolean bio = AccountManager.biometricEnabled(activity)
+                && BiometricLock.capability(activity)
+                        == FingerprintCore.CAP_OK;
+        boolean cred = AccountManager.deviceCredentialEnabled(activity)
+                && BiometricLock.isDeviceSecure(activity);
+        String label = bio && cred ? "指纹 / 人脸 / 锁屏密码验证"
+                : bio ? "指纹 / 人脸验证"
+                : "手机锁屏密码验证";
+        Button sysBtn = UiKit.bigButton(activity, label,
+                UiKit.accent(activity));
+        sysBtn.setContentDescription(label);
+        sysBtn.setOnClickListener(v -> promptSystemAuth());
+        formBox.addView(sysBtn);
+        TextView note = UiKit.label(activity,
+                "验证由手机系统完成，VEYR 不保存指纹、"
+                        + "人脸或锁屏密码。取消验证会保持锁定。",
+                12.5f, false, UiKit.textMuted(activity));
+        note.setGravity(Gravity.CENTER);
+        note.setSingleLine(false);
+        note.setEllipsize(null);
+        note.setLineSpacing(0, 1.4f);
+        note.setPadding(dp(8), dp(12), dp(8), 0);
+        formBox.addView(note);
+        if (!BiometricLock.isDeviceSecure(activity)
+                || (AccountManager.biometricEnabled(activity)
+                        && BiometricLock.capability(activity)
+                                == FingerprintCore.CAP_NONE_ENROLLED)) {
+            Button settingsBtn = UiKit.smallButton(activity,
+                    "去手机设置");
+            settingsBtn.setOnClickListener(v -> {
+                if (!BiometricLock.openBiometricEnroll(activity)) {
+                    showError("打不开系统设置，请手动打开手机"
+                            + "「设置 → 安全」录入或设置锁屏密码。");
+                }
+            });
+            LinearLayout.LayoutParams lp =
+                    new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            lp.topMargin = dp(12);
+            settingsBtn.setLayoutParams(lp);
+            formBox.addView(settingsBtn);
+        }
+        if (!systemPromptedOnce) {
+            systemPromptedOnce = true;
+            formBox.post(this::promptSystemAuth);
+        }
+    }
+
+    private void promptSystemAuth() {
+        if (fpPrompting || activity.isFinishing()) return;
+        fpPrompting = true;
+        boolean bio = AccountManager.biometricEnabled(activity);
+        boolean cred = AccountManager.deviceCredentialEnabled(activity);
+        BiometricLock.promptSystem(activity, "验证身份",
+                "验证后打开 VEYR", bio, cred,
+                new BiometricLock.Callback() {
+                    @Override public void onSuccess() {
+                        fpPrompting = false;
+                        AccountManager.unlockWithSystemAuth(activity);
+                        done.onLoggedIn();
+                    }
+                    @Override public void onError(int code) {
+                        fpPrompting = false;
+                        showError(SecurityCore.systemErrorText(code));
+                    }
+                    @Override public void onFailed() {
+                        showError("没认出来，再试一次，"
+                                + "或用手机锁屏密码。");
+                    }
+                });
+    }
+
     private void renderLogin() {
+        if (AccountManager.systemLockEnabled(activity)) {
+            renderSystemLogin();
+            if (!AccountManager.appLockEnabled(activity)) return;
+            TextView divider = UiKit.label(activity,
+                    "或用旧版应用锁密码", 12.5f, false,
+                    UiKit.textMuted(activity));
+            divider.setGravity(Gravity.CENTER);
+            divider.setSingleLine(false);
+            divider.setEllipsize(null);
+            divider.setPadding(dp(8), dp(16), dp(8), 0);
+            formBox.addView(divider);
+        }
         boolean fp = FingerprintCore.shouldPrompt(
                 AccountManager.appLockEnabled(activity),
                 AccountManager.fingerprintEnabled(activity),
