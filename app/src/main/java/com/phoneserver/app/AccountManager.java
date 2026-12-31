@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.phoneserver.app.core.AccountCore;
+import com.phoneserver.app.core.SecurityCore;
 
 /**
  * v2.9.1 optional app lock storage (v2.9.0 forced local account,
@@ -29,8 +30,17 @@ public final class AccountManager {
     private static final String KEY_LAST_FAILURE = "login_last_failure";
     private static final String KEY_APP_LOCK = "app_lock_enabled";
     private static final String KEY_FINGERPRINT = "fingerprint_enabled";
-    /** Unlocked for this process only; a fresh start locks again. */
+    // v6.4.0 安全中心: system biometric / device-credential lock.
+    private static final String KEY_SYSTEM_LOCK = "system_lock_enabled";
+    private static final String KEY_BIOMETRIC = "security_biometric_enabled";
+    private static final String KEY_DEVICE_CRED = "security_device_cred_enabled";
+    private static final String KEY_EVERY_OPEN = "security_every_open";
+    private static final String KEY_ON_BACKGROUND = "security_on_background";
+    private static final String KEY_AUTO_MINUTES = "security_auto_lock_minutes";
+    /** Unlocked for this process only; never persisted. */
     private static volatile boolean unlockedThisProcess = false;
+    private static volatile long backgroundedAt = 0;
+    private static volatile boolean relockDue = false;
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -109,18 +119,117 @@ public final class AccountManager {
 
     /** System said the finger matches: same state as password OK. */
     public static void unlockWithBiometric(Context ctx) {
-        clearFailures(ctx);
-        startSession(ctx);
-        unlockedThisProcess = true;
+        unlockWithSystemAuth(ctx);
     }
 
-    /** Gate only when the user turned the app lock on themselves. */
+    // ---- v6.4.0 安全中心 system lock -------------------------------
+
+    /** System lock: no VEYR password, Android verifies the user. */
+    public static boolean systemLockEnabled(Context ctx) {
+        return safeBoolean(ctx, KEY_SYSTEM_LOCK, false);
+    }
+
+    public static void setSystemLockEnabled(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_SYSTEM_LOCK, on).apply();
+        if (on) {
+            unlockedThisProcess = true;
+            relockDue = false;
+            backgroundedAt = 0;
+        }
+    }
+
+    public static boolean anyLockEnabled(Context ctx) {
+        return systemLockEnabled(ctx) || appLockEnabled(ctx);
+    }
+
+    public static boolean biometricEnabled(Context ctx) {
+        return safeBoolean(ctx, KEY_BIOMETRIC, true);
+    }
+
+    public static void setBiometricEnabled(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_BIOMETRIC, on).apply();
+    }
+
+    public static boolean deviceCredentialEnabled(Context ctx) {
+        return safeBoolean(ctx, KEY_DEVICE_CRED, true);
+    }
+
+    public static void setDeviceCredentialEnabled(Context ctx,
+                                                  boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_DEVICE_CRED, on).apply();
+    }
+
+    public static boolean lockEveryOpen(Context ctx) {
+        return safeBoolean(ctx, KEY_EVERY_OPEN, true);
+    }
+
+    public static void setLockEveryOpen(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_EVERY_OPEN, on).apply();
+    }
+
+    public static boolean lockOnBackground(Context ctx) {
+        return safeBoolean(ctx, KEY_ON_BACKGROUND, true);
+    }
+
+    public static void setLockOnBackground(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_ON_BACKGROUND, on).apply();
+    }
+
+    public static int autoLockMinutes(Context ctx) {
+        int m = safeInt(ctx, KEY_AUTO_MINUTES, 1);
+        return SecurityCore.validAutoLockMinutes(m) ? m : 1;
+    }
+
+    public static void setAutoLockMinutes(Context ctx, int minutes) {
+        if (!SecurityCore.validAutoLockMinutes(minutes)) return;
+        prefs(ctx).edit().putInt(KEY_AUTO_MINUTES, minutes).apply();
+    }
+
+    /** Android verified the user: unlock for this process only. */
+    public static void unlockWithSystemAuth(Context ctx) {
+        clearFailures(ctx);
+        if (hasAccount(ctx)) startSession(ctx);
+        unlockedThisProcess = true;
+        relockDue = false;
+        backgroundedAt = 0;
+    }
+
+    /** App went to background; system auth sheets do not count. */
+    public static void markBackgrounded(Context ctx) {
+        if (BiometricLock.authInProgress()) return;
+        if (anyLockEnabled(ctx) && unlockedThisProcess) {
+            backgroundedAt = System.currentTimeMillis();
+        }
+    }
+
+    /**
+     * Back in foreground: true when the auto-lock time passed
+     * and the gate must show again. Consumes the timestamp.
+     */
+    public static boolean checkRelock(Context ctx) {
+        long at = backgroundedAt;
+        backgroundedAt = 0;
+        if (SecurityCore.shouldRelock(anyLockEnabled(ctx),
+                lockOnBackground(ctx), at,
+                System.currentTimeMillis(), autoLockMinutes(ctx))) {
+            unlockedThisProcess = false;
+            relockDue = true;
+            SecureStore.remove(ctx, KEY_SESSION);
+            return true;
+        }
+        return false;
+    }
+
+    /** Gate only when the user turned a lock on themselves. */
     public static boolean needsUnlock(Context ctx) {
-        return appLockEnabled(ctx) && !unlockedThisProcess;
+        return SecurityCore.needsGate(anyLockEnabled(ctx),
+                unlockedThisProcess, lockEveryOpen(ctx), relockDue);
     }
 
     public static void lockNow(Context ctx) {
         unlockedThisProcess = false;
+        relockDue = true;
+        backgroundedAt = 0;
         SecureStore.remove(ctx, KEY_SESSION);
     }
 
