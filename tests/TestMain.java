@@ -1283,19 +1283,21 @@ public class TestMain {
             java.util.List<TunnelCore.Provider> providers =
                     TunnelCore.freeProviders();
             check("free providers no-screen first pinggy fallback",
-                    providers.size() == 6
+                    providers.size() == 7
                             && providers.get(0).id.equals("localhostrun")
                             && providers.get(1).id.equals("cloudflare")
-                            && providers.get(2).id.equals("tunnelmole")
-                            && providers.get(3).id.equals("bore")
-                            && providers.get(4).id.equals("serveo")
-                            && providers.get(5).id.equals("pinggy")
+                            && providers.get(2).id.equals("cloudflare-quic")
+                            && providers.get(3).id.equals("tunnelmole")
+                            && providers.get(4).id.equals("bore")
+                            && providers.get(5).id.equals("serveo")
+                            && providers.get(6).id.equals("pinggy")
                             && !providers.get(0).visitorScreen
                             && !providers.get(1).visitorScreen
                             && !providers.get(2).visitorScreen
                             && !providers.get(3).visitorScreen
-                            && providers.get(4).visitorScreen
+                            && !providers.get(4).visitorScreen
                             && providers.get(5).visitorScreen
+                            && providers.get(6).visitorScreen
                             && providers.stream().allMatch(pr -> pr.timeoutMs > 0
                                     && !pr.limitNote.isEmpty()),
                     providers.toString());
@@ -1312,7 +1314,7 @@ public class TestMain {
             check("rotated providers switch channel wraps",
                     TunnelCore.rotatedProviders("pinggy").get(0).id
                             .equals("localhostrun")
-                            && TunnelCore.rotatedProviders("pinggy").size() == 6
+                            && TunnelCore.rotatedProviders("pinggy").size() == 7
                             && TunnelCore.rotatedProviders("tunnelmole")
                                     .get(0).id.equals("bore")
                             && TunnelCore.rotatedProviders("bore").get(0).id
@@ -1330,20 +1332,21 @@ public class TestMain {
                     "");
             // v2.10.8: all-channels-failed auto-retry backoff
             // 1/2/5/10 minutes, capped; note names attempt + delay.
-            check("tunnel retry backoff 1/2/5/10 capped",
-                    TunnelCore.retryDelayMs(1) == 60000L
-                            && TunnelCore.retryDelayMs(2) == 120000L
-                            && TunnelCore.retryDelayMs(3) == 300000L
-                            && TunnelCore.retryDelayMs(4) == 600000L
+            check("tunnel retry backoff 30s/1/2/5/10 capped",
+                    TunnelCore.retryDelayMs(1) == 30000L
+                            && TunnelCore.retryDelayMs(2) == 60000L
+                            && TunnelCore.retryDelayMs(3) == 120000L
+                            && TunnelCore.retryDelayMs(4) == 300000L
+                            && TunnelCore.retryDelayMs(5) == 600000L
                             && TunnelCore.retryDelayMs(99) == 600000L
-                            && TunnelCore.retryDelayMs(0) == 60000L,
+                            && TunnelCore.retryDelayMs(0) == 30000L,
                     "");
             check("tunnel retry note explains auto retry",
                     TunnelCore.retryNote(2, TunnelCore.retryDelayMs(2))
                             .contains("自动重试")
                             && TunnelCore.retryNote(2,
                                     TunnelCore.retryDelayMs(2))
-                                    .contains("2 分钟")
+                                    .contains("1 分钟")
                             && TunnelCore.retryNote(2,
                                     TunnelCore.retryDelayMs(2))
                                     .contains("第 2 次")
@@ -3019,7 +3022,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"6.4.1\"")
+                                    "android:versionName=\"6.4.2\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3043,8 +3046,9 @@ public class TestMain {
                     order.get(0).id.equals("localhostrun")
                             && order.get(1).id.equals("tunnelmole")
                             && order.get(2).id.equals("cloudflare")
-                            && order.get(3).id.equals("bore")
-                            && order.get(4).id.equals("serveo")
+                            && order.get(3).id.equals("cloudflare-quic")
+                            && order.get(4).id.equals("bore")
+                            && order.get(5).id.equals("serveo")
                             && order.get(order.size() - 1).id
                                     .equals("pinggy"),
                     order.toString());
@@ -3058,9 +3062,10 @@ public class TestMain {
                     order2.get(0).id.equals("cloudflare")
                             && order2.get(order2.size() - 1).id
                                     .equals("pinggy")
-                            && order2.get(2).id.equals("tunnelmole")
-                            && order2.get(3).id.equals("bore")
-                            && order2.get(4).id.equals("serveo"),
+                            && order2.get(2).id.equals("cloudflare-quic")
+                            && order2.get(3).id.equals("tunnelmole")
+                            && order2.get(4).id.equals("bore")
+                            && order2.get(5).id.equals("serveo"),
                     order2.toString());
             java.util.List<TunnelCore.Provider> excl =
                     TunnelCore.raceOrder(lat, "", "pinggy");
@@ -3070,10 +3075,10 @@ public class TestMain {
             java.util.List<TunnelCore.Provider> fixedOrder =
                     TunnelCore.raceOrder(lat, "pinggy", null, true);
             check("fixed domain race excludes warning channels",
-                    fixedOrder.size() == 4
+                    fixedOrder.size() == 5
                             && fixedOrder.stream().noneMatch(
                                     pr -> pr.visitorScreen)
-                            && TunnelCore.noScreenProviders().size() == 4
+                            && TunnelCore.noScreenProviders().size() == 5
                             && TunnelCore.isWarningProviderId("pinggy")
                             && TunnelCore.isWarningProviderId("serveo")
                             && !TunnelCore.isWarningProviderId("tunnelmole"),
@@ -3621,9 +3626,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"6.4.1\"")
+                                    "android:versionName=\"6.4.2\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"115\"")
+                                    "android:versionCode=\"116\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4613,9 +4618,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"6.4.1\"")
+                            "android:versionName=\"6.4.2\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"115\"")
+                                    "android:versionCode=\"116\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
