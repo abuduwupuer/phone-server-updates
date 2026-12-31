@@ -43,7 +43,7 @@ public final class CapabilityCore {
         public String script = "";      // relative .php in site
         public int intervalMin = 60;
         public boolean enabled = true;
-        /** v6.7.4 audit #20: site this task belongs to. Empty
+        /** v6.8.0 audit #20: site this task belongs to. Empty
             only for tasks saved before site binding existed;
             those never run until bound in the UI, so switching
             the current site can no longer run a task's script
@@ -99,7 +99,7 @@ public final class CapabilityCore {
     }
 
     // name|script|interval|enabled|lastRun|lastResult|siteId
-    // (sanitized; siteId absent in pre-v6.7.4 rows = unbound)
+    // (sanitized; siteId absent in pre-v6.8.0 rows = unbound)
     public static String encodeTasks(List<CronTask> tasks) {
         StringBuilder sb = new StringBuilder();
         if (tasks == null) return "";
@@ -187,7 +187,7 @@ public final class CapabilityCore {
                 || (before == Health.DOWN && after == Health.OK);
     }
 
-    /** v6.7.4 audit #20: health checks must keep running when
+    /** v6.8.0 audit #20: health checks must keep running when
         the server process is gone (that is exactly when the
         alert matters), driven by an alarm instead of only the
         in-server tick. A server the user stopped on purpose
