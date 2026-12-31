@@ -7,7 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.TimeZone;
 
-/** v6.7.3 audit fix #19: traffic analysis counted the owner's
+/** v6.7.4 audit fix #19: traffic analysis counted the owner's
  * local previews as external visitors, and the 7-day window
  * was truncated by the 2000-line mixed history cap. */
 public class TestV673 {
@@ -121,8 +121,8 @@ public class TestV673 {
   check("ai visits external only", ai.contains("countVisitsSince"));
 
   String manifest = read("app/src/main/AndroidManifest.xml");
-  check("version 6.7.3/141", manifest.contains("versionName=\"6.7.3\"")
-      && manifest.contains("versionCode=\"141\""));
+  check("version 6.7.4/141", manifest.contains("versionName=\"6.7.4\"")
+      && manifest.contains("versionCode=\"142\""));
   System.out.println("TestV673: " + passed + " passed, " + failed + " failed");
   if (failed > 0) System.exit(1);
  }
