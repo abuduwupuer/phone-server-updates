@@ -3,7 +3,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.io.File;
 import java.util.Collections;
-/** v6.5.6 fix #2: nginx carries the same protections as builtin
+/** v6.5.7 fix #2: nginx carries the same protections as builtin
  *  (password, localhost-only, site settings, DB env, rewrite
  *  template, /__mpay/ proxy) or refuses to start. */
 public class TestV656 {
@@ -12,7 +12,7 @@ public class TestV656 {
     static String read(String p)throws Exception{return new String(Files.readAllBytes(new File(p).toPath()),StandardCharsets.UTF_8);}
     public static void main(String[] a)throws Exception{
         String manifest=read("app/src/main/AndroidManifest.xml");
-        check("version 6.5.6/124",manifest.contains("versionName=\"6.5.6\"")&&manifest.contains("versionCode=\"124\""));
+        check("version 6.5.7/125",manifest.contains("versionName=\"6.5.7\"")&&manifest.contains("versionCode=\"125\""));
         String tpl=read("app/src/main/assets/engines/nginx.conf.tpl");
         String base=EngineConfigCore.render("nginx",tpl,"/data/files","/data/site/public",18081,
                 Collections.singletonList(19001),64,"tok123");
