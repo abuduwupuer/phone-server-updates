@@ -223,7 +223,7 @@ public final class MonitorCenterUi {
     private void renderCharts(List<MonitorCore.Sample> all,
                               long nowMs) {
         chartBox.removeAllViews();
-        addChart(all, nowMs, "cpu", "本应用 CPU（%）");
+        addChart(all, nowMs, "cpu", "本应用 CPU（占整机算力 %）");
         addChart(all, nowMs, "mem", "整机内存占用（%）");
         addChart(all, nowMs, "latency", "外网打开延迟（ms）");
         // Visit trend from real history events, bucketed by day.
@@ -289,7 +289,7 @@ public final class MonitorCenterUi {
     private void renderDetail(MonitorCore.Sample now,
                               List<MonitorCore.Sample> inRange) {
         StringBuilder sb = new StringBuilder();
-        sb.append("CPU（本应用）：").append(now.cpuPct >= 0
+        sb.append("CPU（本应用进程，占整机算力，不含 PHP/数据库）：").append(now.cpuPct >= 0
                 ? now.cpuPct + "%" : "暂不可用");
         sb.append("\n内存（整机）：").append(now.memPct >= 0
                 ? now.memPct + "%" : "暂不可用");
