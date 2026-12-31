@@ -704,6 +704,51 @@ public final class PhoneMoveCore {
         return new SecretKeySpec(raw, "AES");
     }
 
+    /**
+     * v6.6.4 audit fix #10: truthful import-failure state.
+     * Secrets/settings are written before sites restore, so a
+     * failure (or cancel) mid-restore has already changed data;
+     * the old blanket "现在的数据没有动" was false then. Only
+     * claim untouched when nothing was written yet; otherwise
+     * name exactly what landed and warn it is not auto-undone.
+     */
+    public static String importWrittenText(int secretsRestored,
+                                           boolean settingsApplied,
+                                           List<String> restoredNames,
+                                           String restoringName) {
+        List<String> parts = new ArrayList<>();
+        if (secretsRestored > 0) {
+            parts.add(secretsRestored + " 项密码密钥");
+        }
+        if (settingsApplied) {
+            parts.add("搬家包里的设置（可能已写入一部分）");
+        }
+        if (restoredNames != null && !restoredNames.isEmpty()) {
+            parts.add("已恢复 " + restoredNames.size() + " 个网站（"
+                    + String.join("、", restoredNames) + "）");
+        }
+        if (restoringName != null && !restoringName.isEmpty()) {
+            parts.add("正在恢复的网站「" + restoringName
+                    + "」可能已写入一部分");
+        }
+        if (parts.isEmpty()) return "现在的数据没有动。";
+        return "注意：失败前已经写入一部分，不会自动撤销："
+                + String.join("、", parts)
+                + "。原有网站没有被覆盖删除。先到网站列表检查"
+                + "已恢复的网站和设置，再决定是否重新导入，"
+                + "避免重复导入。";
+    }
+
+    /** True when importWrittenText would report partial writes. */
+    public static boolean importWroteAnything(int secretsRestored,
+                                              boolean settingsApplied,
+                                              List<String> restoredNames,
+                                              String restoringName) {
+        return secretsRestored > 0 || settingsApplied
+                || (restoredNames != null && !restoredNames.isEmpty())
+                || (restoringName != null && !restoringName.isEmpty());
+    }
+
     // ---- helpers ---------------------------------------------------
 
     private static IOException bad(String msg) {
@@ -886,7 +931,9 @@ public final class PhoneMoveCore {
                 + "通知、电池优化、自启动这些系统开关要在"
                 + "新手机上重新打开。\n"
                 + "包里带每个文件的 SHA-256 校验，导入时会自动"
-                + "核对，损坏的包会被拒绝、不会恢复一半。\n"
+                + "核对，校验没通过会在恢复前拒绝；恢复中途"
+                + "失败或取消时，弹窗会写明已写入哪些内容，"
+                + "不会假装数据没动。\n"
                 + "注意：搬家包里有全部数据和密钥，请像保管密码"
                 + "一样保管，不要发给不相干的人。\n";
     }
