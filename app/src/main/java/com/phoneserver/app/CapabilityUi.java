@@ -449,7 +449,98 @@ public final class CapabilityUi {
         row.addView(config);
         row.addView(upload);
         card.addView(row);
+        // v6.7.1 audit #17: auto upload + remote restore, so
+        // WebDAV is no longer manual-upload only.
+        boolean auto = AppState.safeBoolean(activity,
+                CapabilityRunner.PREF_WEBDAV_AUTO, false);
+        body(card, auto
+                ? "自动上传：开。有新整站备份时，服务器运行中"
+                        + "或打开 APP 会自动传到 WebDAV，"
+                        + "失败 30 分钟后重试。"
+                : "自动上传：关。现在只有手动点上面按钮才传，"
+                        + "异地副本容易过期。");
+        LinearLayout row2 = UiKit.row(activity);
+        Button autoBtn = UiKit.smallButton(activity,
+                auto ? "关自动上传" : "开自动上传");
+        autoBtn.setSingleLine(false);
+        autoBtn.setOnClickListener(v -> {
+            AppState.prefs(activity).edit().putBoolean(
+                    CapabilityRunner.PREF_WEBDAV_AUTO, !auto)
+                    .apply();
+            if (!auto) {
+                CapabilityRunner.maybeAutoWebDav(activity);
+            }
+            rebuild();
+        });
+        Button restore = UiKit.smallButton(activity,
+                "从 WebDAV 恢复");
+        restore.setSingleLine(false);
+        restore.setOnClickListener(v -> webDavRestorePick());
+        row2.addView(autoBtn);
+        row2.addView(restore);
+        card.addView(row2);
         action(card, "先去备份一次", nav::sitesBackup);
+    }
+
+    /** List remote backups, let the user pick, confirm, restore. */
+    private void webDavRestorePick() {
+        UiKit.toast(activity, "正在看 WebDAV 里的备份，稍等…");
+        android.os.Handler handler = new android.os.Handler(
+                android.os.Looper.getMainLooper());
+        new Thread(() -> {
+            java.util.List<String> names;
+            String error = null;
+            try {
+                names = CapabilityRunner.listWebDavBackups(activity);
+            } catch (Exception e) {
+                names = java.util.Collections.emptyList();
+                error = e.getMessage();
+            }
+            final java.util.List<String> shown = names;
+            final String err = error;
+            handler.post(() -> {
+                if (!alive()) return;
+                if (err != null) {
+                    new AlertDialog.Builder(activity)
+                            .setTitle("从 WebDAV 恢复")
+                            .setMessage("没列出远端备份：" + err)
+                            .setPositiveButton("知道了", null).show();
+                    return;
+                }
+                if (shown.isEmpty()) {
+                    new AlertDialog.Builder(activity)
+                            .setTitle("从 WebDAV 恢复")
+                            .setMessage("WebDAV 目录里还没有 .zip "
+                                    + "备份。先上传一次最新备份。")
+                            .setPositiveButton("知道了", null).show();
+                    return;
+                }
+                String[] items = shown.toArray(new String[0]);
+                new AlertDialog.Builder(activity)
+                        .setTitle("选要恢复的远端备份（新→旧）")
+                        .setItems(items, (d, which) -> {
+                            String name = items[which];
+                            new AlertDialog.Builder(activity)
+                                    .setTitle("确认恢复")
+                                    .setMessage("会下载「" + name
+                                            + "」并恢复到当前网站。"
+                                            + "恢复前会自动备份"
+                                            + "现在的样子，可回滚。"
+                                            + "恢复时服务器会重启。")
+                                    .setPositiveButton("下载并恢复",
+                                            (d2, w2) -> bg(
+                                                    "从 WebDAV 恢复",
+                                                    () -> CapabilityRunner
+                                                            .downloadAndRestoreWebDav(
+                                                                    activity,
+                                                                    name)))
+                                    .setNegativeButton("取消", null)
+                                    .show();
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
+            });
+        }, "webdav-list").start();
     }
 
     private void webDavDialog() {
