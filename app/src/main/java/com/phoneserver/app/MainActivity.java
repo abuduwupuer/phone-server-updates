@@ -893,7 +893,7 @@ public class MainActivity extends Activity {
         // V5.0: first-run AI/manual choice + due local patrol.
         navBar.post(() -> {
             AiButler2Ui.maybeShowFirstWizard(this);
-            AiButler2Ui.maybePatrol(this);
+            AiButler2Ui.maybeOpsCheck(this);
         });
         navBar.post(() -> moveNavIndicator(currentTab, false));
     }
