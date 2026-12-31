@@ -99,9 +99,9 @@ public class TestV641 {
 
         String manifest = new String(Files.readAllBytes(
                 Paths.get("app/src/main/AndroidManifest.xml")), "UTF-8");
-        check("version 6.5.0/118",
-                manifest.contains("versionName=\"6.5.0\"")
-                        && manifest.contains("versionCode=\"118\""));
+        check("version 6.5.1/119",
+                manifest.contains("versionName=\"6.5.1\"")
+                        && manifest.contains("versionCode=\"119\""));
 
         System.out.println("TestV641: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
