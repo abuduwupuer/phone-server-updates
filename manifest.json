@@ -1,17 +1,17 @@
 {
-  "versionCode": 140,
-  "versionName": "6.7.2",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
+  "versionCode": 141,
+  "versionName": "6.7.3",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk"
   ],
-  "sha256": "bf59ca216e0eb3bc3966af15871d424836adfda41dc19192d743c1561855a5ab",
+  "sha256": "942831fbcd593942e23f5688872ee866beb42437d37b5535fa0669cab622e2e4",
   "size": 128274879,
-  "notes": "第18项：CPU改占整机算力口径，资源预警可设超限自动保护",
+  "notes": "第19项：流量分析口径修正，外部访客与本机打开分开计，近7天独立汇总不受记录条数限制",
   "minVersionCode": 40
 }
