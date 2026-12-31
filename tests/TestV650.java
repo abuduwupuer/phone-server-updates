@@ -41,9 +41,9 @@ public class TestV650 {
                 new File("app/src/main/AndroidManifest.xml").toPath()),
                 StandardCharsets.UTF_8);
         check("version 6.6.3/130",
-                manifest.contains("android:versionName=\"6.7.2\"")
+                manifest.contains("android:versionName=\"6.7.3\"")
                         && manifest.contains(
-                                "android:versionCode=\"140\""));
+                                "android:versionCode=\"141\""));
 
         // Detection: marker file wins, plain ThinkPHP is not MPay.
         File mpay = site("think", "public/index.php",
