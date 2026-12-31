@@ -126,6 +126,8 @@ public class MainActivity extends Activity {
 
     private final LinearLayout[] panels = new LinearLayout[13];
     private final boolean[] panelBuilt = new boolean[13];
+    private LinearLayout crashBannerCard;
+    private TextView crashBannerText;
     private String lastStatusSig;
     private final LinearLayout[] tabItems = new LinearLayout[13];
     private final UiKit.IconView[] tabIcons = new UiKit.IconView[13];
@@ -911,6 +913,11 @@ public class MainActivity extends Activity {
         if (idx < 0 || idx >= panels.length || panels[idx] == null) return;
         if (panelBuilt[idx]) return;
         panelBuilt[idx] = true;
+        // v6.5.2: drop any half-built children from a failed
+        // earlier attempt, or retrying stacks duplicate cards
+        // (安全中心/换手机搬家 each twice) and the sub-tab
+        // grouping below never gets registered.
+        panels[idx].removeAllViews();
         try {
         switch (idx) {
             case 0: buildServerPanel(panels[0]); break;
@@ -999,6 +1006,7 @@ public class MainActivity extends Activity {
             // Allow a retry on next entry instead of leaving a
             // half-built page marked built.
             panelBuilt[idx] = false;
+            panels[idx].removeAllViews();
             try {
                 AppState.appendLog(this, "打开页面出错（已拦下）："
                         + e);
@@ -1121,7 +1129,10 @@ public class MainActivity extends Activity {
             }
             subTabGroups.put(tab, groups);
         }
-        if (sub >= 0 && sub < groups.size()) groups.get(sub).add(v);
+        if (sub >= 0 && sub < groups.size()
+                && !groups.get(sub).contains(v)) {
+            groups.get(sub).add(v);
+        }
     }
 
     /**
@@ -1131,6 +1142,18 @@ public class MainActivity extends Activity {
      */
     private void groupChildren(int tab, LinearLayout parent,
                                int[] assign, int defaultGroup) {
+        // v6.5.2: forget boxes registered by an earlier grouping
+        // of this same parent (retry after a failed build).
+        java.util.List<java.util.List<View>> oldGroups =
+                subTabGroups.get(tab);
+        if (oldGroups != null) {
+            for (java.util.List<View> g : oldGroups) {
+                g.removeIf(v -> v.getTag() instanceof String
+                        && ((String) v.getTag())
+                                .startsWith("subtab-box-")
+                        && v.getParent() == null);
+            }
+        }
         int n = parent.getChildCount();
         java.util.List<View> children = new java.util.ArrayList<>();
         for (int i = 0; i < n; i++) children.add(parent.getChildAt(i));
@@ -1140,6 +1163,7 @@ public class MainActivity extends Activity {
         for (int g = 0; g < count; g++) {
             boxes[g] = new LinearLayout(this);
             boxes[g].setOrientation(LinearLayout.VERTICAL);
+            boxes[g].setTag("subtab-box-" + tab + "-" + g);
             parent.addView(boxes[g]);
             registerSubTabView(tab, g, boxes[g]);
         }
@@ -1157,7 +1181,7 @@ public class MainActivity extends Activity {
                 // Workbench: hero/upload/wizard/quick/cockpit/
                 // sites/AI | address/check | guide/setup
                 groupChildren(idx, panels[idx], new int[]{
-                        0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 1}, 0);
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 1}, 0);
                 break;
             case EasyCore.TAB_MY_SITES:
                 registerSubTabView(idx,
@@ -1204,9 +1228,9 @@ public class MainActivity extends Activity {
                         panels[idx]);
                 break;
             case EasyCore.TAB_MINE:
-                // lock/move/update | setup/backup | appearance |
+                // update/lock/move | setup/backup | appearance |
                 // help/FAQ | advanced/about (child order in
-                // buildEasyHelpPanel)
+                // buildEasyHelpPanel; v6.5.2 update first)
                 groupChildren(idx, panels[idx], new int[]{
                         0, 0, 0, 1, 1, 2, 3, 3, 4, 4}, 4);
                 break;
@@ -1251,6 +1275,7 @@ public class MainActivity extends Activity {
         refreshUpdateBadge();
         UiKit.animateIn(panels[group[0]]);
         if (idx == EasyCore.TAB_HOME) {
+            refreshCrashBanner();
             lastStatusSig = null;
             refreshStatus();
         } else if (idx == EasyCore.TAB_MY_SITES) {
@@ -1305,7 +1330,16 @@ public class MainActivity extends Activity {
         }
         if (panel == EasyCore.PANEL_CAPABILITY
                 && capabilityUi != null) {
-            capabilityUi.refresh();
+            try {
+                capabilityUi.refresh();
+            } catch (Throwable e) {
+                try {
+                    AppState.appendLog(this,
+                            "能力中心刷新出错（已拦下）：" + e);
+                } catch (Throwable ignored) { }
+                UiKit.toast(this, "能力中心刷新出了点问题，"
+                        + "已记在服务器→运行记录。");
+            }
         }
         UiKit.animateIn(panels[panel]);
     }
@@ -1469,7 +1503,74 @@ public class MainActivity extends Activity {
                 ServerService.tunnelState().name());
     }
 
+    /** v6.5.2: after a crash, the workbench top says so and
+        jumps straight to the run log. Hidden when no crash is
+        pending. Falls back to scanning the run log so crashes
+        recorded by older versions also surface once. */
+    private void buildCrashBanner(LinearLayout root) {
+        crashBannerCard = UiKit.card(this, root, "上次崩溃提示");
+        crashBannerText = UiKit.label(this, "", 14, false,
+                UiKit.textPrimary(this));
+        crashBannerText.setSingleLine(false);
+        crashBannerText.setPadding(0, dp(8), 0, 0);
+        crashBannerCard.addView(crashBannerText);
+        LinearLayout row = UiKit.row(this);
+        Button logBtn = UiKit.smallButton(this, "看运行记录");
+        logBtn.setSingleLine(false);
+        logBtn.setOnClickListener(v -> {
+            AppState.ackCrash(this);
+            refreshCrashBanner();
+            showTabSub(EasyCore.TAB_MONITOR,
+                    com.phoneserver.app.core.SubTabCore
+                            .MONITOR_LOGS);
+        });
+        Button okBtn = UiKit.smallButton(this, "知道了");
+        okBtn.setSingleLine(false);
+        okBtn.setOnClickListener(v -> {
+            AppState.ackCrash(this);
+            refreshCrashBanner();
+        });
+        row.addView(logBtn);
+        row.addView(okBtn);
+        crashBannerCard.addView(row);
+        crashBannerCard.setVisibility(View.GONE);
+        refreshCrashBanner();
+    }
+
+    private void refreshCrashBanner() {
+        if (crashBannerCard == null) return;
+        try {
+            long at = AppState.crashPendingAt(this);
+            String summary = AppState.crashPendingSummary(this);
+            if (!com.phoneserver.app.core.CrashCore.shouldShow(
+                    at, AppState.crashAckAt(this))) {
+                // Older versions only logged the crash: surface
+                // it once, then ack so it does not nag forever.
+                String line = com.phoneserver.app.core.CrashCore
+                        .lastCrashLine(
+                                AppState.readLogLines(this, 200));
+                if (!line.isEmpty()
+                        && AppState.crashAckAt(this) == 0
+                        && at == 0) {
+                    summary = line;
+                    at = 1;
+                }
+            }
+            boolean show = at > 0;
+            crashBannerCard.setVisibility(
+                    show ? View.VISIBLE : View.GONE);
+            if (show && crashBannerText != null) {
+                UiKit.setTextIfChanged(crashBannerText,
+                        com.phoneserver.app.core.CrashCore
+                                .bannerText(summary));
+            }
+        } catch (Throwable ignored) {
+            crashBannerCard.setVisibility(View.GONE);
+        }
+    }
+
     private void buildEasyHomePanel(LinearLayout root) {
+        buildCrashBanner(root);
         // v4.1 hero: server main visual bound to real state, then
         // start / manage / stop. Stop asks first; a failed start
         // shows the real error line under the visual.
@@ -3605,7 +3706,9 @@ public class MainActivity extends Activity {
             legacyRow.addView(deleteBtn);
             card.addView(legacyRow);
         }
-        refreshAccountCard();
+        try {
+            refreshAccountCard();
+        } catch (Throwable ignored) { }
     }
 
     private void refreshAccountCard() {
@@ -3787,14 +3890,29 @@ public class MainActivity extends Activity {
      */
     private void buildPhoneMoveCard(LinearLayout root) {
         LinearLayout card = UiKit.card(this, root, "换手机搬家");
-        java.util.List<SiteStore.Site> movable =
-                PhoneMoveManager.sites(store);
-        long est = PhoneMoveManager.estimatedBytes(store);
-        String status = movable.isEmpty()
-                ? "还没有自己的网站，有网站后这里能一键打包搬走。"
-                : "现在有 " + movable.size() + " 个网站，约 "
-                        + HttpServerCore.humanSize(est)
-                        + "，打包发到新手机导入就能全部恢复。";
+        // v6.5.2: the site count query sits before every button;
+        // if it threw, the card had no buttons （打不开）, the
+        // update card after it never built, and retrying stacked
+        // duplicate cards. Query failure now only changes the
+        // status line; buttons always build.
+        String status;
+        try {
+            java.util.List<SiteStore.Site> movable =
+                    PhoneMoveManager.sites(store);
+            long est = PhoneMoveManager.estimatedBytes(store);
+            status = movable.isEmpty()
+                    ? "还没有自己的网站，有网站后这里能一键打包搬走。"
+                    : "现在有 " + movable.size() + " 个网站，约 "
+                            + HttpServerCore.humanSize(est)
+                            + "，打包发到新手机导入就能全部恢复。";
+        } catch (Throwable e) {
+            try {
+                AppState.appendLog(this,
+                        "换手机搬家网站查询出错（已拦下）：" + e);
+            } catch (Throwable ignored) { }
+            status = "网站数量暂时没检测到（已记运行记录），"
+                    + "下面按钮照常能用。";
+        }
         TextView note = UiKit.label(this, status, 14.5f, true,
                 UiKit.textPrimary(this));
         note.setPadding(0, dp(10), 0, 0);
@@ -4884,99 +5002,142 @@ public class MainActivity extends Activity {
         card.addView(widgetNote);
     }
 
-    private void buildEasyHelpPanel(LinearLayout root) {
-        buildAccountCard(root);
-        buildPhoneMoveCard(root);
-        buildUpdateCard(root);
-        buildSetupCard(root);
-
-        LinearLayout backupCard = UiKit.card(this, root, "备份总览");
-        mineBackupText = UiKit.label(this, "", 14, false,
-                UiKit.textMuted(this));
-        mineBackupText.setPadding(0, dp(8), 0, 0);
-        backupCard.addView(mineBackupText);
-        Button backupGoBtn = UiKit.smallButton(this,
-                "去「网站」里备份 / 恢复");
-        backupGoBtn.setOnClickListener(v -> showTabSub(
-                EasyCore.TAB_MY_SITES,
-                com.phoneserver.app.core.SubTabCore.SITES_BACKUP));
-        backupCard.addView(backupGoBtn);
-
-        buildAppearanceCard(root);
-
-        LinearLayout guideCard = UiKit.card(this, root, "帮助");
-        TextView guideText = UiKit.label(this,
-                "三步：选源码 zip、点启动、复制网址发给别人。",
-                14.5f, false, UiKit.textMuted(this));
-        guideText.setPadding(0, dp(10), 0, 0);
-        guideCard.addView(guideText);
-        Button replayBtn = UiKit.smallButton(this, "再看一遍新手引导");
-        replayBtn.setOnClickListener(v -> showOnboarding());
-        guideCard.addView(replayBtn);
-        Button shopGuideBtn = UiKit.smallButton(this, "新手新手向导");
-        shopGuideBtn.setOnClickListener(v -> openGuide());
-        guideCard.addView(shopGuideBtn);
-
-        LinearLayout faqCard = UiKit.card(this, root, "常见问题");
-        for (EasyCore.Faq faq : EasyCore.FAQS) {
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setPadding(0, dp(12), 0, 0);
-            Button qBtn = UiKit.smallButton(this, faq.question + "  ⌄");
-            qBtn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            item.addView(qBtn);
-            LinearLayout answerBox = new LinearLayout(this);
-            answerBox.setOrientation(LinearLayout.VERTICAL);
-            answerBox.setVisibility(View.GONE);
-            TextView aTv = UiKit.label(this, faq.answer, 14.5f, false,
-                    UiKit.textMuted(this));
-            aTv.setPadding(dp(4), dp(10), dp(4), 0);
-            aTv.setLineSpacing(0, 1.35f);
-            answerBox.addView(aTv);
-            if (!faq.actionLabel.isEmpty()) {
-                Button actBtn = UiKit.smallButton(this, faq.actionLabel);
-                actBtn.setOnClickListener(v -> faqAction(faq.actionId));
-                answerBox.addView(actBtn);
-            }
-            item.addView(answerBox);
-            qBtn.setOnClickListener(v -> {
-                boolean open = answerBox.getVisibility() != View.VISIBLE;
-                answerBox.setVisibility(open ? View.VISIBLE : View.GONE);
-                UiKit.setTextIfChanged(qBtn,
-                        faq.question + (open ? "  ⌃" : "  ⌄"));
-            });
-            faqCard.addView(item);
-        }
-
-        LinearLayout advCard = UiKit.card(this, root, "高级设置");
-        TextView advText = UiKit.label(this,
-                "网址后面的数字、访问密码、开机自启、PHP 调试这些"
-                        + "一般不用改的设置在这里。网站自己的设置、"
-                        + "数据库、固定网址在「网站」页；传文件、"
-                        + "改代码、运行环境在「服务器」页。",
-                14, false, UiKit.textMuted(this));
-        advText.setPadding(0, dp(10), 0, 0);
-        advCard.addView(advText);
-        Button advBtn = UiKit.smallButton(this, "服务器高级设置");
-        advBtn.setOnClickListener(v -> showAdvancedServer());
-        advCard.addView(advBtn);
-
-        LinearLayout aboutCard = UiKit.card(this, root, "关于");
-        String ver = "";
+    /** v6.5.2: one card failing must not kill the rest of
+        我的 (that is how the update card vanished and duplicate
+        half-built cards stacked up). Failed card shows a short
+        hint; grouping/sub-tabs still register. */
+    private void safeMineCard(LinearLayout root, String name,
+                              Runnable build) {
+        int before = root.getChildCount();
         try {
-            ver = getPackageManager().getPackageInfo(
-                    getPackageName(), 0).versionName;
-        } catch (Exception ignored) { }
-        TextView aboutText = UiKit.label(this,
-                "VEYR Server v" + ver
-                        + " · MOBILE SERVER · AI OPERATIONS"
-                        + "。把这台手机变成小服务器：上传源码 zip，"
-                        + "APP 自动配好，点启动就能把网址发给别人打开。"
-                        + "覆盖安装保留全部网站和数据，不要卸载、"
-                        + "不要清除全部数据。",
-                14, false, UiKit.textMuted(this));
-        aboutText.setPadding(0, dp(10), 0, 0);
-        aboutCard.addView(aboutText);
+            build.run();
+        } catch (Throwable e) {
+            // Drop the half-built card so exactly one card
+            // (the hint) remains and grouping stays aligned.
+            while (root.getChildCount() > before) {
+                root.removeViewAt(root.getChildCount() - 1);
+            }
+            try {
+                AppState.appendLog(this, "我的页「" + name
+                        + "」打开出错（已拦下）：" + e);
+            } catch (Throwable ignored) { }
+            try {
+                LinearLayout card = UiKit.card(this, root, name);
+                TextView hint = UiKit.label(this,
+                        "这一项暂时没检测到（已记运行记录），"
+                                + "其它功能照常能用。",
+                        14, false, UiKit.textMuted(this));
+                hint.setSingleLine(false);
+                hint.setPadding(0, dp(8), 0, 0);
+                card.addView(hint);
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    private void buildEasyHelpPanel(LinearLayout root) {
+        // v6.5.2: 软件更新 first — first thing seen on 我的→常用，
+        // before 安全中心/换手机搬家. Child order must stay in
+        // sync with registerPanelSubTabs TAB_MINE grouping:
+        // update/account/move | setup/backup | appearance |
+        // help/faq | advanced/about.
+        safeMineCard(root, "软件更新", () -> buildUpdateCard(root));
+        safeMineCard(root, "安全中心", () -> buildAccountCard(root));
+        safeMineCard(root, "换手机搬家",
+                () -> buildPhoneMoveCard(root));
+        safeMineCard(root, "稳定运行检查",
+                () -> buildSetupCard(root));
+        safeMineCard(root, "备份总览", () -> {
+            LinearLayout backupCard = UiKit.card(this, root, "备份总览");
+            mineBackupText = UiKit.label(this, "", 14, false,
+                    UiKit.textMuted(this));
+            mineBackupText.setPadding(0, dp(8), 0, 0);
+            backupCard.addView(mineBackupText);
+            Button backupGoBtn = UiKit.smallButton(this,
+                    "去「网站」里备份 / 恢复");
+            backupGoBtn.setOnClickListener(v -> showTabSub(
+                    EasyCore.TAB_MY_SITES,
+                    com.phoneserver.app.core.SubTabCore.SITES_BACKUP));
+            backupCard.addView(backupGoBtn);
+        });
+        safeMineCard(root, "外观", () -> buildAppearanceCard(root));
+        safeMineCard(root, "帮助", () -> {
+            LinearLayout guideCard = UiKit.card(this, root, "帮助");
+            TextView guideText = UiKit.label(this,
+                    "三步：选源码 zip、点启动、复制网址发给别人。",
+                    14.5f, false, UiKit.textMuted(this));
+            guideText.setPadding(0, dp(10), 0, 0);
+            guideCard.addView(guideText);
+            Button replayBtn = UiKit.smallButton(this, "再看一遍新手引导");
+            replayBtn.setOnClickListener(v -> showOnboarding());
+            guideCard.addView(replayBtn);
+            Button shopGuideBtn = UiKit.smallButton(this, "新手新手向导");
+            shopGuideBtn.setOnClickListener(v -> openGuide());
+            guideCard.addView(shopGuideBtn);
+        });
+        safeMineCard(root, "常见问题", () -> {
+            LinearLayout faqCard = UiKit.card(this, root, "常见问题");
+            for (EasyCore.Faq faq : EasyCore.FAQS) {
+                LinearLayout item = new LinearLayout(this);
+                item.setOrientation(LinearLayout.VERTICAL);
+                item.setPadding(0, dp(12), 0, 0);
+                Button qBtn = UiKit.smallButton(this, faq.question + "  ⌄");
+                qBtn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                item.addView(qBtn);
+                LinearLayout answerBox = new LinearLayout(this);
+                answerBox.setOrientation(LinearLayout.VERTICAL);
+                answerBox.setVisibility(View.GONE);
+                TextView aTv = UiKit.label(this, faq.answer, 14.5f, false,
+                        UiKit.textMuted(this));
+                aTv.setPadding(dp(4), dp(10), dp(4), 0);
+                aTv.setLineSpacing(0, 1.35f);
+                answerBox.addView(aTv);
+                if (!faq.actionLabel.isEmpty()) {
+                    Button actBtn = UiKit.smallButton(this, faq.actionLabel);
+                    actBtn.setOnClickListener(v -> faqAction(faq.actionId));
+                    answerBox.addView(actBtn);
+                }
+                item.addView(answerBox);
+                qBtn.setOnClickListener(v -> {
+                    boolean open = answerBox.getVisibility() != View.VISIBLE;
+                    answerBox.setVisibility(open ? View.VISIBLE : View.GONE);
+                    UiKit.setTextIfChanged(qBtn,
+                            faq.question + (open ? "  ⌃" : "  ⌄"));
+                });
+                faqCard.addView(item);
+            }
+        });
+        safeMineCard(root, "高级设置", () -> {
+            LinearLayout advCard = UiKit.card(this, root, "高级设置");
+            TextView advText = UiKit.label(this,
+                    "网址后面的数字、访问密码、开机自启、PHP 调试这些"
+                            + "一般不用改的设置在这里。网站自己的设置、"
+                            + "数据库、固定网址在「网站」页；传文件、"
+                            + "改代码、运行环境在「服务器」页。",
+                    14, false, UiKit.textMuted(this));
+            advText.setPadding(0, dp(10), 0, 0);
+            advCard.addView(advText);
+            Button advBtn = UiKit.smallButton(this, "服务器高级设置");
+            advBtn.setOnClickListener(v -> showAdvancedServer());
+            advCard.addView(advBtn);
+        });
+        safeMineCard(root, "关于", () -> {
+            LinearLayout aboutCard = UiKit.card(this, root, "关于");
+            String ver = "";
+            try {
+                ver = getPackageManager().getPackageInfo(
+                        getPackageName(), 0).versionName;
+            } catch (Exception ignored) { }
+            TextView aboutText = UiKit.label(this,
+                    "VEYR Server v" + ver
+                            + " · MOBILE SERVER · AI OPERATIONS"
+                            + "。把这台手机变成小服务器：上传源码 zip，"
+                            + "APP 自动配好，点启动就能把网址发给别人打开。"
+                            + "覆盖安装保留全部网站和数据，不要卸载、"
+                            + "不要清除全部数据。",
+                    14, false, UiKit.textMuted(this));
+            aboutText.setPadding(0, dp(10), 0, 0);
+            aboutCard.addView(aboutText);
+        });
     }
 
     private void updateMineBackupText() {
@@ -5068,11 +5229,14 @@ public class MainActivity extends Activity {
         updateStatusText = UiKit.label(this, "", 14, false,
                 UiKit.textMuted(this));
         updateStatusText.setPadding(0, dp(10), 0, 0);
+        updateStatusText.setSingleLine(false);
         card.addView(updateStatusText);
         LinearLayout row = UiKit.row(this);
         Button checkBtn = UiKit.smallButton(this, "检查更新");
+        checkBtn.setSingleLine(false);
         checkBtn.setOnClickListener(v -> checkForUpdate(true));
         Button setBtn = UiKit.smallButton(this, "更新设置");
+        setBtn.setSingleLine(false);
         setBtn.setOnClickListener(v -> showUpdateSettings());
         row.addView(checkBtn);
         row.addView(setBtn);
