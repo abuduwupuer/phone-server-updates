@@ -66,7 +66,8 @@ public final class AiWorkspaceUi {
     public void build(LinearLayout root) {
         LinearLayout head = UiKit.card(activity, root, "AI 管家");
         TextView intro = UiKit.label(activity,
-                "部署、检查、修复。危险操作先确认。",
+                "部署、检查、修复。危险操作先确认。"
+                        + AiWorkspaceCore.SCOPE_TEXT,
                 UiPalette.TEXT_AUX, false, UiKit.textMuted(activity));
         intro.setSingleLine(false);
         intro.setPadding(0, dp(8), 0, 0);
@@ -146,13 +147,14 @@ public final class AiWorkspaceUi {
         showResultPlaceholder();
 
         // ---- conversation ----
-        LinearLayout chatCard = UiKit.card(activity, root, "对话");
+        LinearLayout chatCard = UiKit.card(activity, root, "对话（本地诊断）");
         chatBox = new LinearLayout(activity);
         chatBox.setOrientation(LinearLayout.VERTICAL);
         chatCard.addView(chatBox);
-        addBubble(false, "说需求，或点快捷操作。");
+        addBubble(false, "说网站/PHP/数据库/外网/安全/MPay 的问题，"
+                + "或点快捷操作。闲聊我答不了。");
         questionInput = new EditText(activity);
-        questionInput.setHint("输入需求");
+        questionInput.setHint("问诊断问题，如：网站为什么打不开");
         questionInput.setSingleLine(false);
         questionInput.setMinLines(1);
         questionInput.setMaxLines(3);
@@ -233,7 +235,11 @@ public final class AiWorkspaceUi {
             return;
         }
         if (AiWorkspaceCore.isPaymentQuestion(q)) {
-            addBubble(false, AiWorkspaceCore.PAYMENT_REMOVED_TEXT);
+            addBubble(false, AiWorkspaceCore.PAYMENT_GUIDANCE_TEXT);
+            return;
+        }
+        if (!AiWorkspaceCore.isKnownTopic(q)) {
+            addBubble(false, AiWorkspaceCore.UNKNOWN_TOPIC_TEXT);
             return;
         }
         if (AiWorkspaceCore.asksToExecute(q)) {
