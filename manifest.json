@@ -1,17 +1,17 @@
 {
-  "versionCode": 116,
-  "versionName": "6.4.2",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.2/phone-server-debug.apk",
+  "versionCode": 117,
+  "versionName": "6.4.3",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.3/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.2/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.2/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.2/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.2/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.2/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.2/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.3/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.3/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.3/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.3/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.3/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.3/phone-server-debug.apk"
   ],
-  "sha256": "a0ff49d3c0e9ac0f0c535d5fb753fc31a2492cc813619ea5fa553b08e17e4ba8",
-  "size": 128250782,
-  "notes": "外网通道全失败修复：新增Cloudflare备用通道、两轮自动尝试、失败更快重试，警告页只作最后兜底",
+  "sha256": "9761c296b261db93e62e10209f31d0f851962024cfe460956b96641eace664ce",
+  "size": 128254878,
+  "notes": "Mpay/ThinkPHP打不开修复：旧首页设置不再挡public入口、自动补齐可写runtime目录、PHP出错给中文诊断页",
   "minVersionCode": 40
 }
