@@ -1,0 +1,477 @@
+package com.phoneserver.app.core;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * v6.5.0 MPay optional payment service integration.
+ *
+ * MPay itself is NOT bundled with VEYR: its licence in the package
+ * the user supplied only covers the ThinkPHP framework, so the app
+ * never ships MPay code, accounts or keys. The user deploys their
+ * own MPay zip as a site (existing upload flow); this core then
+ * runs it as an extra site on its own loopback port alongside the
+ * shop, and the main server reverse-proxies /__mpay/ to it so the
+ * cashier is reachable through the same public address / fixed
+ * domain as the shop. Arrival listening stays with the separate
+ * MPay listener assistant app on the same phone.
+ */
+public final class MpayCore {
+
+    public static final String PREFIX = "/__mpay";
+    public static final int DEFAULT_PORT = 18081;
+
+    private MpayCore() { }
+
+    /** Marker files of an MPay (ThinkPHP) deployment. */
+    public static boolean looksLikeMpay(File siteFilesDir, String siteName) {
+        if (siteFilesDir != null
+                && new File(siteFilesDir, "public/index.php").isFile()
+                && new File(siteFilesDir,
+                        "app/command/PaymentWatchCommand.php").isFile()) {
+            return true;
+        }
+        if (siteName == null) return false;
+        String n = siteName.toLowerCase(Locale.ROOT);
+        return n.contains("mpay") && siteFilesDir != null
+                && new File(siteFilesDir, "public/index.php").isFile();
+    }
+
+    /** First free port at/after DEFAULT_PORT not in used. */
+    public static int pickPort(Set<Integer> used) {
+        for (int p = DEFAULT_PORT; p < DEFAULT_PORT + 100; p++) {
+            if (used == null || !used.contains(p)) return p;
+        }
+        return DEFAULT_PORT;
+    }
+
+    public static String localBase(int port) {
+        return "http://127.0.0.1:" + port + "/";
+    }
+
+    /** Public base for the cashier through the main site address. */
+    public static String publicBase(String mainPublicUrl) {
+        String base = normalizeBase(mainPublicUrl);
+        return base.isEmpty() ? "" : base + PREFIX.substring(1) + "/";
+    }
+
+    public static String normalizeBase(String url) {
+        if (url == null) return "";
+        String u = url.trim();
+        if (!u.startsWith("http://") && !u.startsWith("https://")) {
+            return "";
+        }
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        return u + "/";
+    }
+
+    /**
+     * Parameters to paste into the shop's 易支付 channel settings.
+     * PID/KEY are placeholders: they live in the user's own MPay
+     * backend and are never stored by VEYR.
+     */
+    public static String mallParamsText(String mpayBase) {
+        String base = normalizeBase(mpayBase);
+        if (base.isEmpty()) base = "（先开启外网，拿到网址再复制）";
+        return "商城支付通道（易支付）这样填：\n"
+                + "网关地址：" + base + "\n"
+                + "商户 PID：填 MPay 后台「应用」里的 PID\n"
+                + "商户 KEY：填 MPay 后台「应用」里的 KEY"
+                + "（不要发给任何人）\n"
+                + "微信通道类型：wxpay\n"
+                + "支付宝通道类型：alipay\n"
+                + "下单接口：" + base + "submit.php"
+                + "（商城一般只填网关地址即可）\n"
+                + "填好后在商城下一笔小额订单真付测试，"
+                + "确认自动发货再正式用。";
+    }
+
+    public static String listenerSteps() {
+        return "到账监听用 MPay 监听助手（单独安装，和 VEYR、"
+                + "微信/支付宝装在同一台手机）：\n"
+                + "1. MPay 后台新增微信/支付宝手机监听通道，"
+                + "上传你的收款码，拿到通道的通知地址和通知密钥。\n"
+                + "2. 打开监听助手 → 我的 → 转发通道 → 添加，"
+                + "填通知地址和通知密钥（不是商户 PID/KEY），"
+                + "选微信或支付宝。\n"
+                + "3. 监听助手里开通知读取权限、关电池优化、"
+                + "允许后台运行，首页开始监听。\n"
+                + "4. 微信/支付宝本身要开收款到账通知，"
+                + "没有通知栏消息助手就读不到。\n"
+                + "5. 小额真付一笔，核对助手日志、MPay 订单、"
+                + "真实到账三处都对上。";
+    }
+
+    public static String setupSteps() {
+        return "MPay 支付服务（可选，不装不影响商城）：\n"
+                + "1. 还没部署 MPay 的，先回工作台上传你的 "
+                + "MPay 源码 zip 部署成网站（VEYR 不内置 MPay "
+                + "代码和账号）。\n"
+                + "2. 回这里点「一键启用 MPay 服务」，它会在"
+                + "独立端口和商城同时运行，商城不用停。\n"
+                + "3. 打开 MPay 安装页，按 APP 给的数据库信息"
+                + "填好、设管理员；装好后在 MPay 后台加收款通道。\n"
+                + "4. 点「复制商城支付参数」，粘贴到商城后台"
+                + "支付通道里，PID/KEY 填 MPay 后台应用里的。\n"
+                + "5. 按「监听助手配合说明」装好监听助手，"
+                + "小额真付验证自动确认。\n"
+                + "注意：MPay 后台任务（查单/商户通知）能否在"
+                + "手机上完整常驻要真付实测，不能保证只靠助手"
+                + "就全自动。";
+    }
+
+    // ---- /__mpay/ reverse proxy ------------------------------------
+
+    public static boolean isProxyPath(String rawTarget) {
+        if (rawTarget == null) return false;
+        String p = rawTarget;
+        int q = p.indexOf('?');
+        if (q >= 0) p = p.substring(0, q);
+        return p.equals(PREFIX) || p.startsWith(PREFIX + "/");
+    }
+
+    /** Strip the prefix; /__mpay alone becomes /. */
+    public static String stripPrefix(String rawTarget) {
+        String p = rawTarget;
+        String query = "";
+        int q = p.indexOf('?');
+        if (q >= 0) {
+            query = p.substring(q);
+            p = p.substring(0, q);
+        }
+        String rest = p.substring(PREFIX.length());
+        if (rest.isEmpty()) rest = "/";
+        return rest + query;
+    }
+
+    /** Rewrite an absolute-path Location back under the prefix. */
+    public static String rewriteLocation(String value) {
+        if (value == null) return null;
+        String v = value.trim();
+        if (v.startsWith("/") && !v.startsWith("//")
+                && !v.equals(PREFIX) && !v.startsWith(PREFIX + "/")) {
+            return PREFIX + v;
+        }
+        return value;
+    }
+
+    /** Scope cookies to the prefix so they don't leak to the shop. */
+    public static String rewriteCookie(String value) {
+        if (value == null) return null;
+        String v = value.replaceAll("(?i);\\s*Path=/[^;]*",
+                "; Path=" + PREFIX + "/");
+        if (!v.toLowerCase(Locale.ROOT).contains("path=")) {
+            v = v + "; Path=" + PREFIX + "/";
+        }
+        return v;
+    }
+
+    /**
+     * Rewrite root-absolute links in HTML/CSS/JS so assets and
+     * routes stay under /__mpay/. Protocol-relative and already
+     * prefixed links are left alone.
+     */
+    public static String rewriteBodyLinks(String body) {
+        if (body == null || body.isEmpty()) return body;
+        String out = body;
+        String[] attrs = {"href=\"/", "href='/", "src=\"/", "src='/",
+                "action=\"/", "action='/", "url(/", "url('/",
+                "url(\"/"};
+        for (String a : attrs) {
+            StringBuilder sb = new StringBuilder();
+            int i = 0;
+            while (true) {
+                int at = out.indexOf(a, i);
+                if (at < 0) {
+                    sb.append(out.substring(i));
+                    break;
+                }
+                int after = at + a.length();
+                sb.append(out, i, after);
+                // skip //host and already-prefixed links
+                if (!out.startsWith("/", after)
+                        && !out.startsWith("__mpay/", after)) {
+                    sb.append("__mpay/");
+                }
+                i = after;
+            }
+            out = sb.toString();
+        }
+        return out;
+    }
+
+    public static final class ProxyResult {
+        public int status;
+        public long responseBodyBytes;
+        public String error = "";
+    }
+
+    /**
+     * Forward one parsed request to the MPay loopback port and
+     * stream the response back with prefix rewriting. The caller
+     * (HttpServerCore) has already authenticated and parsed the
+     * request head; body bytes still sit in {@code in}.
+     */
+    public static ProxyResult proxy(String method, String rawTarget,
+            Map<String, String> headers, InputStream in,
+            OutputStream out, int backendPort, String remoteIp,
+            String scheme) throws IOException {
+        return proxy(method, rawTarget, headers, in, out,
+                backendPort, remoteIp, scheme, null);
+    }
+
+    /** Connector override is a test hook; null = real loopback. */
+    public static ProxyResult proxy(String method, String rawTarget,
+            Map<String, String> headers, InputStream in,
+            OutputStream out, int backendPort, String remoteIp,
+            String scheme,
+            JavaProjectCore.BackendConnector connector)
+            throws IOException {
+        ProxyResult result = new ProxyResult();
+        String target = stripPrefix(rawTarget);
+        JavaProjectCore.BackendConnector conn = connector != null
+                ? connector : JavaProjectCore.socketConnector();
+        JavaProjectCore.BackendConnection backend = null;
+        try {
+            backend = conn.connect(backendPort, 3000, 60000);
+            OutputStream backendOut = backend.out();
+            StringBuilder head = new StringBuilder();
+            head.append(method).append(' ').append(target)
+                    .append(" HTTP/1.1\r\n");
+            for (Map.Entry<String, String> h : headers.entrySet()) {
+                String name = h.getKey().toLowerCase(Locale.ROOT);
+                if (name.equals("connection")
+                        || name.equals("keep-alive")
+                        || name.equals("transfer-encoding")
+                        || VisitorCore.isSpoofableHeader(name)) {
+                    continue;
+                }
+                head.append(h.getKey()).append(": ")
+                        .append(h.getValue()).append("\r\n");
+            }
+            if (remoteIp != null && !remoteIp.isEmpty()) {
+                head.append("X-Forwarded-For: ").append(remoteIp)
+                        .append("\r\nX-Real-IP: ").append(remoteIp)
+                        .append("\r\n");
+            }
+            head.append("X-Forwarded-Proto: ")
+                    .append(scheme == null || scheme.isEmpty()
+                            ? "http" : scheme)
+                    .append("\r\nX-Forwarded-Prefix: ").append(PREFIX)
+                    .append("\r\nConnection: close\r\n\r\n");
+            backendOut.write(head.toString()
+                    .getBytes(StandardCharsets.ISO_8859_1));
+            long bodyLen = -1;
+            String cl = headers.get("content-length");
+            if (cl != null) {
+                try { bodyLen = Long.parseLong(cl.trim()); }
+                catch (NumberFormatException ignored) { }
+            }
+            if (bodyLen > 0) copyExact(in, backendOut, bodyLen);
+            backendOut.flush();
+
+            BufferedInputStream backendIn =
+                    new BufferedInputStream(backend.in());
+            String statusLine = readLine(backendIn);
+            if (statusLine == null) {
+                result.status = 502;
+                writeError(out, 502, "MPay 服务没有响应",
+                        "MPay 可能还没启动或刚退出。回能力中心"
+                                + "点「一键启用 MPay 服务」再试。");
+                return result;
+            }
+            result.status = parseStatus(statusLine);
+            Map<String, List<String>> respHeaders =
+                    new LinkedHashMap<>();
+            List<String[]> ordered = new ArrayList<>();
+            String line;
+            while ((line = readLine(backendIn)) != null
+                    && !line.isEmpty()) {
+                int colon = line.indexOf(':');
+                if (colon <= 0) continue;
+                String name = line.substring(0, colon).trim();
+                String value = line.substring(colon + 1).trim();
+                ordered.add(new String[]{name, value});
+                respHeaders.computeIfAbsent(
+                        name.toLowerCase(Locale.ROOT),
+                        k -> new ArrayList<>()).add(value);
+            }
+            byte[] body = readBody(backendIn, respHeaders, method,
+                    result.status);
+            String contentType = first(respHeaders, "content-type");
+            if (body.length > 0 && contentType != null
+                    && (contentType.contains("text/html")
+                        || contentType.contains("text/css")
+                        || contentType.contains("javascript"))) {
+                String text = new String(body, StandardCharsets.UTF_8);
+                body = rewriteBodyLinks(text)
+                        .getBytes(StandardCharsets.UTF_8);
+            }
+            StringBuilder headOut = new StringBuilder();
+            headOut.append(statusLine).append("\r\n");
+            for (String[] h : ordered) {
+                String name = h[0].toLowerCase(Locale.ROOT);
+                if (name.equals("connection")
+                        || name.equals("keep-alive")
+                        || name.equals("transfer-encoding")
+                        || name.equals("content-length")) {
+                    continue;
+                }
+                String value = h[1];
+                if (name.equals("location")) {
+                    value = rewriteLocation(value);
+                } else if (name.equals("set-cookie")) {
+                    value = rewriteCookie(value);
+                }
+                headOut.append(h[0]).append(": ").append(value)
+                        .append("\r\n");
+            }
+            headOut.append("Content-Length: ").append(body.length)
+                    .append("\r\nConnection: close\r\n\r\n");
+            out.write(headOut.toString()
+                    .getBytes(StandardCharsets.ISO_8859_1));
+            if (!"HEAD".equals(method) && body.length > 0) {
+                out.write(body);
+            }
+            out.flush();
+            result.responseBodyBytes = body.length;
+            return result;
+        } catch (IOException e) {
+            result.error = e.getClass().getSimpleName()
+                    + ": " + e.getMessage();
+            result.status = 502;
+            writeError(out, 502, "MPay 服务还没启动",
+                    "连不上本机 MPay 服务。回能力中心点"
+                            + "「一键启用 MPay 服务」，等它启动后再打开。");
+            return result;
+        } finally {
+            if (backend != null) backend.close();
+        }
+    }
+
+    private static String first(Map<String, List<String>> headers,
+                                String name) {
+        List<String> v = headers.get(name);
+        return v == null || v.isEmpty() ? null : v.get(0);
+    }
+
+    private static byte[] readBody(BufferedInputStream in,
+            Map<String, List<String>> headers, String method,
+            int status) throws IOException {
+        if ("HEAD".equals(method) || status == 204 || status == 304
+                || (status >= 100 && status < 200)) {
+            return new byte[0];
+        }
+        String te = first(headers, "transfer-encoding");
+        if (te != null && te.toLowerCase(Locale.ROOT)
+                .contains("chunked")) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            while (true) {
+                String sizeLine = readLine(in);
+                if (sizeLine == null) break;
+                int semi = sizeLine.indexOf(';');
+                if (semi >= 0) sizeLine = sizeLine.substring(0, semi);
+                long size;
+                try {
+                    size = Long.parseLong(sizeLine.trim(), 16);
+                } catch (NumberFormatException e) {
+                    break;
+                }
+                if (size <= 0) {
+                    // trailer headers until blank line
+                    String t;
+                    while ((t = readLine(in)) != null && !t.isEmpty()) {
+                        // skip
+                    }
+                    break;
+                }
+                copyExact(in, bos, size);
+                readLine(in); // trailing CRLF
+            }
+            return bos.toByteArray();
+        }
+        String cl = first(headers, "content-length");
+        if (cl != null) {
+            long len;
+            try { len = Long.parseLong(cl.trim()); }
+            catch (NumberFormatException e) { len = -1; }
+            if (len > 0) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                copyExact(in, bos, len);
+                return bos.toByteArray();
+            }
+            return new byte[0];
+        }
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+        return bos.toByteArray();
+    }
+
+    private static void copyExact(InputStream in, OutputStream out,
+                                  long length) throws IOException {
+        byte[] buf = new byte[8192];
+        long left = length;
+        while (left > 0) {
+            int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+            if (n < 0) break;
+            out.write(buf, 0, n);
+            left -= n;
+        }
+    }
+
+    private static String readLine(BufferedInputStream in)
+            throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        int c;
+        boolean any = false;
+        while ((c = in.read()) >= 0) {
+            any = true;
+            if (c == '\n') break;
+            if (c != '\r') bos.write(c);
+            if (bos.size() > 65536) break;
+        }
+        if (!any && bos.size() == 0) return null;
+        return bos.toString("ISO-8859-1");
+    }
+
+    private static int parseStatus(String statusLine) {
+        String[] parts = statusLine.split(" ");
+        if (parts.length >= 2) {
+            try { return Integer.parseInt(parts[1]); }
+            catch (NumberFormatException ignored) { }
+        }
+        return 502;
+    }
+
+    private static void writeError(OutputStream out, int status,
+                                   String title, String detail)
+            throws IOException {
+        String body = "<!DOCTYPE html><html lang=\"zh-CN\"><head>"
+                + "<meta charset=\"utf-8\"><meta name=\"viewport\" "
+                + "content=\"width=device-width,initial-scale=1\">"
+                + "<title>" + title + "</title></head><body>"
+                + "<h1>" + title + "</h1><p>" + detail + "</p>"
+                + "</body></html>";
+        byte[] b = body.getBytes(StandardCharsets.UTF_8);
+        String head = "HTTP/1.1 " + status + " Bad Gateway\r\n"
+                + "Content-Type: text/html; charset=utf-8\r\n"
+                + "Content-Length: " + b.length + "\r\n"
+                + "Connection: close\r\n\r\n";
+        out.write(head.getBytes(StandardCharsets.ISO_8859_1));
+        out.write(b);
+        out.flush();
+    }
+}
