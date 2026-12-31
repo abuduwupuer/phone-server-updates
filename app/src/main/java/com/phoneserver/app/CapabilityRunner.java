@@ -401,6 +401,56 @@ public final class CapabilityRunner {
         return V2Manager.runningMpayPort(ctx) > 0;
     }
 
+    /** v6.6.6 audit fix #12: the user's own MPay switch state.
+        Written by startMpay/stopMpay; read on app/service start
+        so a restart restores MPay only if it was left on. */
+    public static boolean mpayWanted(Context ctx) {
+        return AppState.safeBoolean(ctx, PREF_MPAY_WANTED, false);
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean
+            MPAY_RESTORING =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /**
+     * Restore MPay after a restart (app reopened, service or
+     * phone restarted) when the user left it on. If the user
+     * stopped MPay in its tab, wanted is false and nothing
+     * starts -- shop start still never starts MPay by itself.
+     * Blocking; call off the main thread. Returns a log line,
+     * or null when there was nothing to restore.
+     */
+    public static String restoreMpayIfWanted(Context ctx) {
+        if (!mpayWanted(ctx) || mpayRunning(ctx)) return null;
+        if (!MPAY_RESTORING.compareAndSet(false, true)) return null;
+        try {
+            if (mpayRunning(ctx)) return null;
+            if (findMpaySite(ctx) == null) {
+                // Site was deleted; do not retry forever.
+                AppState.prefs(ctx).edit()
+                        .putBoolean(PREF_MPAY_WANTED, false).apply();
+                return null;
+            }
+            String result = startMpay(ctx);
+            boolean ok = mpayRunning(ctx);
+            String line = ok
+                    ? "MPay 已按上次状态自动恢复运行"
+                            + "（重启前是开着的）"
+                    : "MPay 自动恢复没成功：" + result
+                            + " 到 MPay 页点启动再试。";
+            AppState.appendLog(ctx, line);
+            return line;
+        } catch (Throwable e) {
+            String line = "MPay 自动恢复没成功，到 MPay 页"
+                    + "点启动再试。";
+            try { AppState.appendLog(ctx, line); }
+            catch (Throwable ignored) { }
+            return line;
+        } finally {
+            MPAY_RESTORING.set(false);
+        }
+    }
+
     /**
      * Start MPay alone: own loopback port, PHP 8.3, ThinkPHP
      * rewrites, MariaDB if needed. The shop keeps whatever state
