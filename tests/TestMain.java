@@ -3019,7 +3019,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"6.4.0\"")
+                                    "android:versionName=\"6.4.1\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3621,9 +3621,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"6.4.0\"")
+                                    "android:versionName=\"6.4.1\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"114\"")
+                                    "android:versionCode=\"115\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4613,9 +4613,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"6.4.0\"")
+                            "android:versionName=\"6.4.1\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"114\"")
+                                    "android:versionCode=\"115\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
