@@ -1,6 +1,7 @@
 package com.phoneserver.app;
 
 import android.app.Activity;
+import android.content.Context;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.os.Handler;
@@ -126,7 +127,9 @@ public final class AiButler2Ui {
 
         LinearLayout ops = UiKit.card(activity, root, "长期运维设置");
         ops.addView(label("巡检优先本地规则，异常才建议问 AI，不会高频调用 AI。"
-                + "自动修复：0=只读，1=中风险确认计划，2=中风险自动（仍记录审计）。", 12.5f, true));
+                + "服务器运行中会在后台按间隔巡检和备份（关服务器不跑）；间隔 0=关。"
+                + "自动修复：0=只读（中风险不执行），1=执行前确认计划，"
+                + "2=中风险直接执行（仍记录审计）。", 12.5f, true));
         EditText patrol = input("巡检间隔小时（0=关）",
                 String.valueOf(AppState.safeInt(activity, PREF_PATROL_H, 24)));
         EditText backup = input("备份间隔小时（0=关）",
@@ -149,7 +152,8 @@ public final class AiButler2Ui {
                 .putInt(PREF_AUTOFIX, Math.max(0, Math.min(2, num(autofix, 1))))
                 .putInt(PREF_BUDGET, AiButler2Core.clampBudget(num(budget, 0)))
                 .apply();
-            UiKit.toast(activity, "运维设置已保存。");
+            UiKit.toast(activity, "运维设置已保存，立即按新间隔检查一次。");
+            maybeOpsCheck(activity);
         });
         ops.addView(save);
 
@@ -158,7 +162,7 @@ public final class AiButler2Ui {
         audit.addView(auditBox);
         refreshStatus();
         refreshAudit();
-        maybePatrol(activity);
+        maybeOpsCheck(activity);
     }
 
     private TextView label(String s, float size, boolean muted) {
@@ -288,9 +292,12 @@ public final class AiButler2Ui {
     private void confirmExecute() {
         int autofix = AppState.safeInt(activity, PREF_AUTOFIX, 1);
         if (autofix == 0) {
-            UiKit.toast(activity, "自动修复权限是 0（只读），先在运维设置改成 1。");
+            UiKit.toast(activity, "自动修复权限是 0（只读），先在运维设置改成 1 或 2。");
             return;
         }
+        // v6.7.0 audit #16: tier 2 really skips the confirm
+        // dialog (audit still recorded); tier 1 confirms below.
+        if (autofix >= 2) { executePlan(); return; }
         StringBuilder s = new StringBuilder();
         for (String line : plan()) s.append(line).append("\n");
         new AlertDialog.Builder(activity).setTitle("授权执行部署计划？")
@@ -783,7 +790,14 @@ public final class AiButler2Ui {
         AiButler2Core.Decision d = AiButler2Core.decision(toolId,
                 AppState.safeInt(activity, PREF_AUTOFIX, 1), false);
         if (d == AiButler2Core.Decision.BLOCKED) {
-            UiKit.toast(activity, "这个工具高风险或未注册，管家不自动执行。");
+            UiKit.toast(activity, AppState.safeInt(activity, PREF_AUTOFIX, 1) <= 0
+                    ? "自动修复权限是 0（只读），中风险工具不执行；改成 1 或 2 再试。"
+                    : "这个工具高风险或未注册，管家不自动执行。");
+            return;
+        }
+        if (d == AiButler2Core.Decision.CONFIRM_PLAN
+                || d == AiButler2Core.Decision.CONFIRM_EACH) {
+            UiKit.toast(activity, "自动修复权限是 1：先查看并授权部署计划，再执行。");
             return;
         }
         new Thread(() -> {
@@ -851,22 +865,48 @@ public final class AiButler2Ui {
         auditBox.setText(s.toString().trim());
     }
 
-    /** Due patrol on app/workspace open: local rules only. */
-    public static void maybePatrol(Activity a) {
+    private static final java.util.concurrent.atomic.AtomicBoolean
+            PATROL_BUSY = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static volatile long lastBackupCheckMs = 0;
+
+    /**
+     * v6.7.0 audit #16: ops settings must take effect in the
+     * background, not only when this page opens. Called from the
+     * server foreground-service tick (every 30s while the server
+     * runs, UI closed or not), on app open and after saving the
+     * settings. Patrol and backup are decoupled: patrol off does
+     * not stop backups and vice versa; each honours its own
+     * interval (0 = off). Local rules only, no AI calls.
+     */
+    public static void maybeOpsCheck(Context ctx) {
+        Context a = ctx.getApplicationContext();
+        long now = System.currentTimeMillis();
+        // Backup: gate the snapshot-age check to every 10 minutes;
+        // BackupManager itself enforces the configured interval.
+        if (AppState.safeInt(a, PREF_BACKUP_H, 24) > 0
+                && now - lastBackupCheckMs >= 10 * 60_000L) {
+            lastBackupCheckMs = now;
+            BackupManager.maybeDailySnapshot(a);
+        }
         int hours = AppState.safeInt(a, PREF_PATROL_H, 24);
-        if (hours <= 0) return;
         long last = AppState.prefs(a).getLong(PREF_LAST_PATROL, 0);
-        if (System.currentTimeMillis() - last < hours * 3600_000L) return;
+        if (!AiButler2Core.patrolDue(last, hours, now)) return;
+        if (!PATROL_BUSY.compareAndSet(false, true)) return;
+        // Stamp first so a slow patrol cannot retrigger every tick.
+        AppState.prefs(a).edit().putLong(PREF_LAST_PATROL, now).apply();
         new Thread(() -> {
-            AiDiagCore.Snapshot s = AiButlerUi.collect(a);
-            List<String> findings = AiButler2Core.opsFindings(s);
-            AppState.prefs(a).edit()
-                .putLong(PREF_LAST_PATROL, System.currentTimeMillis()).apply();
-            boolean normal = findings.size() == 1 && findings.get(0).startsWith("巡检正常");
-            if (!normal) Notify.system(a, "AI 管家巡检提醒",
-                    String.join("；", findings));
-            int backupH = AppState.safeInt(a, PREF_BACKUP_H, 24);
-            if (backupH > 0) BackupManager.maybeDailySnapshot(a);
+            try {
+                AiDiagCore.Snapshot s = AiButlerUi.collect(a);
+                List<String> findings = AiButler2Core.opsFindings(s);
+                boolean normal = findings.size() == 1
+                        && findings.get(0).startsWith("巡检正常");
+                if (!normal) Notify.system(a, "AI 管家巡检提醒",
+                        String.join("；", findings));
+            } catch (Throwable ignored) {
+                // Patrol must never break the server tick.
+            } finally {
+                PATROL_BUSY.set(false);
+            }
         }, "ai2-patrol").start();
     }
 
