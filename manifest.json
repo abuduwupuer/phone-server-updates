@@ -1,17 +1,17 @@
 {
-  "versionCode": 126,
-  "versionName": "6.5.8",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
+  "versionCode": 127,
+  "versionName": "6.5.9",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk"
   ],
-  "sha256": "a01722cf8e646487b6244452b00b07f811cfce82c6349d704b313daf92f20c0c",
+  "sha256": "07e06b469b13d9111fa3286b182f6a9d60a9793ddf2d99b5f00f081ac4e27c05",
   "size": 128250303,
-  "notes": "修第4项：插件不再半假。模板可部署新站、主题真改外观、工具链接真打开；无内容旧插件自动停用明说。覆盖安装不要卸载。",
+  "notes": "修第5项：Web管理退出登录修好。点退出真撤销会话并清Cookie回登录页，旧Cookie不能再用。公网远程管理仍规划中，本机管理不暴露公网。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
