@@ -1,17 +1,17 @@
 {
-  "versionCode": 128,
-  "versionName": "6.6.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
+  "versionCode": 129,
+  "versionName": "6.6.1",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.1/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.1/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.1/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.1/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.1/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.1/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.1/phone-server-debug.apk"
   ],
-  "sha256": "009a52e359372bd716161a6fc0e218871e6f71ebb341fd34027392afcfdf2c96",
-  "size": 128250303,
-  "notes": "修第6项：phpinfo不再假。phpinfo和扩展清单按当前站点选的PHP版本真实运行显示，标题标明版本。覆盖安装不要卸载。",
+  "sha256": "8a3f165a4c9d71eb2a9e483dde35b22071b721c917c33ba622febb81ca743444",
+  "size": 128258495,
+  "notes": "修第7项：多站点域名绑定真接线。绑了域名的站点按域名分流，主端口和它自己的端口打开域名都进这个站点，Nginx也一样；端口/域名输入框回填已保存值，填错不清空原配置。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
