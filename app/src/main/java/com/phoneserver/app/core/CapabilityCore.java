@@ -254,6 +254,68 @@ public final class CapabilityCore {
         return "WebDAV 返回错误（" + httpStatus + "）。";
     }
 
+    // v6.7.1 audit #17: WebDAV was manual-upload only. Auto
+    // upload + remote restore logic lives here, pure + tested.
+
+    /** Retry gate for a failed auto upload of the same backup. */
+    public static final long WEBDAV_AUTO_RETRY_MS = 30 * 60_000L;
+
+    /**
+     * Auto upload is due only when the user turned it on, a
+     * snapshot exists, it is not the one already uploaded, and
+     * the last attempt (success or failure) is not too recent.
+     * Name-based, so clock changes cannot fake "already sent".
+     */
+    public static boolean webDavAutoDue(boolean autoOn,
+            String latestSnapName, String uploadedName,
+            long lastAttemptMs, long now) {
+        if (!autoOn) return false;
+        if (latestSnapName == null || latestSnapName.isEmpty()) {
+            return false;
+        }
+        if (latestSnapName.equals(uploadedName)) return false;
+        return lastAttemptMs <= 0
+                || now - lastAttemptMs >= WEBDAV_AUTO_RETRY_MS;
+    }
+
+    /**
+     * Parse a WebDAV PROPFIND (Depth: 1) multistatus body into
+     * backup file names, newest first. Snapshot names start
+     * with a yyyyMMdd-HHmmss timestamp, so reverse name order
+     * is reverse time order. Only plain .zip base names are
+     * kept; anything with a path or traversal is dropped, so a
+     * hostile listing cannot point restore outside the folder.
+     */
+    public static List<String> parseWebDavBackups(String xml) {
+        List<String> out = new ArrayList<>();
+        if (xml == null) return out;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?is)<(?:[^:>]+:)?href[^>]*>(.*?)"
+                        + "</(?:[^:>]+:)?href>")
+                .matcher(xml);
+        while (m.find()) {
+            String href = m.group(1).trim()
+                    .replace("&amp;", "&");
+            String name = href;
+            int slash = name.lastIndexOf('/');
+            if (slash >= 0) name = name.substring(slash + 1);
+            try {
+                name = java.net.URLDecoder.decode(name, "UTF-8");
+            } catch (Exception ignored) { }
+            if (!name.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+                continue;
+            }
+            if (name.contains("/") || name.contains("\\")
+                    || name.contains("..") || name.length() < 5) {
+                continue;
+            }
+            if (!out.contains(name)) out.add(name);
+        }
+        java.util.Collections.sort(out,
+                java.util.Collections.reverseOrder());
+        return out;
+    }
+
     // ---- 5. deployment templates ----------------------------------
 
     public static final class Template {
