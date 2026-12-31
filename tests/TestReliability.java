@@ -187,8 +187,8 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"6.8.0\"")
-                && manifest.contains("android:versionCode=\"143\""),
+        check(manifest.contains("android:versionName=\"6.8.1\"")
+                && manifest.contains("android:versionCode=\"144\""),
                 "version 6.5.9/127");
         String server = read(
                 "app/src/main/java/com/phoneserver/app/ServerService.java");
