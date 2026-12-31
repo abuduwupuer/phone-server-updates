@@ -894,6 +894,7 @@ public class MainActivity extends Activity {
         navBar.post(() -> {
             AiButler2Ui.maybeShowFirstWizard(this);
             AiButler2Ui.maybeOpsCheck(this);
+            CapabilityRunner.maybeAutoWebDav(this);
         });
         navBar.post(() -> moveNavIndicator(currentTab, false));
     }
