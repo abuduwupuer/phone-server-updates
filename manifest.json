@@ -1,17 +1,17 @@
 {
-  "versionCode": 141,
-  "versionName": "6.7.3",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
+  "versionCode": 142,
+  "versionName": "6.7.4",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.4/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.3/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.4/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.4/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.4/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.4/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.4/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.4/phone-server-debug.apk"
   ],
-  "sha256": "942831fbcd593942e23f5688872ee866beb42437d37b5535fa0669cab622e2e4",
-  "size": 128274879,
-  "notes": "第19项：流量分析口径修正，外部访客与本机打开分开计，近7天独立汇总不受记录条数限制",
+  "sha256": "96c64285d504ec16e5ca4fc2912dc4cf29ae415230e50ecfa230e485e0acf6c2",
+  "size": 128278975,
+  "notes": "第20项：健康检查服务器异常停止也会告警（手动停止不告警），定时任务绑定网站不跑错站，小组件过期显示状态未知，通知小图标改专用图",
   "minVersionCode": 40
 }
