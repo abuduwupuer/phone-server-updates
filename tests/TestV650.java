@@ -41,9 +41,9 @@ public class TestV650 {
                 new File("app/src/main/AndroidManifest.xml").toPath()),
                 StandardCharsets.UTF_8);
         check("version 6.6.3/130",
-                manifest.contains("android:versionName=\"6.8.0\"")
+                manifest.contains("android:versionName=\"6.8.1\"")
                         && manifest.contains(
-                                "android:versionCode=\"143\""));
+                                "android:versionCode=\"144\""));
 
         // Detection: marker file wins, plain ThinkPHP is not MPay.
         File mpay = site("think", "public/index.php",
@@ -81,8 +81,8 @@ public class TestV650 {
                 MpayCore.listenerSteps().contains("通知密钥")
                         && MpayCore.listenerSteps()
                                 .contains("不是商户 PID/KEY"));
-        check("setup steps say not bundled",
-                MpayCore.setupSteps().contains("不内置"));
+        check("setup steps say default deploy",
+                MpayCore.setupSteps().contains("不用上传 MPay 源码"));
 
         check("proxy path match",
                 MpayCore.isProxyPath("/__mpay/submit.php?x=1")
