@@ -8,6 +8,9 @@ import android.content.Intent;
 import android.util.Base64;
 
 import com.phoneserver.app.core.CapabilityCore;
+import com.phoneserver.app.core.DbCore;
+import com.phoneserver.app.core.EasyCore;
+import com.phoneserver.app.core.MariaDbCore;
 import com.phoneserver.app.core.HistoryCore;
 import com.phoneserver.app.core.MonitorCore;
 import com.phoneserver.app.core.MpayCore;
@@ -683,8 +686,11 @@ public final class CapabilityRunner {
 
     // ---- MPay optional payment service (v6.5.0) -------------------
 
-    /** The user's deployed MPay site, or null. MPay code itself is
-        never bundled; this only finds their own deployment. */
+    /** The deployed MPay site, or null. v6.8.1: MPay v1.4.0
+        (the package the user supplied) is bundled as a template
+        asset and default-deployed on first start, at the user's
+        explicit request; no account/keys are bundled. If the
+        MPay author objects, the template must be removed. */
     public static SiteStore.Site findMpaySite(Context ctx) {
         SiteStore store = new SiteStore(ctx.getFilesDir(),
                 AppState.phpRuntimeAvailable(ctx),
@@ -695,6 +701,100 @@ public final class CapabilityRunner {
             }
         }
         return null;
+    }
+
+
+    public static final String MPAY_TEMPLATE_ASSET =
+            "templates/mpay-v1.4.0.zip";
+    public static final String MPAY_SITE_NAME = "MPay支付服务";
+
+    /** Default-deploy MPay when no MPay site exists yet:
+        import the bundled template, pin PHP 8.3 + ThinkPHP
+        rewrites (public/ entry is auto-switched by the
+        server), create its database and hand the connection
+        to the site. Existing deployments (incl. the user's
+        own upload) are reused untouched -- never re-upload,
+        never overwrite data. Blocking. Returns the site or
+        null; deployNote[0] gets a plain-words note. */
+    public static SiteStore.Site ensureMpaySite(Context ctx,
+            String[] deployNote) {
+        SiteStore.Site existing = findMpaySite(ctx);
+        if (existing != null) return existing;
+        try {
+            SiteStore store = new SiteStore(ctx.getFilesDir(),
+                    AppState.phpRuntimeAvailable(ctx),
+                    AppState.javaRuntimeAvailable(ctx));
+            SiteStore.ImportResult result;
+            try (InputStream in = ctx.getAssets()
+                    .open(MPAY_TEMPLATE_ASSET)) {
+                result = store.importZip(in,
+                        MPAY_SITE_NAME + ".zip", null);
+            }
+            SiteConfig cfg = SiteConfig.load(
+                    store.siteDirOf(result.site));
+            cfg.phpVersion = "8.3";
+            cfg.rewriteTemplate = "thinkphp";
+            cfg.adaptMode = "auto";
+            cfg.save(store.siteDirOf(result.site));
+            String dbNote = setupMpayDatabase(ctx, result.site);
+            AppState.appendLog(ctx,
+                    "MPay 已默认部署（内置模板，不用再上传）");
+            if (deployNote != null && deployNote.length > 0) {
+                deployNote[0] = "MPay 已自动部署好（不用再上传源码）："
+                        + "PHP 8.3、ThinkPHP 入口、数据库都配好了。"
+                        + (dbNote == null ? "" : "\n" + dbNote);
+            }
+            return result.site;
+        } catch (Throwable e) {
+            try { AppState.appendLog(ctx,
+                    "MPay 默认部署失败：" + e); }
+            catch (Throwable ignored) { }
+            if (deployNote != null && deployNote.length > 0) {
+                deployNote[0] = "MPay 自动部署没成功（已拦下）："
+                        + e.getMessage();
+            }
+            return null;
+        }
+    }
+
+    /** Create MPay's database + saved env (same scheme as the
+        upload auto-setup). Returns install-page fill text. */
+    private static String setupMpayDatabase(Context ctx,
+            SiteStore.Site site) {
+        try {
+            String err = V2Manager.startMaria(ctx);
+            if (err != null) {
+                return "数据库没能自动启动（" + err
+                        + "），先去服务器页启动数据库，"
+                        + "再打开 MPay 安装页。";
+            }
+            String dbName = EasyCore.autoDbName(site.id, site.name);
+            java.util.LinkedHashMap<String, String> env =
+                    DbCore.parseEnv(SecureStore.get(ctx,
+                            SecureStore.siteEnvKey(site.id)));
+            String pw = env.getOrDefault("DB_PASS", "");
+            if (!pw.matches("[A-Za-z0-9]{8,}")) {
+                pw = MariaDbCore.generatePassword(20);
+            }
+            V2Manager.mariaQuery(ctx,
+                    MariaDbCore.createDatabaseSql(dbName, dbName, pw));
+            env.put("DB_HOST", "127.0.0.1");
+            env.put("DB_PORT", "3306");
+            env.put("DB_NAME", dbName);
+            env.put("DB_USER", dbName);
+            env.put("DB_PASS", pw);
+            SecureStore.put(ctx, SecureStore.siteEnvKey(site.id),
+                    DbCore.serializeEnv(env));
+            return "打开 MPay 安装页照下面逐格填：\n"
+                    + "数据库地址：127.0.0.1\n端口：3306\n"
+                    + "数据库名：" + dbName + "\n"
+                    + "用户名：" + dbName + "\n"
+                    + "密码：" + pw + "\n"
+                    + "表前缀：保持安装页默认的不要改";
+        } catch (Throwable e) {
+            return "数据库自动创建没成功，先去服务器页启动数据库"
+                    + "再打开 MPay 安装页。";
+        }
     }
 
     /** Configured MPay loopback port, 0 when not enabled/found. */
@@ -775,11 +875,12 @@ public final class CapabilityRunner {
      * without a shop restart. Blocking.
      */
     public static String startMpay(Context ctx) {
-        SiteStore.Site site = findMpaySite(ctx);
+        String[] deployNote = {""};
+        SiteStore.Site site = ensureMpaySite(ctx, deployNote);
         if (site == null) {
-            return "还没找到 MPay 网站。先回工作台上传你的 MPay "
-                    + "源码 zip 部署成网站，再到 MPay 页点启动。"
-                    + "VEYR 不内置 MPay 代码和账号。";
+            return deployNote[0].isEmpty()
+                    ? "MPay 自动部署没成功，再点一次启动试试。"
+                    : deployNote[0];
         }
         if (mpayRunning(ctx)) {
             return "MPay 已经在运行了，不用重复启动。";
@@ -822,7 +923,9 @@ public final class CapabilityRunner {
                     .putBoolean(PREF_MPAY_WANTED, true).apply();
             ServerService.setMpayProxyPort(cfg.sitePort);
             String local = MpayCore.localBase(cfg.sitePort);
-            return "MPay 已单独启动，不跟商城一起启停。\n"
+            return (deployNote[0].isEmpty() ? ""
+                    : deployNote[0] + "\n")
+                    + "MPay 已单独启动，不跟商城一起启停。\n"
                     + "本机安装页：" + local + "install\n"
                     + "本机后台：" + local + "admin/login\n"
                     + (ServerService.isRunning()
@@ -834,7 +937,11 @@ public final class CapabilityRunner {
                     + mariaNote
                     + "\n下一步：装好 MPay 后台加收款通道，"
                     + "再看监听助手配合说明。";
-        } catch (Exception e) {
+        } catch (Throwable e) {
+            // v6.8.1: VerifyError etc. are Errors, not Exceptions;
+            // catching only Exception let MPay start flash-crash.
+            try { AppState.appendLog(ctx, "MPay 启动失败：" + e); }
+            catch (Throwable ignored) { }
             return "MPay 启动失败（已拦下，商城不受影响）。"
                     + "再点一次启动试试。";
         }
@@ -852,7 +959,7 @@ public final class CapabilityRunner {
             return "MPay 已停止，商城照常运行。"
                     + "MPay 网站和数据都保留，"
                     + "想再用在 MPay 页点启动即可。";
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return "停止没成功，再点一次停止试试。";
         }
     }
