@@ -124,17 +124,18 @@ public class MainActivity extends Activity {
     private DomainUi domainUi;
     private PhpUi phpUi;
 
-    private final LinearLayout[] panels = new LinearLayout[13];
-    private final boolean[] panelBuilt = new boolean[13];
+    private final LinearLayout[] panels = new LinearLayout[14];
+    private final boolean[] panelBuilt = new boolean[14];
     private LinearLayout crashBannerCard;
     private TextView crashBannerText;
     private String lastStatusSig;
-    private final LinearLayout[] tabItems = new LinearLayout[13];
-    private final UiKit.IconView[] tabIcons = new UiKit.IconView[13];
-    private final TextView[] tabLabels = new TextView[13];
+    private final LinearLayout[] tabItems = new LinearLayout[14];
+    private final UiKit.IconView[] tabIcons = new UiKit.IconView[14];
+    private final TextView[] tabLabels = new TextView[14];
     // v4.1 stage 2 sub-pages + professional pay/monitor pages.
     private MonitorCenterUi monitorCenterUi;
     private CapabilityUi capabilityUi;
+    private CapabilityUi mpayUi;
     private int subPageReturnTab = EasyCore.TAB_HOME;
     private LinearLayout navItemsRow;
     private UiKit.PulseDot headDot;
@@ -993,6 +994,37 @@ public class MainActivity extends Activity {
                 });
                 capabilityUi.build(panels[idx]);
                 break;
+            case EasyCore.TAB_MPAY:
+                mpayUi = new CapabilityUi(this,
+                        new CapabilityUi.Nav() {
+                    @Override public void back() {
+                        showTab(EasyCore.TAB_HOME);
+                    }
+                    @Override public void monitorRuntime() {
+                        showTabSub(EasyCore.TAB_MONITOR,
+                                com.phoneserver.app.core
+                                        .SubTabCore
+                                        .MONITOR_RUNTIME);
+                    }
+                    @Override public void monitorFiles() {
+                        showTabSub(EasyCore.TAB_MONITOR,
+                                com.phoneserver.app.core
+                                        .SubTabCore.MONITOR_FILES);
+                    }
+                    @Override public void sitesBackup() {
+                        showTabSub(EasyCore.TAB_MY_SITES,
+                                com.phoneserver.app.core
+                                        .SubTabCore.SITES_BACKUP);
+                    }
+                    @Override public void ai() {
+                        showTab(EasyCore.TAB_AI);
+                    }
+                    @Override public void pickListenerPackage() {
+                        pickFile(REQ_PICK_LISTENER, "*/*");
+                    }
+                }, true);
+                mpayUi.build(panels[idx]);
+                break;
             case EasyCore.TAB_HOME: buildEasyHomePanel(panels[idx]); break;
             case EasyCore.TAB_MY_SITES: buildEasySitesPanel(panels[idx]); break;
             case EasyCore.TAB_HELP: buildEasyHelpPanel(panels[idx]); break;
@@ -1287,6 +1319,8 @@ public class MainActivity extends Activity {
             if (toolsUi != null) toolsUi.refresh();
             refreshMonitorPage();
             refreshLogs();
+        } else if (idx == EasyCore.TAB_MPAY) {
+            if (mpayUi != null) mpayUi.refresh();
         } else if (idx == EasyCore.TAB_MINE) {
             refreshAccountCard();
             refreshUpdateCards();
@@ -1350,6 +1384,8 @@ public class MainActivity extends Activity {
         switch (target) {
             case "ai":
                 showTab(EasyCore.TAB_AI); break;
+            case "mpay":
+                showTab(EasyCore.TAB_MPAY); break;
             case "capability":
                 showSubPage(EasyCore.PANEL_CAPABILITY); break;
             case "sites": showTab(EasyCore.TAB_MY_SITES); break;
@@ -1415,6 +1451,8 @@ public class MainActivity extends Activity {
                 showTab(EasyCore.TAB_SERVER); break;
             case "ai":
                 showTab(EasyCore.TAB_AI); break;
+            case "mpay":
+                showTab(EasyCore.TAB_MPAY); break;
             case "capability":
                 showSubPage(EasyCore.PANEL_CAPABILITY); break;
             case "search":
@@ -1441,8 +1479,8 @@ public class MainActivity extends Activity {
         if (navItemsRow == null) return;
         navItemsRow.removeAllViews();
         int[] icons = {UiKit.ICON_GRID, UiKit.ICON_GLOBE,
-                UiKit.ICON_SERVER, UiKit.ICON_SPARK,
-                UiKit.ICON_USER};
+                UiKit.ICON_SERVER, UiKit.ICON_QR,
+                UiKit.ICON_SPARK, UiKit.ICON_USER};
         for (int i = 0; i < EasyCore.NAV_TABS.length; i++) {
             int idx = EasyCore.NAV_TABS[i];
             LinearLayout item = new LinearLayout(this);
@@ -1874,9 +1912,9 @@ public class MainActivity extends Activity {
         entryRow.addView(aiEntryBtn);
         card.addView(entryRow);
         LinearLayout entryRow2 = UiKit.row(this);
-        Button payEntryBtn = UiKit.smallButton(this, "收款系统");
+        Button payEntryBtn = UiKit.smallButton(this, "MPay");
         payEntryBtn.setOnClickListener(v ->
-                showSubPage(EasyCore.PANEL_CAPABILITY));
+                showTab(EasyCore.TAB_MPAY));
         Button capEntryBtn = UiKit.smallButton(this, "能力中心");
         capEntryBtn.setOnClickListener(v ->
                 showSubPage(EasyCore.PANEL_CAPABILITY));
@@ -7561,6 +7599,7 @@ public class MainActivity extends Activity {
                             .show();
                 }
                 if (capabilityUi != null) capabilityUi.refresh();
+                if (mpayUi != null) mpayUi.refresh();
             });
         }, "listener-import").start();
     }
