@@ -334,7 +334,7 @@ public final class Notify {
     public static Notification.Action action(Context ctx, String title,
                                              PendingIntent pi) {
         return new Notification.Action.Builder(
-                smallIcon(ctx), title, pi).build();
+                smallIcon(ctx), com.phoneserver.app.core.I18nCore.t(title), pi).build();
     }
 
     /** Fresh notification id for stacking one-off events. */
@@ -356,8 +356,8 @@ public final class Notify {
         if (key != null && !isEnabled(ctx, key)) return false;
         try {
             Notification.Builder b = builder(ctx, channelId)
-                    .setContentTitle(title)
-                    .setContentText(text)
+                    .setContentTitle(com.phoneserver.app.core.I18nCore.t(title))
+                    .setContentText(com.phoneserver.app.core.I18nCore.t(text))
                     .setStyle(new Notification.BigTextStyle()
                             .bigText(text))
                     .setContentIntent(openAppIntent(ctx, id))
