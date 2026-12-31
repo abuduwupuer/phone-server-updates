@@ -280,15 +280,24 @@ public final class Notify {
      * fallback if resource creation ever fails.
      */
     public static Icon smallIcon(Context ctx) {
+        // v6.7.4 audit #20: use the dedicated opaque blue
+        // ic_stat_server tile (pixel-verified in tests), not
+        // R.mipmap.ic_launcher: on API 26+ that is an
+        // adaptive-icon XML, which notification shades may
+        // mask, crop or tint unpredictably as a small icon.
+        // The full-colour launcher artwork stays as the large
+        // icon. Real-device shade rendering still needs the
+        // user's screenshot to confirm (vivo history).
         try {
-            return Icon.createWithResource(ctx, R.mipmap.ic_launcher);
+            return Icon.createWithResource(ctx,
+                    R.drawable.ic_stat_server);
         } catch (Exception e) {
             Bitmap bmp = smallIconBitmap(ctx);
             if (bmp != null && Build.VERSION.SDK_INT >= 23) {
                 return Icon.createWithBitmap(bmp);
             }
             return Icon.createWithResource(ctx,
-                    R.drawable.ic_stat_server);
+                    R.mipmap.ic_launcher);
         }
     }
 
@@ -310,7 +319,7 @@ public final class Notify {
         if (Build.VERSION.SDK_INT >= 23) {
             b.setSmallIcon(smallIcon(ctx));
         } else {
-            b.setSmallIcon(R.mipmap.ic_launcher);
+            b.setSmallIcon(R.drawable.ic_stat_server);
         }
         b.setColor(0xFF335C7D);
         b.setShowWhen(true)
