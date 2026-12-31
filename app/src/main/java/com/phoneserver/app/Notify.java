@@ -280,7 +280,7 @@ public final class Notify {
      * fallback if resource creation ever fails.
      */
     public static Icon smallIcon(Context ctx) {
-        // v6.7.4 audit #20: use the dedicated opaque blue
+        // v6.8.0 audit #20: use the dedicated opaque blue
         // ic_stat_server tile (pixel-verified in tests), not
         // R.mipmap.ic_launcher: on API 26+ that is an
         // adaptive-icon XML, which notification shades may
