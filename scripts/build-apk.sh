@@ -49,12 +49,10 @@ cd "$BUILD/dex" && zip -q "$BUILD/app-unsigned.apk" classes.dex && cd "$PROJECT_
 # under W^X / SELinux rules on modern Android. v2.0 components, all
 # cross-compiled from official sources (licenses in assets/licenses):
 # PHP 7.3/7.4/8.2/8.3/8.5 + OPcache, MariaDB 10.11, nginx/lighttpd/
-# apache, msmtp, cloudflared.
+# msmtp, cloudflared. (Apache/Lighttpd removed in v6.5.7.)
 NATIVE_DIR="$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a"
 check_sha() { echo "$1  $2" | sha256sum -c - >/dev/null || { echo "ERROR: checksum mismatch: $2" >&2; exit 1; }; }
 check_sha 39903a638a69000fd92bca9868e61b4225f594a44c43b5c09766233dd0369cdb "$NATIVE_DIR/libcloudflared.so"
-check_sha 82031a3386f313504d6d8a8b38076957b5ad445175e00e6a823f2a8eb33bfca6 "$NATIVE_DIR/libhttpd.so"
-check_sha f673b159eea785829ce81670a8d138b3a5e178111caffc239a8431df0bd1090b "$NATIVE_DIR/liblighttpd.so"
 check_sha 0b60d232d2737064cc80de19e90e378f51dbd81f9d14f0d445f8641ae9b721df "$NATIVE_DIR/libmariadb-admin.so"
 check_sha a61f69e3b548b124199eb895b02debf31cca7daf78b7dd1e3c3ec0a99190956a "$NATIVE_DIR/libmariadb-check.so"
 check_sha 68abf7ab178d17e9953659cb615f4daf5a5a100ce9490e29b2bf2ec2430d3ae3 "$NATIVE_DIR/libmariadb-client.so"
@@ -84,8 +82,6 @@ check_sha f70ae2e4063c125d2eba65752e166445239162ba8f0cdc60230a08c1b6902e2c "$XZ"
 rm -rf "$BUILD/native"
 mkdir -p "$BUILD/native/lib/arm64-v8a"
 for lib in "$NATIVE_DIR"/*.so; do
-  # engines no longer offered in the app
-  case "$(basename "$lib")" in libhttpd.so|liblighttpd.so) continue ;; esac
   echo "==> bundle $(basename "$lib") ($(du -h "$lib" | cut -f1))"
   cp "$lib" "$BUILD/native/lib/arm64-v8a/"
 done
