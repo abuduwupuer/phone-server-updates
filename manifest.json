@@ -1,17 +1,17 @@
 {
-  "versionCode": 139,
-  "versionName": "6.7.1",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
+  "versionCode": 140,
+  "versionName": "6.7.2",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.2/phone-server-debug.apk"
   ],
-  "sha256": "33bc8db1a24fff463f0c3972cc31f12888615ccdc28a1ca48bb61503e9aa9cf8",
+  "sha256": "bf59ca216e0eb3bc3966af15871d424836adfda41dc19192d743c1561855a5ab",
   "size": 128274879,
-  "notes": "第17项：WebDAV自动上传新备份，可从WebDAV列备份下载恢复",
+  "notes": "第18项：CPU改占整机算力口径，资源预警可设超限自动保护",
   "minVersionCode": 40
 }
