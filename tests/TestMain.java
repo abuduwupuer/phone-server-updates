@@ -2336,10 +2336,10 @@ public class TestMain {
             }
             check("no long static hint outside folded help",
                     offenders.length() == 0, offenders.toString());
-            check("v6.0.0 five nav labels pure server",
+            check("v6.5.3 six nav labels with MPay tab",
                     java.util.Arrays.equals(EasyCore.NAV_LABELS,
                             new String[]{"工作台", "网站", "服务器",
-                                    "AI管家", "我的"}),
+                                    "MPay", "AI管家", "我的"}),
                     java.util.Arrays.toString(EasyCore.NAV_LABELS));
         }
 
@@ -2351,14 +2351,14 @@ public class TestMain {
                             && EasyCore.parseEasyMode(null)
                             && !EasyCore.parseEasyMode(false)
                             && EasyCore.parseEasyMode(true), "");
-            check("v6.0.0 five-tab nav for both old modes",EasyCore.visibleTabs(true).length == 5 && EasyCore.visibleTabs(false).length == 5 && EasyCore.homeTab(true) == EasyCore.TAB_HOME && EasyCore.homeTab(false) == EasyCore.TAB_HOME && EasyCore.isTabVisible(true, EasyCore.TAB_SERVER) && EasyCore.isTabVisible(true, EasyCore.TAB_AI) && !EasyCore.isTabVisible(true, 9) && EasyCore.isTabVisible(true, EasyCore.TAB_MINE) && !EasyCore.isTabVisible(true, 2), "");
+            check("v6.5.3 six-tab nav for both old modes",EasyCore.visibleTabs(true).length == 6 && EasyCore.visibleTabs(false).length == 6 && EasyCore.isTabVisible(true, EasyCore.TAB_MPAY) && EasyCore.homeTab(true) == EasyCore.TAB_HOME && EasyCore.homeTab(false) == EasyCore.TAB_HOME && EasyCore.isTabVisible(true, EasyCore.TAB_SERVER) && EasyCore.isTabVisible(true, EasyCore.TAB_AI) && !EasyCore.isTabVisible(true, 9) && EasyCore.isTabVisible(true, EasyCore.TAB_MINE) && !EasyCore.isTabVisible(true, 2), "");
             check("v4.1 old tabs migrate, every panel grouped once",EasyCore.migrateTab(0) == EasyCore.TAB_HOME && EasyCore.migrateTab(1) == EasyCore.TAB_MY_SITES && EasyCore.migrateTab(2) == EasyCore.TAB_MY_SITES && EasyCore.migrateTab(3) == EasyCore.TAB_MY_SITES && EasyCore.migrateTab(4) == EasyCore.TAB_MONITOR && EasyCore.migrateTab(5) == EasyCore.TAB_MONITOR && EasyCore.migrateTab(6) == EasyCore.TAB_HOME && EasyCore.migrateTab(9) == EasyCore.TAB_HOME && EasyCore.migrateTab(11) == EasyCore.TAB_AI && EasyCore.migrateTab(8) == EasyCore.TAB_MINE && EasyCore.migrateTab(99) == EasyCore.TAB_HOME && java.util.Arrays.stream(EasyCore.NAV_TABS)
                                     .flatMap(t -> java.util.Arrays.stream(
                                             EasyCore.panelsForTab(t)))
-                                    .sorted().toArray().length == 10 && java.util.Arrays.stream(EasyCore.NAV_TABS)
+                                    .sorted().toArray().length == 11 && java.util.Arrays.stream(EasyCore.NAV_TABS)
                                     .flatMap(t -> java.util.Arrays.stream(
                                             EasyCore.panelsForTab(t)))
-                                    .distinct().count() == 10, "");
+                                    .distinct().count() == 11, "");
             check("wizard three steps",
                     EasyCore.wizardStep(false, false, "OFF")
                             == EasyCore.Step.CHOOSE_ZIP
@@ -2404,10 +2404,10 @@ public class TestMain {
                     !easyBlock.isEmpty()
                             && EasyCore.bannedTermIn(easyBlock) == null,
                     String.valueOf(EasyCore.bannedTermIn(easyBlock)));
-            check("v6.0.0 nav labels + no payment entry in core",
+            check("v6.5.3 nav labels + no old payment entry in core",
                     java.util.Arrays.equals(EasyCore.NAV_LABELS,
                             new String[]{"工作台", "网站", "服务器",
-                                    "AI管家", "我的"})
+                                    "MPay", "AI管家", "我的"})
                             && !new java.io.File("app/src/main/java/com/"
                                     + "phoneserver/app/"
                                     + "Pay" + "WatchService.java").exists()
@@ -3022,7 +3022,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"6.5.2\"")
+                                    "android:versionName=\"6.5.3\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3626,9 +3626,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"6.5.2\"")
+                                    "android:versionName=\"6.5.3\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"120\"")
+                                    "android:versionCode=\"121\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4618,9 +4618,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"6.5.2\"")
+                            "android:versionName=\"6.5.3\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"120\"")
+                                    "android:versionCode=\"121\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
