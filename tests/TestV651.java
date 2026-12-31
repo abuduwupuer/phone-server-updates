@@ -20,10 +20,10 @@ public class TestV651 {
 
     public static void main(String[] args) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
-        check("version 6.5.2/120",
-                manifest.contains("android:versionName=\"6.5.2\"")
+        check("version 6.5.3/121",
+                manifest.contains("android:versionName=\"6.5.3\"")
                         && manifest.contains(
-                                "android:versionCode=\"120\""));
+                                "android:versionCode=\"121\""));
         check("listener package visibility query",
                 manifest.contains("<queries>")
                         && manifest.contains("cn.mpay.listener"));
@@ -82,7 +82,7 @@ public class TestV651 {
                         .contains("上传"));
         check("next step enable mpay",
                 MpayCore.paymentNextStep(true, true, false, -1, false)
-                        .contains("一键启用"));
+                        .contains("启动 MPay"));
         check("next step import listener",
                 MpayCore.paymentNextStep(true, true, true, -1, false)
                         .contains("一键下载安装监听助手"));
@@ -123,7 +123,7 @@ public class TestV651 {
         String main = read("app/src/main/java/com/phoneserver/app/"
                 + "MainActivity.java");
         check("workbench payment entry + picker wiring",
-                main.contains("\"收款系统\"")
+                main.contains("showTab(EasyCore.TAB_MPAY)")
                         && main.contains("REQ_PICK_LISTENER")
                         && main.contains("handleListenerPicked"));
         String provider = read("app/src/main/java/com/phoneserver/"
