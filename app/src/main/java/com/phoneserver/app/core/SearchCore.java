@@ -87,7 +87,7 @@ public final class SearchCore {
                 {"数据库管理", "网站 → 数据库", "sites-db"},
                 {"整站备份与恢复", "网站 → 备份", "sites-backup"},
                 {"AI 工作空间", "工作台 → AI 智能管家", "ai"},
-                {"收款系统（MPay/监听助手一键安装）", "工作台 → 收款系统", "capability"},
+                {"收款系统（MPay/监听助手一键安装）", "底部 MPay 页", "mpay"},
                 {"能力中心（定时/WebDAV/告警等）", "工作台入口", "capability"},
                 {"监控与运行环境", "监控 → 运行环境", "monitor-runtime"},
                 {"文件与代码编辑器", "监控 → 文件", "monitor-files"},
