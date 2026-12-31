@@ -28,17 +28,25 @@ public class StatusWidgetProvider extends AppWidgetProvider {
     static RemoteViews buildViews(Context ctx) {
         RemoteViews views = new RemoteViews(ctx.getPackageName(),
                 R.layout.widget_status);
-        boolean known = AppState.prefs(ctx).contains("widget_at");
-        boolean serverOn = known
-                ? AppState.safeBoolean(ctx, "widget_server_on", false)
-                : ServerService.isRunning();
-        boolean tunnelOn = AppState.safeBoolean(ctx,
+        // v6.7.4 audit #20: never repeat a stale snapshot's
+        // 运行中. Live state wins; a fresh snapshot shows its
+        // age; older than CapabilityCore.WIDGET_FRESH_MS the
+        // widget says 状态未知 instead of guessing.
+        long snapshotAt = AppState.safeLong(ctx, "widget_at", 0);
+        boolean snapshotOn = AppState.safeBoolean(ctx,
+                "widget_server_on", false);
+        boolean snapshotTunnelOn = AppState.safeBoolean(ctx,
                 "widget_tunnel_on", false);
         String site = AppState.safeString(ctx, "widget_site", "");
         views.setTextViewText(R.id.widget_server,
-                "服务器：" + (serverOn
-                        ? (tunnelOn ? "运行中 · 外网已开" : "运行中")
-                        : "已停止"));
+                com.phoneserver.app.core.CapabilityCore
+                        .widgetServerLine(
+                                ServerService.isRunning(),
+                                ServerService.tunnelState()
+                                        == ServerService.TunnelState.ON,
+                                snapshotAt, snapshotOn,
+                                snapshotTunnelOn,
+                                System.currentTimeMillis()));
         views.setTextViewText(R.id.widget_site,
                 "网站：" + (site.isEmpty() ? "还没有网站" : site));
         Intent open = new Intent(ctx, MainActivity.class);
