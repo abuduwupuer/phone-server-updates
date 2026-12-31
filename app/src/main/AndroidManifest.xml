@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.phoneserver.app"
-    android:versionCode="118"
-    android:versionName="6.5.0">
+    android:versionCode="119"
+    android:versionName="6.5.1">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- v4.2.6 指纹锁: optional fingerprint unlock for app lock -->
@@ -25,6 +25,12 @@
          to the system installer; the user still taps 安装, and
          first time allows this app under 安装未知应用. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- v6.5.1 收款系统: see/open the MPay listener assistant
+         (package visibility on Android 11+). -->
+    <queries>
+        <package android:name="cn.mpay.listener" />
+    </queries>
 
 
     <application
