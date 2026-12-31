@@ -529,10 +529,11 @@ public final class ToolsUi {
                     : "已保存。正在运行的额外站点：" + V2Manager.extraSiteCount()
                     + " 个。给其他站点设端口时，先切换到那个站点再来这里设置。";
         }));
-        Button multiStop = UiKit.smallButton(activity, "停止额外站点");
+        Button multiStop = UiKit.smallButton(activity,
+                "停止额外站点（MPay 除外）");
         multiStop.setOnClickListener(v -> {
-            V2Manager.stopExtraSites();
-            toast("额外站点已停止。");
+            V2Manager.stopExtraSites(activity);
+            toast("额外站点已停止，MPay 不受影响。");
             refresh();
         });
         multiRow.addView(multiSave);
