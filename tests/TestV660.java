@@ -13,7 +13,7 @@ public class TestV660 {
     static String read(String p)throws Exception{return new String(Files.readAllBytes(new File(p).toPath()),StandardCharsets.UTF_8);}
     public static void main(String[] a)throws Exception{
         String manifest=read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.3/130",manifest.contains("versionName=\"6.6.7\"")&&manifest.contains("versionCode=\"135\""));
+        check("version 6.6.3/130",manifest.contains("versionName=\"6.6.8\"")&&manifest.contains("versionCode=\"136\""));
 
         // Every site version maps to its own real binary.
         check("7.4 binary", "libphp74.so".equals(PhpVersionCore.byId("7.4").binary));
