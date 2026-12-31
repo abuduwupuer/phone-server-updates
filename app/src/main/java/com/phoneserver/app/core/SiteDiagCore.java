@@ -41,7 +41,8 @@ public final class SiteDiagCore {
     public static Diag diagnose(File root) {
         Diag d = new Diag();
         if (root == null || !root.isDirectory()) return d;
-        boolean hasIndexPhp = new File(root, "index.php").isFile();
+        boolean hasIndexPhp = new File(root, "index.php").isFile()
+                || new File(root, "public/index.php").isFile();
         // Framework fingerprints
         if (new File(root, "wp-config.php").isFile()
                 || new File(root, "wp-load.php").isFile()) {
@@ -160,6 +161,13 @@ public final class SiteDiagCore {
                 EasyCore.composerPhpConstraint(root),
                 EasyCore.siteUsesRemovedInPhp8(root), d.framework);
         d.autoRewrite = EasyCore.autoRewriteTemplate(d.framework);
+        // v6.4.1: entry under public/ (ThinkPHP/Laravel) -- the server
+        // switches the document root to public/ automatically.
+        if (!new File(root, "index.php").isFile()
+                && new File(root, "public/index.php").isFile()) {
+            d.hints.add("入口在 public/index.php，启动时自动把网站根目录"
+                    + "切到 public，浏览器直接打开网址即可。");
+        }
         if (hasIndexPhp && d.installPath.isEmpty() && !d.needsMysql
                 && !d.composerMissingVendor) {
             d.hints.add("PHP 站点已就绪，启动服务器后打开地址即可访问。");
