@@ -256,6 +256,7 @@ public final class CapabilityUi {
                 sb.append("\n· ").append(t.name).append("：每 ")
                         .append(t.intervalMin).append(" 分钟运行 ")
                         .append(t.script)
+                        .append(" · ").append(taskSiteLabel(t))
                         .append(t.enabled ? "" : "（已停用）");
                 if (t.lastRunMs > 0) {
                     sb.append("\n  上次 ")
@@ -278,10 +279,24 @@ public final class CapabilityUi {
         row.addView(manage);
         card.addView(row);
         UiKit.help(activity, card, "cap-cron",
-                "脚本必须是当前网站里的 .php 文件。服务器停止时"
+                "脚本必须是当前网站里的 .php 文件，添加时自动"
+                        + "绑定当前网站，只在该网站运行时执行，"
+                        + "切到别的网站不会跑错站。服务器停止时"
                         + "任务不运行；重启后到期任务会补跑一次。"
                         + "不要把删除数据这类高风险脚本挂定时，"
                         + "先手动跑通再挂。");
+    }
+
+    /** v6.7.4 audit #20: which site a task is bound to. */
+    private String taskSiteLabel(CapabilityCore.CronTask t) {
+        if (t.siteId == null || t.siteId.trim().isEmpty()) {
+            return "未绑定网站（不会运行，管理任务里绑定）";
+        }
+        try {
+            SiteStore.Site s = store().loadSite(t.siteId.trim());
+            if (s != null) return "网站「" + s.name + "」";
+        } catch (Throwable ignored) { }
+        return "网站已不存在（不会运行）";
     }
 
     private void addTaskDialog() {
@@ -300,6 +315,15 @@ public final class CapabilityUi {
                     t.script = script.getText().toString().trim();
                     t.intervalMin = parseInt(
                             interval.getText().toString(), 0);
+                    // v6.7.4 audit #20: bind to the site that
+                    // is current now; the task only ever runs
+                    // inside that site.
+                    t.siteId = AppState.currentSiteId(activity);
+                    if (t.siteId == null || t.siteId.isEmpty()) {
+                        UiKit.toast(activity,
+                                "先选一个当前网站，再添加定时任务。");
+                        return;
+                    }
                     String err = CapabilityCore.validateTask(t);
                     if (!err.isEmpty()) {
                         UiKit.toast(activity, err);
@@ -313,8 +337,8 @@ public final class CapabilityUi {
                     }
                     tasks.add(t);
                     CapabilityRunner.saveTasks(activity, tasks);
-                    UiKit.toast(activity, "定时任务已保存，"
-                            + "服务器运行时会自动执行。");
+                    UiKit.toast(activity, "定时任务已保存并绑定"
+                            + "当前网站，该网站运行时自动执行。");
                     rebuild();
                 })
                 .setNegativeButton("取消", null)
@@ -332,23 +356,47 @@ public final class CapabilityUi {
         for (int i = 0; i < tasks.size(); i++) {
             CapabilityCore.CronTask t = tasks.get(i);
             labels[i] = t.name + "（" + t.script + "，每"
-                    + t.intervalMin + "分钟"
+                    + t.intervalMin + "分钟 · "
+                    + taskSiteLabel(t)
                     + (t.enabled ? "" : "，已停用") + "）";
         }
         new AlertDialog.Builder(activity)
                 .setTitle("管理定时任务")
                 .setItems(labels, (d, which) -> {
                     CapabilityCore.CronTask t = tasks.get(which);
+                    String currentId =
+                            AppState.currentSiteId(activity);
+                    boolean boundHere = CapabilityCore
+                            .taskBelongsToSite(t, currentId);
                     new AlertDialog.Builder(activity)
                             .setTitle(t.name)
                             .setMessage("脚本 " + t.script + "，每 "
-                                    + t.intervalMin + " 分钟。"
+                                    + t.intervalMin + " 分钟。\n"
+                                    + taskSiteLabel(t) + "。"
+                                    + (boundHere ? ""
+                                            : "\n不在当前网站，"
+                                                    + "不会运行。")
                                     + (t.lastResult.isEmpty() ? ""
                                             : "\n上次结果："
                                                     + t.lastResult))
-                            .setPositiveButton(t.enabled
-                                    ? "停用" : "启用", (d2, w2) -> {
-                                t.enabled = !t.enabled;
+                            .setPositiveButton(boundHere
+                                    ? (t.enabled ? "停用" : "启用")
+                                    : "绑定到当前网站",
+                                    (d2, w2) -> {
+                                if (boundHere) {
+                                    t.enabled = !t.enabled;
+                                } else {
+                                    if (currentId == null
+                                            || currentId.isEmpty()) {
+                                        UiKit.toast(activity,
+                                                "先选一个当前网站。");
+                                        return;
+                                    }
+                                    t.siteId = currentId;
+                                    t.enabled = true;
+                                    UiKit.toast(activity,
+                                            "已绑定当前网站。");
+                                }
                                 CapabilityRunner.saveTasks(
                                         activity, tasks);
                                 rebuild();
@@ -384,13 +432,21 @@ public final class CapabilityUi {
                         CapabilityCore.Health.valueOf(state));
             }
         } catch (Exception ignored) { }
-        body(card, "服务器运行时每 " + interval
-                + " 分钟探一次本机网站；打不开时通知+记历史，"
-                + "恢复时再通知一次。当前：" + stateText + "。");
+        body(card, "每 " + interval
+                + " 分钟探一次本机网站；服务器异常停止时也会"
+                + "告警（你自己手动停止不告警），打不开时通知"
+                + "+记历史，恢复时再通知一次。当前："
+                + stateText + "。");
         Switch toggle = switchRow(card, "开启自动健康检查", on,
-                checked -> AppState.prefs(activity).edit()
-                        .putBoolean(CapabilityRunner.PREF_HEALTH_ON,
-                                checked).apply());
+                checked -> {
+                    AppState.prefs(activity).edit()
+                            .putBoolean(
+                                    CapabilityRunner.PREF_HEALTH_ON,
+                                    checked).apply();
+                    // v6.7.4 audit #20: arm/cancel the
+                    // out-of-server health alarm with the switch.
+                    CapabilityRunner.scheduleHealthAlarm(activity);
+                });
         LinearLayout row = UiKit.row(activity);
         Button now = UiKit.smallButton(activity, "现在检查一次");
         now.setSingleLine(false);
@@ -410,6 +466,8 @@ public final class CapabilityUi {
                                 CapabilityRunner
                                         .PREF_HEALTH_INTERVAL,
                                 options[which]).apply();
+                        CapabilityRunner.scheduleHealthAlarm(
+                                activity);
                         rebuild();
                     })
                     .show();
