@@ -425,9 +425,9 @@ public class TestPhoneMove {
         String manifest = Files.readString(Path.of(
                 "app/src/main/AndroidManifest.xml"));
         check("version 6.5.9/127",
-                manifest.contains("android:versionName=\"6.7.1\"")
+                manifest.contains("android:versionName=\"6.7.2\"")
                         && manifest.contains(
-                                "android:versionCode=\"139\""),
+                                "android:versionCode=\"140\""),
                 "version");
         check("copy plain language",
                 PhoneMoveCore.intro().contains("搬家包")
