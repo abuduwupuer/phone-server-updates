@@ -4,7 +4,7 @@ public class TestV630{
  static void check(String n,boolean ok){System.out.println((ok?"PASS ":"FAIL ")+n);if(!ok)fail++;}
  public static void main(String[] a)throws Exception{
   String m=Files.readString(Path.of("app/src/main/AndroidManifest.xml"));
-  check("version 6.4.2/116 package unchanged",m.contains("versionName=\"6.4.2\"")&&m.contains("versionCode=\"116\"")&&m.contains("package=\"com.phoneserver.app\""));
+  check("version 6.4.3/117 package unchanged",m.contains("versionName=\"6.4.3\"")&&m.contains("versionCode=\"117\"")&&m.contains("package=\"com.phoneserver.app\""));
   String s=Files.readString(Path.of("app/src/main/res/values/strings.xml"));
   check("app name VEYR Server",s.contains("<string name=\"app_name\">VEYR Server</string>"));
   String main=Files.readString(Path.of("app/src/main/java/com/phoneserver/app/MainActivity.java"));
