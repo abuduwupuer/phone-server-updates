@@ -2,7 +2,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-/** v6.6.7 audit fix #12: MPay wanted state was written by
+/** v6.6.8 audit fix #12: MPay wanted state was written by
  *  start/stop but never read, so a restart silently left MPay
  *  stopped. Now app open and service start restore MPay only
  *  when the user left it on; a stopped MPay stays stopped. */
@@ -17,9 +17,9 @@ public class TestV666 {
     }
     public static void main(String[] a) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.7/135",
-                manifest.contains("versionName=\"6.6.7\"")
-                && manifest.contains("versionCode=\"135\""));
+        check("version 6.6.8/135",
+                manifest.contains("versionName=\"6.6.8\"")
+                && manifest.contains("versionCode=\"136\""));
 
         String runner = read("app/src/main/java/com/phoneserver/"
                 + "app/CapabilityRunner.java");
