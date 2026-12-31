@@ -3,7 +3,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-/** v6.6.2 audit fix #8: workbench fixed-domain false green.
+/** v6.6.3 audit fix #8: workbench fixed-domain false green.
  *  Sync failed/stale still showed fixed domain as usable. Now only
  *  last-sync-ok for the current tunnel origin counts as usable;
  *  otherwise workbench warns and shares the tunnel URL. */
@@ -18,9 +18,9 @@ public class TestV662 {
     }
     public static void main(String[] a) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.2/130",
-                manifest.contains("versionName=\"6.6.2\"")
-                && manifest.contains("versionCode=\"130\""));
+        check("version 6.6.3/130",
+                manifest.contains("versionName=\"6.6.3\"")
+                && manifest.contains("versionCode=\"131\""));
         check("sync ok current usable", DomainCore.fixedDomainUsable(
                 true, "https://abc.tunnelmole.net",
                 "https://abc.tunnelmole.net/"));
