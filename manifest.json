@@ -1,17 +1,17 @@
 {
-  "versionCode": 138,
-  "versionName": "6.7.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
+  "versionCode": 139,
+  "versionName": "6.7.1",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.1/phone-server-debug.apk"
   ],
-  "sha256": "a868ca901e5fc733d69d4901cf39cf8d8410fb144dadb8c392a9c87cfebcbcec",
-  "size": 128270783,
-  "notes": "第16项：AI运维设置生效，服务器运行中后台按间隔巡检备份，自动修复三档真区别",
+  "sha256": "33bc8db1a24fff463f0c3972cc31f12888615ccdc28a1ca48bb61503e9aa9cf8",
+  "size": 128274879,
+  "notes": "第17项：WebDAV自动上传新备份，可从WebDAV列备份下载恢复",
   "minVersionCode": 40
 }
