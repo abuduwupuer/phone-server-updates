@@ -151,7 +151,7 @@ public final class CapabilityRunner {
     }
 
     /**
-     * v6.7.4 audit #20: keep health checks alive outside the
+     * v6.8.0 audit #20: keep health checks alive outside the
      * server process. Before this the only caller was the
      * in-server 30s tick, so a dead server meant a dead
      * checker and no alert. One inexact allow-while-idle
