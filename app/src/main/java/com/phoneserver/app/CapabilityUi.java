@@ -895,19 +895,27 @@ public final class CapabilityUi {
 
     private void trafficCard() {
         LinearLayout card = itemCard(5);
-        CapabilityCore.Traffic t = CapabilityCore.traffic(
+        long nowMs = System.currentTimeMillis();
+        CapabilityCore.Traffic t =
+                VisitStats.rollingTraffic(activity, nowMs);
+        CapabilityCore.Traffic events = CapabilityCore.traffic(
                 HistoryLog.readLines(activity, HistoryCore.MAX_LINES),
-                System.currentTimeMillis());
+                nowMs);
+        t.channel24h = events.channel24h;
+        t.anomaly24h = events.anomaly24h;
         body(card, "访问（外部访客打开页面，不含图片样式）：\n"
                 + "近1小时 " + t.visits1h + " 次 · 近24小时 "
                 + t.visits24h + " 次 · 近7天 " + t.visits7d + " 次"
+                + "\n本机打开（不算外部访客）：近24小时 "
+                + t.local24h + " 次 · 近7天 " + t.local7d + " 次"
                 + "\n今日外部访问 "
                 + VisitStats.todayExternal(activity)
                 + " · 累计外部访问 "
                 + VisitStats.totalExternal(activity)
                 + "\n近24小时：通道事件 " + t.channel24h
                 + " · 异常事件 " + t.anomaly24h
-                + "\n数字来自本机真实记录，没有记录就显示 0。");
+                + "\n近7天按分钟独立汇总保存，不受记录条数限制；"
+                + "没有记录就显示 0。");
         action(card, "看监控趋势", nav::monitorRuntime);
     }
 
