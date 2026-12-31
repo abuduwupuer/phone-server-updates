@@ -7797,51 +7797,14 @@ public class MainActivity extends Activity {
                 AppState.appendLog(this, "已放好网站： " + result.site.name
                         + "（" + result.site.typeLabel + "，"
                         + result.site.fileCount + " 个文件）");
-                // v2.2 automatic defaults: the beginner chooses
-                // nothing. New sites get the recommended PHP version
-                // and rewrite template; sites that need MySQL get a
-                // database created and wired up right away.
+                // v6.8.0: scan first, then user chooses manual or
+                // evidence-based auto. Nothing is applied/defaulted
+                // before the choice (AutoShop is explicit full-auto).
                 SiteDiagCore.Diag diag =
                         SiteDiagCore.diagnose(result.site.filesDir);
-                String autoNote = "";
-                String dbInfo = null;
-                if (targetId == null) {
-                    try {
-                        SiteConfig cfg = SiteConfig.load(
-                                store.siteDirOf(result.site));
-                        cfg.phpVersion = diag.recommendedPhp;
-                        cfg.rewriteTemplate = diag.autoRewrite;
-                        cfg.save(store.siteDirOf(result.site));
-                    } catch (Exception ignored) { }
-                }
+                com.phoneserver.app.core.AdaptCore.Plan plan =
+                        com.phoneserver.app.core.AdaptCore.scan(result.site.filesDir);
                 boolean isJava = "JAVA".equals(result.site.type);
-                if (diag.needsMysql && !isJava && !importCancelled.get()) {
-                    dbInfo = autoSetupDatabase(result.site);
-                }
-                if (importCancelled.get()) return;
-                if (isJava) {
-                    com.phoneserver.app.core.JavaProjectCore.DetectOptions
-                            jopt = new com.phoneserver.app.core
-                            .JavaProjectCore.DetectOptions();
-                    jopt.bundledJdkMajor = JavaManager.JDK_MAJOR;
-                    com.phoneserver.app.core.JavaProjectCore.ProjectInfo
-                            jinfo = com.phoneserver.app.core.JavaProjectCore
-                            .detect(result.site.filesDir, jopt);
-                    StringBuilder jb = new StringBuilder(jinfo.summary);
-                    for (String r : jinfo.risks) {
-                        jb.append("\n· ").append(r);
-                    }
-                    jb.append("\n\n点启动后 APP 会自动构建、配数据库"
-                            + "和缓存。第一次构建要下载依赖，可能几分钟"
-                            + "到几十分钟，请保持联网插电。");
-                    autoNote = jb.toString();
-                } else {
-                    autoNote = EasyCore.autoDecisionNote(diag.recommendedPhp,
-                            dbInfo != null, diag.autoRewrite);
-                }
-                final String finalAutoNote = autoNote;
-                final String finalDbInfo = dbInfo;
-                final String diagSummary = diag.summary();
                 runOnUiThread(() -> {
                     if (importCancelled.get()) return;
                     uploadPhase = EasyCore.nextUploadPhase(uploadPhase,
@@ -7849,56 +7812,15 @@ public class MainActivity extends Activity {
                     finishImportUi(progress);
                     if (!alive()) return;
                     refreshAll();
-                    // v4.2.9: auto-shop was waiting for this
-                    // deploy — continue the chain instead of the
-                    // manual start dialog.
-                    if (AutoShopUi.onDeployDone(this)) {
-                        showTab(EasyCore.TAB_HOME);
-                        return;
-                    }
-                    // Easy mode closes the loop on home: step 2 is
-                    // the big start button waiting there.
+                    if (AutoShopUi.isWaitingDeploy()) { applyAdaptChoice(result, diag, plan, true, isJava); return; }
                     showTab(EasyCore.TAB_HOME);
-                    StringBuilder msg = new StringBuilder();
-                    msg.append("网站「").append(result.site.name)
-                            .append("」放好了。\n\n");
-                    msg.append(finalAutoNote).append("\n\n");
-                    msg.append(result.site.note);
-                    if (!diagSummary.isEmpty()) {
-                        msg.append("\n\n").append(diagSummary);
-                    }
-                    if (finalDbInfo != null) {
-                        msg.append("\n\n").append(finalDbInfo);
-                    }
-                    if (!result.warnings.isEmpty()) {
-                        msg.append("\n\n提醒：");
-                        for (String w : result.warnings) msg.append("\n· ").append(w);
-                    }
-                    boolean wasRunning = ServerService.isRunning();
-                    AlertDialog.Builder b = new AlertDialog.Builder(this)
-                            .setTitle(result.site.canRun ? "可以启动了" : "放好了，还差一点")
-                            .setMessage(msg.toString());
-                    if (!wasRunning) {
-                        b.setPositiveButton("回工作台点启动", (d, w) ->
-                                showTab(EasyCore.TAB_HOME));
-                        b.setNegativeButton("现在启动", (d, w) -> {
-                            startSitePlain();
-                            showTab(EasyCore.TAB_HOME);
-                        });
-                    } else {
-                        b.setPositiveButton(wasRunning ? "重新启动生效" : "现在启动",
-                                (d, w) -> {
-                                    if (wasRunning) {
-                                        saveSettingsFromUi();
-                                        ServerService.restart(this);
-                                    } else {
-                                        startSitePlain();
-                                    }
-showTab(EasyCore.TAB_HOME);
-                                });
-                        b.setNegativeButton("稍后再说", null);
-                    }
-                    b.show();
+                    new AlertDialog.Builder(this)
+                        .setTitle("源码查完了，选适配方式")
+                        .setMessage(com.phoneserver.app.core.AdaptCore.choiceText(plan)
+                            + (result.warnings.isEmpty()?"":"\n\n提醒："+String.join("\n· ",result.warnings)))
+                        .setPositiveButton("2 系统全自动适配", (d,w)->applyAdaptChoice(result,diag,plan,true,isJava))
+                        .setNegativeButton("1 用户自行配置", (d,w)->applyAdaptChoice(result,diag,plan,false,isJava))
+                        .setCancelable(false).show();
                 });
             } catch (Throwable e) {
                 if (importCancelled.get()) return;
@@ -7936,6 +7858,51 @@ showTab(EasyCore.TAB_HOME);
         }, "zip-import");
         importThread = worker;
         worker.start();
+    }
+
+    private void applyAdaptChoice(SiteStore.ImportResult result,
+            SiteDiagCore.Diag diag,
+            com.phoneserver.app.core.AdaptCore.Plan plan,
+            boolean auto, boolean isJava) {
+        new Thread(() -> {
+            String dbInfo=null; java.util.List<String> done=new java.util.ArrayList<>();
+            try {
+                SiteConfig cfg=SiteConfig.load(store.siteDirOf(result.site));
+                if (auto) done=com.phoneserver.app.core.AdaptCore.applyAuto(cfg,plan);
+                else cfg.adaptMode="manual";
+                cfg.save(store.siteDirOf(result.site));
+            } catch(Exception ignored){}
+            if (auto && plan.needsMysql && !plan.hasSqlite && !isJava)
+                dbInfo=autoSetupDatabase(result.site);
+            String note;
+            if (isJava) note="Java 项目："+(auto?"已按源码检测准备，启动时构建并配数据库/缓存。":"手动模式：APP未自动改配置，去服务器页自行确认。");
+            else if (auto) note="系统全自动适配完成。已按查到的实际情况配："
+                +(done.isEmpty()?"没有可自动配的确定项":String.join("、",done))
+                +"。查不到的没有默认，见待确认。";
+            else note="用户自行配置：APP没有自动改 PHP 版本、伪静态和数据库。去「服务器」页选 PHP 版本/伪静态，数据库在「网站→数据库」自己配，确认后再启动。";
+            final String finalNote=note, finalDb=dbInfo;
+            runOnUiThread(() -> {
+                if(!alive())return; refreshAll();
+                if (AutoShopUi.onDeployDone(this)) { showTab(EasyCore.TAB_HOME); return; }
+                showTab(EasyCore.TAB_HOME);
+                StringBuilder msg=new StringBuilder("网站「"+result.site.name+"」放好了。\n\n"+finalNote+"\n\n"+plan.report());
+                if(finalDb!=null)msg.append("\n\n").append(finalDb);
+                if(!result.warnings.isEmpty()){msg.append("\n\n提醒：");for(String w:result.warnings)msg.append("\n· ").append(w);}
+                AlertDialog.Builder b=new AlertDialog.Builder(this)
+                    .setTitle(auto?"全自动适配完成":"手动配置").setMessage(msg.toString());
+                if(!auto){
+                    b.setPositiveButton("去服务器页配置",(d,w)->showTab(EasyCore.TAB_SERVER));
+                    b.setNegativeButton("稍后再说",null);
+                }else if(!ServerService.isRunning()){
+                    b.setPositiveButton("现在启动",(d,w)->{startSitePlain();showTab(EasyCore.TAB_HOME);});
+                    b.setNegativeButton("回工作台",(d,w)->showTab(EasyCore.TAB_HOME));
+                }else{
+                    b.setPositiveButton("重新启动生效",(d,w)->{saveSettingsFromUi();ServerService.restart(this);showTab(EasyCore.TAB_HOME);});
+                    b.setNegativeButton("稍后再说",null);
+                }
+                b.show();
+            });
+        },"adapt-choice").start();
     }
 
     /**
