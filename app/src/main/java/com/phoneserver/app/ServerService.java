@@ -219,6 +219,15 @@ public class ServerService extends Service {
         if (c != null) c.setMpayProxyPort(port);
     }
 
+    /** v6.6.1: multi-site domain bindings pushed live to the
+        main listener (see V2Manager.refreshHostBindings). */
+    public static void setHostBindings(
+            java.util.List<com.phoneserver.app.core.MultiSiteCore
+                    .SiteBinding> bindings) {
+        HttpServerCore c = core;
+        if (c != null) c.setHostBindings(bindings);
+    }
+
     /** Start the server if needed, then open the public tunnel. */
     public static void tunnelOn(Context ctx) {
         send(ctx, ACTION_TUNNEL_ON, true);
@@ -529,6 +538,9 @@ public class ServerService extends Service {
             }
             cfg.rewriteTemplate = siteCfg.rewriteTemplate;
             cfg.customRewrites = siteCfg.customRewrites;
+            // v6.6.1: bound domains of other sites route by Host
+            // from the main port too, not only their own port.
+            cfg.hostBindings = V2Manager.buildHostBindings(this);
             // v6.5.3 MPay is independent: proxy /__mpay/ only
             // while the MPay listener is actually running (started
             // from its own tab). Starting the shop never starts
