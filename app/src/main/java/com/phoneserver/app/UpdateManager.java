@@ -945,7 +945,7 @@ public final class UpdateManager {
         try {
             ensureChannel(ctx);
             Notification n = Notify.builder(ctx, CHANNEL_UPDATE)
-                    .setContentTitle("正在下载新版本")
+                    .setContentTitle(com.phoneserver.app.core.I18nCore.t("正在下载新版本"))
                     .setContentText(statusText != null ? statusText
                             : UpdateCore.downloadingText(
                                     percent, done, total))
