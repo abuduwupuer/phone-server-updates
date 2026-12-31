@@ -138,7 +138,7 @@ public final class HttpServerCore {
             the MPay extra site; /__mpay/ requests on this (main)
             server reverse-proxy to it so the cashier shares the
             shop's public address / fixed domain. 0 = off. */
-        public int mpayProxyPort = 0;
+        public volatile int mpayProxyPort = 0;
         /** Test hook: MPay backend connector override. */
         public JavaProjectCore.BackendConnector mpayProxyConnector;
     }
@@ -168,6 +168,15 @@ public final class HttpServerCore {
     /** v3.7.0 callback attempts per visitor bucket. */
     private final AttemptGate.Limiter callbackGate =
             new AttemptGate.Limiter(60_000L);
+
+    /** v6.5.3: MPay starts/stops on its own tab, so the main
+        server takes the proxy target live instead of restarting
+        the shop to pick it up. 0 = MPay stopped. */
+    public void setMpayProxyPort(int port) {
+        config.mpayProxyPort = Math.max(0, port);
+    }
+
+    public int mpayProxyPort() { return config.mpayProxyPort; }
 
     public HttpServerCore(Config config, Logger logger) {
         this.config = config;
