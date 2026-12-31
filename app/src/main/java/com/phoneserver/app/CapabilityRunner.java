@@ -1,5 +1,6 @@
 package com.phoneserver.app;
 
+import android.app.Activity;
 import android.content.Context;
 import android.util.Base64;
 
@@ -46,6 +47,8 @@ public final class CapabilityRunner {
     public static final String PREF_ALERT_ON = "cap_smtp_alert_on";
     public static final String PREF_ALERT_TO = "cap_smtp_alert_to";
     public static final String PREF_PLUGINS = "cap_plugins";
+    public static final String PREF_PLUGIN_THEME_PREV =
+            "cap_plugin_theme_prev";
     public static final String PREF_MEM_WARN = "cap_mem_warn_pct";
     public static final String PREF_FREE_WARN = "cap_free_warn_mb";
     public static final String PREF_CPU_WARN = "cap_cpu_warn_pct";
@@ -498,5 +501,100 @@ public final class CapabilityRunner {
             List<CapabilityCore.Plugin> plugins) {
         AppState.prefs(ctx).edit().putString(PREF_PLUGINS,
                 CapabilityCore.encodePlugins(plugins)).apply();
+    }
+
+    /** Deploy a template plugin as a NEW site. Blocking.
+        The generated page is escaped title/body text only. */
+    public static String deployPluginTemplate(Context ctx,
+            CapabilityCore.Plugin plugin) {
+        if (CapabilityCore.pluginIsLegacy(plugin)
+                || !"template".equals(plugin.type)) {
+            return "这个模板插件没有实际内容，不能部署。"
+                    + "卸载后按新格式重新安装。";
+        }
+        try {
+            boolean php = CapabilityCore
+                    .pluginTemplateIsPhp(plugin);
+            SiteStore store = new SiteStore(ctx.getFilesDir(),
+                    AppState.phpRuntimeAvailable(ctx),
+                    AppState.javaRuntimeAvailable(ctx));
+            byte[] zip = zipOf(php ? "index.php" : "index.html",
+                    CapabilityCore.pluginTemplateIndex(plugin));
+            SiteStore.ImportResult result = store.importZip(
+                    new java.io.ByteArrayInputStream(zip),
+                    plugin.name + ".zip", null);
+            AppState.setCurrentSiteId(ctx, result.site.id);
+            return "模板插件「" + plugin.name + "」已部署为新网站「"
+                    + result.site.name
+                    + "」，原网站和数据没动。回工作台点启动就能打开。";
+        } catch (Exception e) {
+            return "模板插件没部署上（已拦下）。"
+                    + "可以改用上传源码 zip。";
+        }
+    }
+
+    /** Apply a theme plugin to the real appearance prefs.
+        The pre-plugin appearance is remembered once, so
+        disabling/uninstalling restores it. Caller recreates. */
+    public static void applyThemePlugin(Activity activity,
+            CapabilityCore.Plugin plugin) {
+        if (CapabilityCore.pluginIsLegacy(plugin)
+                || !"theme".equals(plugin.type)) return;
+        String prev = AppState.safeString(activity,
+                PREF_PLUGIN_THEME_PREV, "");
+        if (prev.isEmpty()) {
+            AppState.prefs(activity).edit().putString(
+                    PREF_PLUGIN_THEME_PREV,
+                    UiKit.themeMode(activity) + ","
+                            + UiKit.accentIndex(activity)).apply();
+        }
+        int mode = CapabilityCore.pluginThemeMode(plugin);
+        int accent = CapabilityCore.pluginAccent(plugin);
+        if (mode >= 0) UiKit.setThemeMode(activity, mode);
+        if (accent >= 0) UiKit.setAccentIndex(activity, accent);
+    }
+
+    /** A theme plugin was disabled/uninstalled. If another
+        theme plugin is still enabled, apply that one; else
+        restore the remembered pre-plugin appearance (only for
+        fields still showing this plugin's values, so a manual
+        appearance change in between is kept). Caller recreates
+        when this returns true. */
+    public static boolean themePluginRemoved(Activity activity,
+            CapabilityCore.Plugin removed,
+            CapabilityCore.Plugin remainingEnabled) {
+        if (remainingEnabled != null) {
+            applyThemePlugin(activity, remainingEnabled);
+            return true;
+        }
+        String prev = AppState.safeString(activity,
+                PREF_PLUGIN_THEME_PREV, "");
+        AppState.prefs(activity).edit()
+                .remove(PREF_PLUGIN_THEME_PREV).apply();
+        if (prev.isEmpty() || removed == null) return false;
+        String[] parts = prev.split(",", 2);
+        if (parts.length != 2) return false;
+        try {
+            int prevMode = Integer.parseInt(parts[0].trim());
+            int prevAccent = Integer.parseInt(parts[1].trim());
+            int mode = CapabilityCore.pluginThemeMode(removed);
+            int accent = CapabilityCore.pluginAccent(removed);
+            boolean changed = false;
+            if (mode >= 0
+                    && UiKit.themeMode(activity) == mode
+                    && prevMode != mode) {
+                UiKit.setThemeMode(activity, prevMode);
+                changed = true;
+            }
+            if (accent >= 0
+                    && UiKit.accentIndex(activity) == accent
+                    && prevAccent != accent) {
+                UiKit.setAccentIndex(activity, prevAccent);
+                changed = true;
+            }
+            return changed;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 }
