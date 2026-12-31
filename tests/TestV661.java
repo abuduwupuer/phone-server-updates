@@ -13,7 +13,7 @@ import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collections;
 
-/** v6.6.1 audit fix #7: multi-site domain binding was unwired --
+/** v6.6.2 audit fix #7: multi-site domain binding was unwired --
  *  siteDomain was only conflict-checked, never Host-routed, and
  *  the Tools inputs were never refilled so 保存 cleared the saved
  *  port/domain. Now every listener shares one binding table and
@@ -64,9 +64,9 @@ public class TestV661 {
 
     public static void main(String[] a) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.1/129",
-                manifest.contains("versionName=\"6.6.1\"")
-                && manifest.contains("versionCode=\"129\""));
+        check("version 6.6.2/130",
+                manifest.contains("versionName=\"6.6.2\"")
+                && manifest.contains("versionCode=\"130\""));
 
         // ---- routeByDomain decision table ----
         MultiSiteCore.SiteBinding blog = new MultiSiteCore.SiteBinding(
