@@ -6050,51 +6050,47 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** No source? Install the bundled card-shop template in one tap. */
+    /** No source? Install the built-in blank PHP template.
+     *  v6.5.5: the old bundled faka template asset was removed in
+     *  v6.0.0, so this entry always failed. Generate the same
+     *  blank PHP template the template centre uses instead; no
+     *  asset file is needed and nothing can go missing. */
     private void installBundledTemplate(LinearLayout box) {
-        UiKit.toast(this, "正在装现成的发卡商城模板，稍等…");
+        UiKit.toast(this, "正在装空白 PHP 网站模板，稍等…");
         new Thread(() -> {
-            try {
-                SiteStore.ImportResult result;
-                try (InputStream in = getAssets().open(
-                        "templates/faka-app-ready.zip")) {
-                    result = store.importZip(in,
-                            "发卡商城模板.zip", null);
-                }
-                AppState.setCurrentSiteId(this, result.site.id);
+            String msg = CapabilityRunner.deployBlankTemplate(this, true);
+            boolean ok = msg != null && msg.startsWith("模板装好了");
+            if (ok) {
                 AppState.prefs(this).edit()
                         .putBoolean("easyHasSite", true).apply();
                 AppState.appendLog(this,
-                        "向导装好内置发卡商城模板");
-                runOnUiThread(() -> {
-                    if (!alive()) return;
-                    refreshAll();
-                    if (AutoShopUi.onDeployDone(this)) {
-                        showTab(EasyCore.TAB_HOME);
-                        return;
-                    }
-                    UiKit.toast(this, "发卡商城模板装好了，"
-                            + "不用填任何设置。");
-                    if (guideDialog != null
-                            && guideDialog.isShowing()) {
-                        guideCompleteAndNext(box);
-                    }
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    if (alive()
-                            && AutoShopUi.onDeployFailed(this,
-                                    "现成的发卡商城模板没装上")) {
-                        return;
-                    }
-                    if (alive()) {
-                        UiKit.toast(this, EasyCore.errorText(
-                                "模板没装上",
-                                "点「有，上传源码 zip」自己选源码，"
-                                        + "或者稍后再试。"));
-                    }
-                });
+                        "向导装好空白 PHP 网站模板");
             }
+            runOnUiThread(() -> {
+                if (!alive()) return;
+                if (!ok) {
+                    if (AutoShopUi.onDeployFailed(this,
+                            "空白 PHP 网站模板没装上")) {
+                        return;
+                    }
+                    UiKit.toast(this, EasyCore.errorText(
+                            "模板没装上",
+                            "点「有，上传源码 zip」自己选源码，"
+                                    + "或者稍后再试。"));
+                    return;
+                }
+                refreshAll();
+                if (AutoShopUi.onDeployDone(this)) {
+                    showTab(EasyCore.TAB_HOME);
+                    return;
+                }
+                UiKit.toast(this, "空白 PHP 网站模板装好了，"
+                        + "不用填任何设置。");
+                if (guideDialog != null
+                        && guideDialog.isShowing()) {
+                    guideCompleteAndNext(box);
+                }
+            });
         }, "guide-template").start();
     }
 
