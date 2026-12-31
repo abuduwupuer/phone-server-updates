@@ -102,20 +102,73 @@ public final class AiWorkspaceCore {
             + "我会写成步骤，由你确认后自己操作。你可以问我"
             + "「网站为什么打不开」「数据库为什么连不上」这类问题。";
 
-    /** Reply when the user asks about the removed payment
-        feature: this is a pure server build now. */
-    public static final String PAYMENT_REMOVED_TEXT =
-            "纯服务器版已移除收款功能，"
-            + "网站自己的支付请在网站后台配置。";
+    /** v6.6.9 audit fix #15: honest scope. This chat is local
+        keyword-routed diagnosis, not a general chatbot; saying
+        so up front instead of pretending to understand anything. */
+    public static final String SCOPE_TEXT =
+            "这里是本地诊断对话，不是通用聊天：我按关键词看"
+            + "网站、PHP、数据库、外网/域名、安全和 MPay 收款，"
+            + "给原因和步骤。闲聊、写文章这类我答不了；"
+            + "配了你自己的 AI 后，点「全面体检 + AI 补充」"
+            + "才联网补充。";
+
+    /** Reply for questions outside the diagnosis topics: do not
+        run a fake full diagnosis for unrelated text. */
+    public static final String UNKNOWN_TOPIC_TEXT =
+            "这个问题不在我的诊断范围里，我是本地关键词诊断，"
+            + "不是通用聊天，硬答就是糊弄你。可以问我："
+            + "「网站为什么打不开」「数据库连不上」"
+            + "「外网/域名打不开」「MPay 收款怎么弄」，"
+            + "或点上面的快捷诊断。";
+
+    /** v6.6.9 audit fix #15: payment answer must match the MPay
+        tab. The old built-in collection was removed in v6.0.0,
+        but payment came back as the optional MPay service
+        (v6.5.0+) with its own tab and the listener assistant;
+        answering a bare "收款已移除" contradicted that page. */
+    public static final String PAYMENT_GUIDANCE_TEXT =
+            "收款现在走 MPay，不再是旧的内置收款：\n"
+            + "1. 底部点「MPay」页，看三行状态（商城 / MPay / "
+            + "监听助手），下一步会写明。\n"
+            + "2. 还没部署 MPay 的，回工作台上传你的 MPay 源码 "
+            + "zip 部署成网站（VEYR 不内置 MPay 代码和账号）。\n"
+            + "3. 在 MPay 页单独点「启动 MPay」，装好后在 MPay "
+            + "后台加微信/支付宝收款通道、上传收款码。\n"
+            + "4. 监听助手在 MPay 页一键下载安装，填通道的"
+            + "通知地址和通知密钥（不是商户 PID/KEY），"
+            + "微信/支付宝要开到账通知。\n"
+            + "5. 点「复制商城支付参数」填到商城支付通道，"
+            + "PID/KEY 填 MPay 后台应用里的。\n"
+            + "最后小额真付一笔，核对助手日志、MPay 订单和"
+            + "真实到账；没真付验过之前不能保证自动确认。";
 
     /** True when the question is about payment/collection, so
-        the UI can answer with {@link #PAYMENT_REMOVED_TEXT}
+        the UI can answer with {@link #PAYMENT_GUIDANCE_TEXT}
         instead of running a diagnosis. */
     public static boolean isPaymentQuestion(String message) {
         if (message == null) return false;
         String m = message.toLowerCase(java.util.Locale.ROOT);
         return containsAny(m, "收款", "到账", "支付", "订单没确认",
-                "微信支付", "支付宝", "paywatch", "epay");
+                "微信支付", "支付宝", "paywatch", "epay",
+                "mpay", "监听助手", "收款码", "收银台");
+    }
+
+    /** True when the question matches a topic this local
+        diagnosis actually covers. Unrelated text must get
+        {@link #UNKNOWN_TOPIC_TEXT}, not a fake full check. */
+    public static boolean isKnownTopic(String message) {
+        if (message == null) return false;
+        String m = message.toLowerCase(java.util.Locale.ROOT);
+        if (isPaymentQuestion(m) || asksToExecute(m)) return true;
+        return containsAny(m,
+                "数据库", "mysql", "mariadb", "sqlite", "表不存在",
+                "php", "白屏", "500", "报错", "语法",
+                "外网", "隧道", "域名", "警告页", "打不开网址",
+                "别人打不开", "通道", "安全", "密码", "被攻击",
+                "跨域", "cors", "漏洞", "网站", "打不开", "启动",
+                "页面", "全面", "体检", "检查", "诊断", "状态",
+                "服务器", "备份", "更新", "搬家", "部署", "建站",
+                "开店", "端口", "证书", "https", "慢", "卡");
     }
 
     /** Map a free-text question to a diagnosis category. */
