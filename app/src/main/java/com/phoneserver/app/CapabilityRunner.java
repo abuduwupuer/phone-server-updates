@@ -387,19 +387,32 @@ public final class CapabilityRunner {
         return SiteConfig.load(store.siteDirOf(site)).sitePort;
     }
 
+    // v6.5.3: MPay has its own bottom tab and its own start/stop.
+    // It never starts or stops with the shop: startMpay/stopMpay
+    // below are the only switches, and the shop is not restarted.
+
+    public static final String PREF_MPAY_WANTED = "mpayWantedOnV653";
+
+    /** True only while the MPay listener is really running. */
+    public static boolean mpayRunning(Context ctx) {
+        return V2Manager.runningMpayPort(ctx) > 0;
+    }
+
     /**
-     * One-tap enable: give the MPay site its own loopback port,
-     * PHP 8.3 and ThinkPHP rewrites, start MariaDB + the extra
-     * site listener. The shop stays the main site; the cashier is
-     * reachable publicly under /__mpay/ after the main server
-     * restarts (done here when it is already running). Blocking.
+     * Start MPay alone: own loopback port, PHP 8.3, ThinkPHP
+     * rewrites, MariaDB if needed. The shop keeps whatever state
+     * it is in; if it is running, /__mpay/ starts proxying live
+     * without a shop restart. Blocking.
      */
-    public static String enableMpay(Context ctx) {
+    public static String startMpay(Context ctx) {
         SiteStore.Site site = findMpaySite(ctx);
         if (site == null) {
             return "还没找到 MPay 网站。先回工作台上传你的 MPay "
-                    + "源码 zip 部署成网站，再回来点一键启用。"
+                    + "源码 zip 部署成网站，再到 MPay 页点启动。"
                     + "VEYR 不内置 MPay 代码和账号。";
+        }
+        if (mpayRunning(ctx)) {
+            return "MPay 已经在运行了，不用重复启动。";
         }
         try {
             SiteStore store = new SiteStore(ctx.getFilesDir(),
@@ -431,50 +444,46 @@ public final class CapabilityRunner {
                             + "），安装页打不开时先去服务器页启动数据库。";
                 }
             }
-            String err = V2Manager.startExtraSites(ctx);
+            String err = V2Manager.startMpaySite(ctx);
             if (err != null) {
-                return "MPay 服务没启动成功：" + err + mariaNote;
+                return "MPay 没启动成功：" + err + mariaNote;
             }
-            if (ServerService.isRunning()) {
-                ServerService.restart(ctx);
-            }
+            AppState.prefs(ctx).edit()
+                    .putBoolean(PREF_MPAY_WANTED, true).apply();
+            ServerService.setMpayProxyPort(cfg.sitePort);
             String local = MpayCore.localBase(cfg.sitePort);
-            return "MPay 服务已启用，和商城同时运行。\n"
+            return "MPay 已单独启动，不跟商城一起启停。\n"
                     + "本机安装页：" + local + "install\n"
                     + "本机后台：" + local + "admin/login\n"
-                    + "外网收银台在商城网址后面加 __mpay/ ，"
-                    + "点「复制商城支付参数」直接拿到填好的地址。"
+                    + (ServerService.isRunning()
+                            ? "商城正在运行，外网收银台在商城网址"
+                                    + "后面加 __mpay/ 。"
+                            : "商城还没启动：MPay 本机能用，"
+                                    + "外网收银台要等商城和外网"
+                                    + "开着时才能转发。")
                     + mariaNote
                     + "\n下一步：装好 MPay 后台加收款通道，"
                     + "再看监听助手配合说明。";
         } catch (Exception e) {
-            return "MPay 服务启用失败（已拦下，商城不受影响）。"
-                    + "重启服务器后再试。";
+            return "MPay 启动失败（已拦下，商城不受影响）。"
+                    + "再点一次启动试试。";
         }
     }
 
-    /** Disable: clear the extra port and stop extra listeners. */
-    public static String disableMpay(Context ctx) {
+    /** Stop MPay alone. Shop, other sites and MPay data stay. */
+    public static String stopMpay(Context ctx) {
         SiteStore.Site site = findMpaySite(ctx);
-        if (site == null) return "还没找到 MPay 网站，不用关。";
+        if (site == null) return "还没找到 MPay 网站，不用停。";
         try {
-            SiteStore store = new SiteStore(ctx.getFilesDir(),
-                    AppState.phpRuntimeAvailable(ctx),
-                    AppState.javaRuntimeAvailable(ctx));
-            SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
-            cfg.sitePort = 0;
-            cfg.save(store.siteDirOf(site));
-            String err = V2Manager.startExtraSites(ctx);
-            if (ServerService.isRunning()) {
-                ServerService.restart(ctx);
-            }
-            return err != null
-                    ? "MPay 服务已关，但额外站点重启有问题：" + err
-                    : "MPay 服务已关闭，商城照常运行。"
-                            + "MPay 网站和数据都保留，"
-                            + "想再用点一键启用即可。";
+            V2Manager.stopExtraSite(site.id);
+            AppState.prefs(ctx).edit()
+                    .putBoolean(PREF_MPAY_WANTED, false).apply();
+            ServerService.setMpayProxyPort(0);
+            return "MPay 已停止，商城照常运行。"
+                    + "MPay 网站和数据都保留，"
+                    + "想再用在 MPay 页点启动即可。";
         } catch (Exception e) {
-            return "关闭没成功，重启服务器后再试。";
+            return "停止没成功，再点一次停止试试。";
         }
     }
 
