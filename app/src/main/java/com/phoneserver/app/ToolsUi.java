@@ -311,8 +311,9 @@ public final class ToolsUi {
                 + "了保护、自定义伪静态规则）会自动回退自研引擎并在运行"
                 + "记录写明原因，不会裸奔。引擎启动失败也会自动回退自研"
                 + "引擎，不会打不开站。"
-                + "旧引擎（Lighttpd/Apache）为兼容已配置站点保留、不删除，"
-                + "新站建议用自研或 Nginx。");
+                + "旧引擎 Lighttpd/Apache 已移除（安装包里没有它们的"
+                + "组件）；以前选过它们的站点会自动改用自研引擎启动，"
+                + "网站数据不动，运行记录里会写明。");
 
         // ---- FTP ----
         LinearLayout ftpCard = UiKit.card(activity, root, "传文件（FTP）");
