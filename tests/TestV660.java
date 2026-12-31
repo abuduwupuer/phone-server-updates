@@ -3,7 +3,7 @@ import com.phoneserver.app.core.PhpVersionCore;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.io.File;
-/** v6.6.0 audit fix #6: phpinfo/extensions were fake for any
+/** v6.6.1 audit fix #6: phpinfo/extensions were fake for any
  *  site not on PHP 8.3 — PhpUi always ran libphp.so (8.3) and
  *  showed a hard-coded extension list. Now both run the current
  *  site's selected PHP binary (phpinfo -i / modules -m). */
@@ -13,7 +13,7 @@ public class TestV660 {
     static String read(String p)throws Exception{return new String(Files.readAllBytes(new File(p).toPath()),StandardCharsets.UTF_8);}
     public static void main(String[] a)throws Exception{
         String manifest=read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.0/128",manifest.contains("versionName=\"6.6.0\"")&&manifest.contains("versionCode=\"128\""));
+        check("version 6.6.1/129",manifest.contains("versionName=\"6.6.1\"")&&manifest.contains("versionCode=\"129\""));
 
         // Every site version maps to its own real binary.
         check("7.4 binary", "libphp74.so".equals(PhpVersionCore.byId("7.4").binary));
