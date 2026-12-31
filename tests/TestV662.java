@@ -19,8 +19,8 @@ public class TestV662 {
     public static void main(String[] a) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
         check("version 6.6.3/130",
-                manifest.contains("versionName=\"6.6.8\"")
-                && manifest.contains("versionCode=\"136\""));
+                manifest.contains("versionName=\"6.6.9\"")
+                && manifest.contains("versionCode=\"137\""));
         check("sync ok current usable", DomainCore.fixedDomainUsable(
                 true, "https://abc.tunnelmole.net",
                 "https://abc.tunnelmole.net/"));
