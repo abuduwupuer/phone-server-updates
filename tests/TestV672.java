@@ -81,8 +81,8 @@ public class TestV672 {
         mon.contains("本应用 CPU（占整机算力 %）")
         && mon.contains("不含 PHP/数据库"));
   String manifest=read("app/src/main/AndroidManifest.xml");
-  check("version 6.7.3/141",manifest.contains("versionName=\"6.7.3\"")
-        &&manifest.contains("versionCode=\"141\""));
+  check("version 6.7.4/141",manifest.contains("versionName=\"6.7.4\"")
+        &&manifest.contains("versionCode=\"142\""));
   System.out.println("TestV672: "+passed+" passed, "+failed+" failed");
   if(failed>0)System.exit(1);
  }
