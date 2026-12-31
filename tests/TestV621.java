@@ -5,7 +5,7 @@ public class TestV621{
  static String read(String f)throws Exception{return Files.readString(Path.of("app/src/main/java/com/phoneserver/app/"+f));}
  public static void main(String[] a)throws Exception{
   String m=Files.readString(Path.of("app/src/main/AndroidManifest.xml"));
-  check("version 6.5.2/120",m.contains("versionName=\"6.5.2\"")&&m.contains("versionCode=\"120\""));
+  check("version 6.5.3/121",m.contains("versionName=\"6.5.3\"")&&m.contains("versionCode=\"121\""));
   String ui=read("UiKit.java");
   check("eye helper",ui.contains("addSecretEye")&&ui.contains("ic_menu_view")
     &&ui.contains("TYPE_TEXT_VARIATION_VISIBLE_PASSWORD")&&ui.contains("clearOnHide"));
