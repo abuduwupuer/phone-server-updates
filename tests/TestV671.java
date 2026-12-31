@@ -1,7 +1,7 @@
 import com.phoneserver.app.core.CapabilityCore;
 import java.nio.file.*;
 import java.util.List;
-/** v6.7.1 audit fix #17: WebDAV was manual-upload only, no
+/** v6.7.2 audit fix #17: WebDAV was manual-upload only, no
  * auto upload and no in-app restore of the uploaded copy. */
 public class TestV671 {
  static int passed, failed;
@@ -50,8 +50,8 @@ public class TestV671 {
         svc.contains("CapabilityRunner.maybeAutoWebDav(this)")
         && main.contains("CapabilityRunner.maybeAutoWebDav(this)"));
   String manifest=read("app/src/main/AndroidManifest.xml");
-  check("version 6.7.1/139",manifest.contains("versionName=\"6.7.1\"")
-        &&manifest.contains("versionCode=\"139\""));
+  check("version 6.7.2/139",manifest.contains("versionName=\"6.7.2\"")
+        &&manifest.contains("versionCode=\"140\""));
   System.out.println("TestV671: "+passed+" passed, "+failed+" failed");
   if(failed>0)System.exit(1);
  }
