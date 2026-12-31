@@ -51,10 +51,10 @@ public class TestFingerprint {
 
         String manifest = new String(Files.readAllBytes(Paths.get(
                 "app/src/main/AndroidManifest.xml")), "UTF-8");
-        check("version 6.3.0/113",
-                manifest.contains("android:versionName=\"6.3.0\"")
+        check("version 6.4.0/114",
+                manifest.contains("android:versionName=\"6.4.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"113\""));
+                                "android:versionCode=\"114\""));
         check("USE_BIOMETRIC permission",
                 manifest.contains("android.permission.USE_BIOMETRIC"));
         check("fingerprint feature not required",
@@ -103,8 +103,8 @@ public class TestFingerprint {
                 "app/src/main/java/com/phoneserver/app/MainActivity.java")),
                 "UTF-8");
         check("settings toggle present",
-                main.contains("开启指纹解锁")
-                        && main.contains("toggleFingerprint"));
+                main.contains("安全中心")
+                        && main.contains("toggleSystemLock"));
 
         System.out.println("TestFingerprint: " + passed
                 + " passed, " + failed + " failed");
