@@ -1,17 +1,17 @@
 {
-  "versionCode": 134,
-  "versionName": "6.6.6",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
+  "versionCode": 135,
+  "versionName": "6.6.7",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.7/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.7/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.7/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.7/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.7/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.7/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.7/phone-server-debug.apk"
   ],
-  "sha256": "b41b093e15c2e7dfc82451b87471cf16f105df5a270647af65647f7ec57ef211",
+  "sha256": "58f13a67a22c49c2f0deb950cb478c3466a1e46f3ae19428325d7301b5ba0647",
   "size": 128258495,
-  "notes": "第12项：MPay重启后按上次状态自动恢复，用户手动停止的不会自己启动",
+  "notes": "第13项：指纹人脸状态不再假报，系统只给总状态时明确写不单独区分",
   "minVersionCode": 40
 }
