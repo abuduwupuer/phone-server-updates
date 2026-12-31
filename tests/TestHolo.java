@@ -122,9 +122,9 @@ public class TestHolo {
                 "UTF-8");
         check("version 6.5.9/127",
                 manifest.contains(
-                        "android:versionName=\"6.6.8\"")
+                        "android:versionName=\"6.6.9\"")
                 && manifest.contains(
-                        "android:versionCode=\"136\""));
+                        "android:versionCode=\"137\""));
 
         System.out.println("TestHolo: " + passed + " passed, "
                 + failed + " failed");
