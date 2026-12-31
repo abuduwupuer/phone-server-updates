@@ -58,6 +58,12 @@ public final class CapabilityRunner {
     public static final String PREF_MEM_WARN = "cap_mem_warn_pct";
     public static final String PREF_FREE_WARN = "cap_free_warn_mb";
     public static final String PREF_CPU_WARN = "cap_cpu_warn_pct";
+    // v6.7.2 audit #18: opt-in resource limit action.
+    public static final String PREF_LIMIT_MODE = "cap_limit_mode";
+    public static final String PREF_LIMIT_STREAK =
+            "cap_limit_streak";
+    public static final String PREF_LIMIT_ACTED =
+            "cap_limit_acted";
 
     // ---- cron tasks ------------------------------------------------
 
@@ -189,8 +195,10 @@ public final class CapabilityRunner {
                 50, 99);
         t.storageFreeMb = Math.max(50,
                 AppState.safeInt(ctx, PREF_FREE_WARN, 500));
-        t.cpuPct = clamp(AppState.safeInt(ctx, PREF_CPU_WARN, 90),
-                50, 999);
+        // CPU is % of total device capacity now (0..100);
+        // old stored values above 100 clamp down.
+        t.cpuPct = clamp(AppState.safeInt(ctx, PREF_CPU_WARN, 80),
+                10, 100);
         return t;
     }
 
@@ -198,12 +206,68 @@ public final class CapabilityRunner {
         return Math.max(lo, Math.min(hi, v));
     }
 
-    /** Warn (notify + email) on new resource warnings only. */
+    /** Current opt-in resource limit mode (default warn-only). */
+    public static int limitMode(Context ctx) {
+        return MonitorCore.normalizeLimitMode(
+                AppState.safeInt(ctx, PREF_LIMIT_MODE,
+                        MonitorCore.LIMIT_WARN_ONLY));
+    }
+
+    public static void saveLimitMode(Context ctx, int mode) {
+        AppState.prefs(ctx).edit()
+                .putInt(PREF_LIMIT_MODE,
+                        MonitorCore.normalizeLimitMode(mode))
+                .putInt(PREF_LIMIT_STREAK, 0)
+                .putBoolean(PREF_LIMIT_ACTED, false)
+                .apply();
+    }
+
+    /** Warn (notify + email) on new resource warnings, and act
+        on the user-opted-in limit after consecutive over-
+        threshold checks. Warn-only unless the user chose a
+        limit in the resource card; one action per episode. */
     public static void maybeResourceWarn(Context ctx) {
         try {
             MonitorCore.Sample s = MetricsStore.readNow(ctx);
             List<String> warnings = MonitorCore.resourceWarnings(
                     s, thresholds(ctx));
+            int mode = limitMode(ctx);
+            if (warnings.isEmpty()) {
+                AppState.prefs(ctx).edit()
+                        .putInt(PREF_LIMIT_STREAK, 0)
+                        .putBoolean(PREF_LIMIT_ACTED, false)
+                        .apply();
+            } else if (mode != MonitorCore.LIMIT_WARN_ONLY) {
+                int streak = AppState.safeInt(ctx,
+                        PREF_LIMIT_STREAK, 0) + 1;
+                boolean acted = AppState.safeBoolean(ctx,
+                        PREF_LIMIT_ACTED, false);
+                AppState.prefs(ctx).edit()
+                        .putInt(PREF_LIMIT_STREAK, streak).apply();
+                if (MonitorCore.limitDue(mode, streak, acted)) {
+                    AppState.prefs(ctx).edit()
+                            .putBoolean(PREF_LIMIT_ACTED, true)
+                            .apply();
+                    String act = mode
+                            == MonitorCore.LIMIT_STOP_SERVER
+                            ? "已按你的设置停止服务器"
+                            : "已按你的设置暂停外网（本机网站还开着）";
+                    String text = String.join("\n", warnings)
+                            + "\n" + act + "。资源恢复后手动重新"
+                            + "开启；不想自动限制可在能力中心"
+                            + "资源预警里改回只提醒。";
+                    HistoryLog.record(ctx, HistoryCore.ANOMALY,
+                            "资源超限自动保护：" + act);
+                    Notify.system(ctx, "资源超限自动保护", text);
+                    maybeSmtpAlert(ctx, "资源超限自动保护", text);
+                    if (mode == MonitorCore.LIMIT_STOP_SERVER) {
+                        ServerService.stop(ctx);
+                    } else {
+                        ServerService.tunnelOff(ctx);
+                    }
+                    return;
+                }
+            }
             String sig = String.join(";", warnings);
             String lastSig = AppState.safeString(ctx,
                     "cap_resource_warn_sig", "");
