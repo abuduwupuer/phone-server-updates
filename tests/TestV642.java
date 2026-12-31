@@ -17,9 +17,9 @@ public class TestV642 {
     public static void main(String[] args) throws Exception {
         String manifest = Files.readString(Path.of(
                 "app/src/main/AndroidManifest.xml"), StandardCharsets.UTF_8);
-        check("version 6.6.1/129",
-                manifest.contains("android:versionName=\"6.6.1\"")
-                && manifest.contains("android:versionCode=\"129\""));
+        check("version 6.6.2/130",
+                manifest.contains("android:versionName=\"6.6.2\"")
+                && manifest.contains("android:versionCode=\"130\""));
 
         TunnelCore.Provider quic = TunnelCore.providerById("cloudflare-quic");
         check("cloudflare-quic no screen", quic != null && !quic.visitorScreen
