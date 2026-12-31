@@ -1,17 +1,17 @@
 {
-  "versionCode": 137,
-  "versionName": "6.6.9",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
+  "versionCode": 138,
+  "versionName": "6.7.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.7.0/phone-server-debug.apk"
   ],
-  "sha256": "6066c6325caef0dabb78b2dfeec320b8cc1e3ee6c31a4215d1fe5dcd79d2ddfb",
+  "sha256": "a868ca901e5fc733d69d4901cf39cf8d8410fb144dadb8c392a9c87cfebcbcec",
   "size": 128270783,
-  "notes": "第15项：AI对话说清本地诊断范围，收款问题改走MPay页指引，不再答已移除",
+  "notes": "第16项：AI运维设置生效，服务器运行中后台按间隔巡检备份，自动修复三档真区别",
   "minVersionCode": 40
 }
