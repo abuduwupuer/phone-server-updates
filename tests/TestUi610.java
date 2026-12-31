@@ -6,7 +6,7 @@ public class TestUi610 {
   check("tokens", UiPalette.PAGE_PADDING_DP==16 && UiPalette.CARD_RADIUS_DP==20 && UiPalette.CARD_SPACING_DP==12 && UiPalette.BUTTON_HEIGHT_DP==48 && UiPalette.ICON_SIZE_DP==24);
   check("type", UiPalette.TEXT_PAGE_TITLE==22f && UiPalette.TEXT_BODY==14f && UiPalette.TEXT_AUX==12f && UiPalette.TEXT_METRIC==28f);
   String manifest=Files.readString(Path.of("app/src/main/AndroidManifest.xml"));
-  check("version 6.4.0/114", manifest.contains("android:versionName=\"6.4.0\"") && manifest.contains("android:versionCode=\"114\""));
+  check("version 6.4.1/115", manifest.contains("android:versionName=\"6.4.1\"") && manifest.contains("android:versionCode=\"115\""));
   String ui=Files.readString(Path.of("app/src/main/java/com/phoneserver/app/UiKit.java"));
   String ai=Files.readString(Path.of("app/src/main/java/com/phoneserver/app/AiWorkspaceUi.java"));
   check("short labels", ui.contains("case \"启动服务器\": return \"启动\"") && ui.contains("网站详情"));
