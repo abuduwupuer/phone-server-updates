@@ -23,10 +23,10 @@ public class TestV653 {
 
     public static void main(String[] args) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
-        check("version 6.5.4/122",
-                manifest.contains("android:versionName=\"6.5.4\"")
+        check("version 6.5.5/123",
+                manifest.contains("android:versionName=\"6.5.5\"")
                         && manifest.contains(
-                                "android:versionCode=\"122\""));
+                                "android:versionCode=\"123\""));
 
         // Own bottom tab between 服务器 and AI管家.
         check("six nav tabs with MPay",
