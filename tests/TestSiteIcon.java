@@ -335,9 +335,9 @@ public class TestSiteIcon {
                         && main.contains("confirmDeleteSiteIcon")
                         && uiKit.contains("setSiteIcon")
                         && manifest.contains(
-                                "android:versionName=\"6.6.8\"")
+                                "android:versionName=\"6.6.9\"")
                         && manifest.contains(
-                                "android:versionCode=\"136\""));
+                                "android:versionCode=\"137\""));
 
         System.out.println("TestSiteIcon: " + passed + " passed, "
                 + failed + " failed");
