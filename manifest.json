@@ -1,17 +1,17 @@
 {
-  "versionCode": 131,
-  "versionName": "6.6.3",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.3/phone-server-debug.apk",
+  "versionCode": 132,
+  "versionName": "6.6.4",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.3/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.3/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.3/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.3/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.3/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.3/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk"
   ],
-  "sha256": "53fc43e29a49acb38e14798118a06a7a8c9c5b0d547f25ca44408b921c0bff49",
+  "sha256": "047e101e2289d2628dd9da8446624aaf8518ae5a84eb299623c55fc4cc1c866e",
   "size": 128258495,
-  "notes": "修复备份总览假状态：我的页显示当前网站最近自动备份的真实时间、大小和份数，没有备份明说还没有。",
+  "notes": "修复搬家导入失败文案不真：导入中途失败或取消时，弹窗按真实进度写明已写入的密钥、设置和网站，不再假装数据没有动。",
   "minVersionCode": 40
 }
