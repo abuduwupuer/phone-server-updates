@@ -205,6 +205,7 @@ public class TestV41Stage2 {
         CapabilityCore.Plugin plugin = new CapabilityCore.Plugin();
         check(CapabilityCore.validatePluginManifest(
                 "id=my-tool\nname=我的工具\ntype=tool-link\n"
+                        + "url=https://example.com\n"
                         + "description=说明", plugin).isEmpty()
                 && "my-tool".equals(plugin.id),
                 "safe plugin accepted");
@@ -262,8 +263,8 @@ public class TestV41Stage2 {
                 "app/src/main/AndroidManifest.xml");
         check(manifest.contains("StatusWidgetProvider")
                 && manifest.contains("@xml/shortcuts")
-                && manifest.contains("android:versionName=\"6.5.7\"")
-                && manifest.contains("android:versionCode=\"125\""),
+                && manifest.contains("android:versionName=\"6.5.8\"")
+                && manifest.contains("android:versionCode=\"126\""),
                 "manifest widget+shortcuts, version kept");
         String main = read("app/src/main/java/com/phoneserver/"
                 + "app/MainActivity.java");
