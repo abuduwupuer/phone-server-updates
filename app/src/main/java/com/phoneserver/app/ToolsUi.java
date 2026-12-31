@@ -305,7 +305,12 @@ public final class ToolsUi {
         engineCard.addView(engineRow2);
         UiKit.help(activity, engineCard, "tools-engine",
                 "自研引擎最稳、带全部中文诊断；Nginx 是原版服务器，"
-                + "兼容性更全。引擎启动失败会自动回退自研引擎，不会打不开站。"
+                + "兼容性更全。Nginx 会带上和自研引擎相同的访问密码"
+                + "（用户名填 user 或 admin）、仅本机、站点设置、数据库"
+                + "环境变量和 MPay 收银台；带不上的情况（自定义配置又开"
+                + "了保护、自定义伪静态规则）会自动回退自研引擎并在运行"
+                + "记录写明原因，不会裸奔。引擎启动失败也会自动回退自研"
+                + "引擎，不会打不开站。"
                 + "旧引擎（Lighttpd/Apache）为兼容已配置站点保留、不删除，"
                 + "新站建议用自研或 Nginx。");
 
