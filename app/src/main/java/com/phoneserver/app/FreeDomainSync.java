@@ -88,6 +88,20 @@ public final class FreeDomainSync {
     public static boolean configured(Context c) {
         return !domain(c).isEmpty() && SecureStore.has(c, SECRET);
     }
+    /** v6.6.2: true only if last sync succeeded for current origin. */
+    public static boolean syncedForCurrent(Context c, String tunnelUrl) {
+        return configured(c) && DomainCore.fixedDomainUsable(
+                prefs(c).getBoolean("freeDomainSyncOk", false),
+                prefs(c).getString("freeDomainSyncOrigin", ""),
+                tunnelUrl);
+    }
+    private static void recordOutcome(Context c, boolean ok,
+            String origin) {
+        prefs(c).edit().putBoolean("freeDomainSyncOk", ok)
+                .putString("freeDomainSyncOrigin",
+                        ok && origin != null ? origin : "")
+                .apply();
+    }
     public static String status(Context c) {
         return prefs(c).getString("freeDomainStatus", "还没同步过");
     }
@@ -105,6 +119,7 @@ public final class FreeDomainSync {
         // channel. Keep the last good Worker target untouched; the
         // tunnel chain retries no-screen channels on its own.
         if (TunnelCore.isWarningTunnelUrl(tunnelUrl)) {
+            recordOutcome(ctx, false, null);
             AppState.appendLog(ctx, "固定域名保持上次可用通道，"
                     + "不切换到有提示页的通道（" + tunnelUrl + "）");
             return;
@@ -170,6 +185,7 @@ public final class FreeDomainSync {
                     + " 次没成功，约 " + waitMin
                     + " 分钟后自动重试）";
         }
+        recordOutcome(app, outcome.ok, origin);
         setStatus(app, msg);
         AppState.appendLog(app, "免费域名同步：" + msg);
         if (next != null) {
