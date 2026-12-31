@@ -6,6 +6,8 @@ import android.util.Base64;
 import com.phoneserver.app.core.CapabilityCore;
 import com.phoneserver.app.core.HistoryCore;
 import com.phoneserver.app.core.MonitorCore;
+import com.phoneserver.app.core.MpayCore;
+import com.phoneserver.app.core.SiteConfig;
 import com.phoneserver.app.core.SiteStore;
 import com.phoneserver.app.core.SmtpCore;
 
@@ -357,6 +359,123 @@ public final class CapabilityRunner {
             zos.closeEntry();
         }
         return bos.toByteArray();
+    }
+
+    // ---- MPay optional payment service (v6.5.0) -------------------
+
+    /** The user's deployed MPay site, or null. MPay code itself is
+        never bundled; this only finds their own deployment. */
+    public static SiteStore.Site findMpaySite(Context ctx) {
+        SiteStore store = new SiteStore(ctx.getFilesDir(),
+                AppState.phpRuntimeAvailable(ctx),
+                AppState.javaRuntimeAvailable(ctx));
+        for (SiteStore.Site site : store.listSites()) {
+            if (MpayCore.looksLikeMpay(site.filesDir, site.name)) {
+                return site;
+            }
+        }
+        return null;
+    }
+
+    /** Configured MPay loopback port, 0 when not enabled/found. */
+    public static int mpayPort(Context ctx) {
+        SiteStore.Site site = findMpaySite(ctx);
+        if (site == null) return 0;
+        SiteStore store = new SiteStore(ctx.getFilesDir(),
+                AppState.phpRuntimeAvailable(ctx),
+                AppState.javaRuntimeAvailable(ctx));
+        return SiteConfig.load(store.siteDirOf(site)).sitePort;
+    }
+
+    /**
+     * One-tap enable: give the MPay site its own loopback port,
+     * PHP 8.3 and ThinkPHP rewrites, start MariaDB + the extra
+     * site listener. The shop stays the main site; the cashier is
+     * reachable publicly under /__mpay/ after the main server
+     * restarts (done here when it is already running). Blocking.
+     */
+    public static String enableMpay(Context ctx) {
+        SiteStore.Site site = findMpaySite(ctx);
+        if (site == null) {
+            return "还没找到 MPay 网站。先回工作台上传你的 MPay "
+                    + "源码 zip 部署成网站，再回来点一键启用。"
+                    + "VEYR 不内置 MPay 代码和账号。";
+        }
+        try {
+            SiteStore store = new SiteStore(ctx.getFilesDir(),
+                    AppState.phpRuntimeAvailable(ctx),
+                    AppState.javaRuntimeAvailable(ctx));
+            java.util.Set<Integer> used = new java.util.HashSet<>();
+            used.add(AppState.port(ctx));
+            used.add(18080);
+            for (SiteStore.Site other : store.listSites()) {
+                int port = SiteConfig.load(
+                        store.siteDirOf(other)).sitePort;
+                if (port > 0 && !other.id.equals(site.id)) {
+                    used.add(port);
+                }
+            }
+            SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
+            if (cfg.sitePort <= 0 || used.contains(cfg.sitePort)) {
+                cfg.sitePort = MpayCore.pickPort(used);
+            }
+            cfg.phpVersion = "8.3";
+            cfg.rewriteTemplate = "thinkphp";
+            cfg.save(store.siteDirOf(site));
+            String mariaNote = "";
+            if (V2Manager.mariaInitialized(ctx)
+                    && !V2Manager.mariaRunning()) {
+                String err = V2Manager.startMaria(ctx);
+                if (err != null) {
+                    mariaNote = "\n数据库没能自动启动（" + err
+                            + "），安装页打不开时先去服务器页启动数据库。";
+                }
+            }
+            String err = V2Manager.startExtraSites(ctx);
+            if (err != null) {
+                return "MPay 服务没启动成功：" + err + mariaNote;
+            }
+            if (ServerService.isRunning()) {
+                ServerService.restart(ctx);
+            }
+            String local = MpayCore.localBase(cfg.sitePort);
+            return "MPay 服务已启用，和商城同时运行。\n"
+                    + "本机安装页：" + local + "install\n"
+                    + "本机后台：" + local + "admin/login\n"
+                    + "外网收银台在商城网址后面加 __mpay/ ，"
+                    + "点「复制商城支付参数」直接拿到填好的地址。"
+                    + mariaNote
+                    + "\n下一步：装好 MPay 后台加收款通道，"
+                    + "再看监听助手配合说明。";
+        } catch (Exception e) {
+            return "MPay 服务启用失败（已拦下，商城不受影响）。"
+                    + "重启服务器后再试。";
+        }
+    }
+
+    /** Disable: clear the extra port and stop extra listeners. */
+    public static String disableMpay(Context ctx) {
+        SiteStore.Site site = findMpaySite(ctx);
+        if (site == null) return "还没找到 MPay 网站，不用关。";
+        try {
+            SiteStore store = new SiteStore(ctx.getFilesDir(),
+                    AppState.phpRuntimeAvailable(ctx),
+                    AppState.javaRuntimeAvailable(ctx));
+            SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
+            cfg.sitePort = 0;
+            cfg.save(store.siteDirOf(site));
+            String err = V2Manager.startExtraSites(ctx);
+            if (ServerService.isRunning()) {
+                ServerService.restart(ctx);
+            }
+            return err != null
+                    ? "MPay 服务已关，但额外站点重启有问题：" + err
+                    : "MPay 服务已关闭，商城照常运行。"
+                            + "MPay 网站和数据都保留，"
+                            + "想再用点一键启用即可。";
+        } catch (Exception e) {
+            return "关闭没成功，重启服务器后再试。";
+        }
     }
 
     // ---- plugins ---------------------------------------------------------
