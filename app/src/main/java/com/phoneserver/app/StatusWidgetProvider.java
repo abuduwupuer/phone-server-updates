@@ -28,7 +28,7 @@ public class StatusWidgetProvider extends AppWidgetProvider {
     static RemoteViews buildViews(Context ctx) {
         RemoteViews views = new RemoteViews(ctx.getPackageName(),
                 R.layout.widget_status);
-        // v6.7.4 audit #20: never repeat a stale snapshot's
+        // v6.8.0 audit #20: never repeat a stale snapshot's
         // 运行中. Live state wins; a fresh snapshot shows its
         // age; older than CapabilityCore.WIDGET_FRESH_MS the
         // widget says 状态未知 instead of guessing.
