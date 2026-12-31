@@ -440,6 +440,11 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        // v6.4.0: deep links never bypass the app lock.
+        if (AccountManager.needsUnlock(this)) {
+            showAccountGate();
+            return;
+        }
         if (accountOverlay == null) {
             handleUpdateIntent(intent);
             handleOpenPageIntent(intent);
@@ -449,6 +454,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // v6.4.0: background-return auto-lock.
+        if (accountOverlay == null
+                && (AccountManager.checkRelock(this)
+                        || AccountManager.needsUnlock(this))) {
+            showAccountGate();
+        }
         handler.removeCallbacks(ticker);
         handler.post(ticker);
         refreshAll();
@@ -481,6 +492,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        AccountManager.markBackgrounded(this);
         handler.removeCallbacks(ticker);
         // v2.10.7: persist visit counts when leaving the app.
         VisitStats.flushAsync(this);
@@ -3463,183 +3475,302 @@ public class MainActivity extends Activity {
         }, "easy-db-rows").start();
     }
 
-    /** v2.9.1 我的应用锁卡: optional, default off. */
+    /**
+     * v6.4.0 安全中心: system biometric + lock-screen credential.
+     * No VEYR password for new setups; a legacy password lock from
+     * older versions stays only as a fallback until removed.
+     */
     private void buildAccountCard(LinearLayout root) {
-        LinearLayout card = UiKit.card(this, root, "应用锁（可选）");
+        LinearLayout card = UiKit.card(this, root, "安全中心");
         accountCardText = UiKit.label(this, "", 15, true,
                 UiKit.textPrimary(this));
         accountCardText.setPadding(0, dp(10), 0, 0);
         card.addView(accountCardText);
         TextView note = UiKit.label(this,
-                "默认关，打开直接进工作台。开启后打开 APP 要输密码，"
-                        + "防别人乱动；它不是云账号，换手机不会自动"
-                        + "跟过去，换手机用下面的「换手机搬家」。"
-                        + "锁住时正在运行的网站照常工作。",
+                "应用锁用手机自己的指纹、人脸或锁屏密码验证，"
+                        + "不用另设 VEYR 密码。VEYR 不保存指纹、"
+                        + "人脸或锁屏密码。锁住时网站照常运行。",
                 13, false, UiKit.textMuted(this));
         note.setPadding(0, dp(8), 0, 0);
         note.setLineSpacing(0, 1.4f);
         card.addView(note);
+        fingerprintCardText = UiKit.label(this, "", 13.5f, false,
+                UiKit.textMuted(this));
+        fingerprintCardText.setPadding(0, dp(10), 0, 0);
+        fingerprintCardText.setLineSpacing(0, 1.5f);
+        card.addView(fingerprintCardText);
+
         LinearLayout row = UiKit.row(this);
-        Button toggleBtn = UiKit.smallButton(this, "开启应用锁");
+        Button toggleBtn = UiKit.smallButton(this, "启用应用锁");
         toggleBtn.setId(0x7f0a2901);
-        toggleBtn.setOnClickListener(v -> {
-            if (!AccountManager.hasAccount(this)) {
-                AccountUi.showSetupLockDialog(this,
-                        this::refreshAccountCard);
-            } else if (AccountManager.appLockEnabled(this)) {
-                AccountUi.showVerifyDialog(this, "关闭应用锁？",
-                        "关闭后打开 APP 直接进工作台，不再输密码。",
-                        () -> {
-                            AccountManager.setAppLockEnabled(this, false);
-                            refreshAccountCard();
-                            UiKit.toast(this, "应用锁已关闭。");
-                        });
-            } else {
-                AccountUi.showVerifyDialog(this, "开启应用锁？",
-                        "用你原来的本机账号密码解锁，"
-                                + "先输一次确认是你本人。",
-                        () -> {
-                            AccountManager.setAppLockEnabled(this, true);
-                            refreshAccountCard();
-                            UiKit.toast(this,
-                                    "应用锁已开启，下次打开要输密码。");
-                        });
-            }
-        });
+        toggleBtn.setOnClickListener(v -> toggleSystemLock());
         row.addView(toggleBtn);
-        Button changeBtn = UiKit.smallButton(this, "修改密码");
-        changeBtn.setOnClickListener(v -> {
-            if (AccountManager.hasAccount(this)) {
-                AccountUi.showChangePasswordDialog(this);
-            } else {
-                UiKit.toast(this, "还没开启应用锁，先点「开启应用锁」。");
-            }
-        });
-        row.addView(changeBtn);
-        card.addView(row);
-        LinearLayout row2 = UiKit.row(this);
         Button lockNowBtn = UiKit.smallButton(this, "立即锁定");
         lockNowBtn.setOnClickListener(v -> {
-            if (AccountManager.appLockEnabled(this)) {
+            if (AccountManager.anyLockEnabled(this)) {
                 AccountManager.lockNow(this);
                 showTab(EasyCore.TAB_HOME);
                 showAccountGate();
             } else {
-                UiKit.toast(this, "应用锁是关着的，先开启才能锁定。");
+                UiKit.toast(this, "应用锁是关着的，先启用才能锁定。");
             }
         });
-        row2.addView(lockNowBtn);
-        Button deleteBtn = UiKit.smallButton(this, "删除本地账号");
-        deleteBtn.setOnClickListener(v -> {
-            if (!AccountManager.hasAccount(this)) {
-                UiKit.toast(this, "没有本地账号，不用删。");
-                return;
-            }
-            AccountUi.showVerifyDialog(this, "删除本地账号？",
-                    "只删这台手机上的应用锁账号和密码，"
-                            + "网站、商品、订单都不受影响。",
-                    () -> {
-                        AccountManager.deleteAccount(this);
-                        refreshAccountCard();
-                        UiKit.toast(this, "本地账号已删除，应用锁已关。");
-                    });
-        });
-        row2.addView(deleteBtn);
+        row.addView(lockNowBtn);
+        card.addView(row);
+
+        LinearLayout row2 = UiKit.row(this);
+        Button bioBtn = UiKit.smallButton(this, "指纹/人脸：开");
+        bioBtn.setId(0x7f0a2910);
+        bioBtn.setOnClickListener(v -> toggleSecurityMethod(true));
+        row2.addView(bioBtn);
+        Button credBtn = UiKit.smallButton(this, "锁屏密码：开");
+        credBtn.setId(0x7f0a2911);
+        credBtn.setOnClickListener(v -> toggleSecurityMethod(false));
+        row2.addView(credBtn);
         card.addView(row2);
-        // v4.2.6 指纹锁: optional shortcut, password stays fallback.
-        fingerprintCardText = UiKit.label(this, "", 13.5f, false,
-                UiKit.textMuted(this));
-        fingerprintCardText.setPadding(0, dp(10), 0, 0);
-        fingerprintCardText.setLineSpacing(0, 1.4f);
-        card.addView(fingerprintCardText);
+
         LinearLayout row3 = UiKit.row(this);
-        Button fpBtn = UiKit.smallButton(this, "开启指纹解锁");
-        fpBtn.setId(0x7f0a2902);
-        fpBtn.setOnClickListener(v -> toggleFingerprint());
-        row3.addView(fpBtn);
+        Button everyBtn = UiKit.smallButton(this, "每次打开验证：开");
+        everyBtn.setId(0x7f0a2912);
+        everyBtn.setOnClickListener(v -> {
+            AccountManager.setLockEveryOpen(this,
+                    !AccountManager.lockEveryOpen(this));
+            refreshAccountCard();
+        });
+        row3.addView(everyBtn);
+        Button bgBtn = UiKit.smallButton(this, "后台返回验证：开");
+        bgBtn.setId(0x7f0a2913);
+        bgBtn.setOnClickListener(v -> {
+            AccountManager.setLockOnBackground(this,
+                    !AccountManager.lockOnBackground(this));
+            refreshAccountCard();
+        });
+        row3.addView(bgBtn);
         card.addView(row3);
+
+        LinearLayout row4 = UiKit.row(this);
+        Button autoBtn = UiKit.smallButton(this, "自动锁定：1 分钟");
+        autoBtn.setId(0x7f0a2914);
+        autoBtn.setOnClickListener(v -> {
+            int next = com.phoneserver.app.core.SecurityCore
+                    .nextAutoLockMinutes(
+                            AccountManager.autoLockMinutes(this));
+            AccountManager.setAutoLockMinutes(this, next);
+            refreshAccountCard();
+            UiKit.toast(this, "自动锁定：" + com.phoneserver.app.core
+                    .SecurityCore.autoLockLabel(next));
+        });
+        row4.addView(autoBtn);
+        Button settingsBtn = UiKit.smallButton(this, "去手机设置");
+        settingsBtn.setOnClickListener(v -> {
+            if (!BiometricLock.openBiometricEnroll(this)) {
+                UiKit.toast(this,
+                        "打不开系统设置，请手动打开「设置 → 安全」。");
+            }
+        });
+        row4.addView(settingsBtn);
+        card.addView(row4);
+
+        if (AccountManager.hasAccount(this)) {
+            TextView legacy = UiKit.label(this,
+                    "旧版应用锁密码还在，可作兜底；"
+                            + "启用系统验证后会自动停用旧密码锁。",
+                    12.5f, false, UiKit.textMuted(this));
+            legacy.setPadding(0, dp(12), 0, 0);
+            legacy.setLineSpacing(0, 1.4f);
+            card.addView(legacy);
+            LinearLayout legacyRow = UiKit.row(this);
+            Button changeBtn = UiKit.smallButton(this, "修改旧密码");
+            changeBtn.setOnClickListener(v ->
+                    AccountUi.showChangePasswordDialog(this));
+            legacyRow.addView(changeBtn);
+            Button deleteBtn = UiKit.smallButton(this, "删除旧账号");
+            deleteBtn.setOnClickListener(v ->
+                    AccountUi.showVerifyDialog(this, "删除旧账号？",
+                            "只删旧版应用锁账号和密码，"
+                                    + "网站数据不受影响。",
+                            () -> {
+                                AccountManager.deleteAccount(this);
+                                refreshAccountCard();
+                                UiKit.toast(this, "旧账号已删除。");
+                            }));
+            legacyRow.addView(deleteBtn);
+            card.addView(legacyRow);
+        }
         refreshAccountCard();
     }
 
     private void refreshAccountCard() {
         if (accountCardText == null) return;
-        boolean has = AccountManager.hasAccount(this);
-        boolean on = AccountManager.appLockEnabled(this);
-        com.phoneserver.app.core.AccountCore.Account a =
-                AccountManager.account(this);
+        boolean systemOn = AccountManager.systemLockEnabled(this);
+        boolean legacyOn = AccountManager.appLockEnabled(this);
         UiKit.setTextIfChanged(accountCardText,
-                on ? "应用锁：已开启"
-                        : has ? "应用锁：已关闭（有本地账号"
-                                + (a == null ? "" : "「" + a.nickname + "」")
-                                + "）"
+                systemOn ? "应用锁：已开启（系统验证）"
+                        : legacyOn ? "应用锁：已开启（旧版密码）"
                         : "应用锁：已关闭");
-        View toggle = findViewById(0x7f0a2901);
-        if (toggle instanceof Button) {
-            UiKit.setTextIfChanged((Button) toggle,
-                    on ? "关闭应用锁" : "开启应用锁");
-        }
+        int cap = BiometricLock.capability(this);
         if (fingerprintCardText != null) {
             UiKit.setTextIfChanged(fingerprintCardText,
-                    com.phoneserver.app.core.FingerprintCore.statusText(
-                            on, AccountManager.fingerprintEnabled(this),
-                            BiometricLock.capability(this)));
+                    com.phoneserver.app.core.SecurityCore
+                            .fingerprintLine(
+                                    BiometricLock
+                                            .hasFingerprintHardware(this),
+                                    cap)
+                            + "\n" + com.phoneserver.app.core.SecurityCore
+                            .faceLine(
+                                    BiometricLock.hasFaceHardware(this),
+                                    cap)
+                            + "\n" + com.phoneserver.app.core.SecurityCore
+                            .deviceCredentialLine(
+                                    BiometricLock.isDeviceSecure(this)));
         }
-        View fp = findViewById(0x7f0a2902);
-        if (fp instanceof Button) {
-            UiKit.setTextIfChanged((Button) fp,
-                    AccountManager.fingerprintEnabled(this)
-                            ? "关闭指纹解锁" : "开启指纹解锁");
+        setCardButton(0x7f0a2901,
+                systemOn ? "关闭应用锁" : "启用应用锁");
+        setCardButton(0x7f0a2910, "指纹/人脸："
+                + (AccountManager.biometricEnabled(this) ? "开" : "关"));
+        setCardButton(0x7f0a2911, "锁屏密码："
+                + (AccountManager.deviceCredentialEnabled(this)
+                        ? "开" : "关"));
+        setCardButton(0x7f0a2912, "每次打开验证："
+                + (AccountManager.lockEveryOpen(this) ? "开" : "关"));
+        setCardButton(0x7f0a2913, "后台返回验证："
+                + (AccountManager.lockOnBackground(this) ? "开" : "关"));
+        setCardButton(0x7f0a2914, "自动锁定："
+                + com.phoneserver.app.core.SecurityCore.autoLockLabel(
+                        AccountManager.autoLockMinutes(this)));
+    }
+
+    private void setCardButton(int id, String text) {
+        View v = findViewById(id);
+        if (v instanceof Button) {
+            UiKit.setTextIfChanged((Button) v, text);
         }
     }
 
-    /** v4.2.6: verify finger once before turning fingerprint on. */
-    private void toggleFingerprint() {
-        if (AccountManager.fingerprintEnabled(this)) {
-            AccountUi.showVerifyDialog(this, "关闭指纹解锁？",
-                    "关闭后打开 APP 只能输应用锁密码。",
-                    () -> {
-                        AccountManager.setFingerprintEnabled(this, false);
-                        refreshAccountCard();
-                        UiKit.toast(this, "指纹解锁已关闭。");
-                    });
-            return;
-        }
-        if (!AccountManager.appLockEnabled(this)) {
-            UiKit.toast(this, "先开启应用锁，再开指纹解锁。");
-            return;
-        }
-        int cap = BiometricLock.capability(this);
-        if (!com.phoneserver.app.core.FingerprintCore.canEnable(
-                true, cap)) {
-            UiKit.toast(this, "现在开不了指纹解锁："
-                    + com.phoneserver.app.core.FingerprintCore
-                            .capabilityText(cap)
-                    + "。去手机设置里录入指纹后再来。");
-            return;
-        }
-        BiometricLock.prompt(this, "开启指纹解锁",
-                "按一下指纹确认是你本人，之后打开 APP 按指纹就行",
+    /** Verify with the system first, then run the change. */
+    private void verifySystemThen(Runnable action) {
+        BiometricLock.promptSystem(this, "验证身份",
+                "验证后修改安全设置",
+                AccountManager.biometricEnabled(this),
+                AccountManager.deviceCredentialEnabled(this),
                 new BiometricLock.Callback() {
-                    @Override public void onSuccess() {
-                        AccountManager.setFingerprintEnabled(
-                                MainActivity.this, true);
-                        refreshAccountCard();
-                        UiKit.toast(MainActivity.this,
-                                "指纹解锁已开启，下次打开按指纹就行，"
-                                        + "密码还能兜底。");
-                    }
+                    @Override public void onSuccess() { action.run(); }
                     @Override public void onError(int code) {
-                        String text = com.phoneserver.app.core
-                                .FingerprintCore.errorText(code);
-                        if (!text.isEmpty()) {
-                            UiKit.toast(MainActivity.this, text);
-                        }
+                        UiKit.toast(MainActivity.this,
+                                com.phoneserver.app.core.SecurityCore
+                                        .systemErrorText(code));
                     }
                     @Override public void onFailed() {
                         UiKit.toast(MainActivity.this,
-                                "指纹没认出来，再按一次。");
+                                "没认出来，再试一次。");
                     }
                 });
+    }
+
+    private void toggleSystemLock() {
+        if (AccountManager.systemLockEnabled(this)) {
+            verifySystemThen(() -> {
+                AccountManager.setSystemLockEnabled(this, false);
+                refreshAccountCard();
+                UiKit.toast(this, "应用锁已关闭。");
+            });
+            return;
+        }
+        if (!BiometricLock.isDeviceSecure(this)) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("先设置手机锁屏密码")
+                    .setMessage("这台手机还没设置 PIN、图案或密码，"
+                            + "没有可验证的锁屏。先去手机设置里"
+                            + "设置锁屏密码，再回来启用应用锁。")
+                    .setPositiveButton("去手机设置", (d, w) -> {
+                        if (!BiometricLock.openSecuritySettings(this)) {
+                            UiKit.toast(this, "请手动打开"
+                                    + "「设置 → 安全」设置锁屏密码。");
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+            return;
+        }
+        int cap = BiometricLock.capability(this);
+        boolean bio = cap == com.phoneserver.app.core
+                .FingerprintCore.CAP_OK;
+        if (!com.phoneserver.app.core.SecurityCore
+                .canEnableSystemLock(true, bio, cap, true)) {
+            UiKit.toast(this, "现在没有可用的验证方式。");
+            return;
+        }
+        BiometricLock.promptSystem(this, "启用应用锁",
+                "验证一次确认是你本人，之后打开 VEYR 要验证",
+                bio, true, new BiometricLock.Callback() {
+                    @Override public void onSuccess() {
+                        AccountManager.setBiometricEnabled(
+                                MainActivity.this, bio);
+                        AccountManager.setDeviceCredentialEnabled(
+                                MainActivity.this, true);
+                        AccountManager.setSystemLockEnabled(
+                                MainActivity.this, true);
+                        // Migrate off the legacy VEYR password lock.
+                        if (AccountManager.appLockEnabled(
+                                MainActivity.this)) {
+                            AccountManager.setAppLockEnabled(
+                                    MainActivity.this, false);
+                            AccountManager.setFingerprintEnabled(
+                                    MainActivity.this, false);
+                        }
+                        refreshAccountCard();
+                        UiKit.toast(MainActivity.this,
+                                "应用锁已开启，下次打开用指纹、"
+                                        + "人脸或锁屏密码验证。");
+                    }
+                    @Override public void onError(int code) {
+                        UiKit.toast(MainActivity.this,
+                                com.phoneserver.app.core.SecurityCore
+                                        .systemErrorText(code));
+                    }
+                    @Override public void onFailed() {
+                        UiKit.toast(MainActivity.this,
+                                "没认出来，再试一次。");
+                    }
+                });
+    }
+
+    private void toggleSecurityMethod(boolean biometric) {
+        boolean bioAfter = biometric
+                ? !AccountManager.biometricEnabled(this)
+                : AccountManager.biometricEnabled(this);
+        boolean credAfter = biometric
+                ? AccountManager.deviceCredentialEnabled(this)
+                : !AccountManager.deviceCredentialEnabled(this);
+        if (!com.phoneserver.app.core.SecurityCore
+                .methodChangeAllowed(
+                        AccountManager.systemLockEnabled(this),
+                        bioAfter, credAfter)) {
+            UiKit.toast(this,
+                    "至少保留一种验证方式，不然会进不去。");
+            return;
+        }
+        if (biometric && bioAfter
+                && BiometricLock.capability(this)
+                        != com.phoneserver.app.core
+                                .FingerprintCore.CAP_OK) {
+            UiKit.toast(this, "指纹/人脸现在不可用："
+                    + com.phoneserver.app.core.FingerprintCore
+                            .capabilityText(
+                                    BiometricLock.capability(this))
+                    + "。去手机设置录入后再开。");
+            return;
+        }
+        Runnable apply = () -> {
+            AccountManager.setBiometricEnabled(this, bioAfter);
+            AccountManager.setDeviceCredentialEnabled(this, credAfter);
+            refreshAccountCard();
+        };
+        if (AccountManager.systemLockEnabled(this)) {
+            verifySystemThen(apply);
+        } else {
+            apply.run();
+        }
     }
 
     /**
@@ -7141,6 +7272,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        // v6.4.0: pre-API-30 lock-screen credential result.
+        if (BiometricLock.handleActivityResult(
+                requestCode, resultCode)) {
+            return;
+        }
         if (requestCode == REQ_SCAN_MOVE) {
             if (resultCode == RESULT_OK && data != null) {
                 handleLanMoveScanned(data.getStringExtra("payload"));
