@@ -116,6 +116,34 @@ public final class HistoryCore {
         return out;
     }
 
+    /** A visit detail written for the owner's own preview. */
+    public static boolean isLocalVisitDetail(String detail) {
+        return detail != null
+                && detail.trim().startsWith("本机打开");
+    }
+
+    /**
+     * Count page visits since a timestamp, split by source.
+     * v6.7.3 (audit #19): traffic labelled "external visitors"
+     * must not include the owner's local previews, which are
+     * recorded with a 本机打开 detail. Legacy visit lines from
+     * before the split have no such marker and stay external,
+     * matching how the persisted counter migrated them.
+     */
+    public static long countVisitsSince(List<String> lines,
+                                        long sinceMs,
+                                        boolean external) {
+        long n = 0;
+        if (lines == null) return 0;
+        for (String l : lines) {
+            String[] p = parse(l);
+            if (p != null && p[1].equals(VISIT)
+                    && Long.parseLong(p[0]) >= sinceMs
+                    && isLocalVisitDetail(p[2]) != external) n++;
+        }
+        return n;
+    }
+
     /** Count of events of one type since a timestamp. */
     public static long countSince(List<String> lines, String type,
                                   long sinceMs) {
