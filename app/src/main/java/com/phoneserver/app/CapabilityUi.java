@@ -2,6 +2,8 @@ package com.phoneserver.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
@@ -961,9 +963,10 @@ public final class CapabilityUi {
         List<CapabilityCore.Plugin> plugins =
                 CapabilityRunner.plugins(activity);
         StringBuilder sb = new StringBuilder();
-        sb.append("只支持不运行代码的安全插件：部署模板 / 外观主题"
-                + " / 工具链接。要求执行代码的插件会被拒绝，"
-                + "代码插件规划中。");
+        sb.append("插件必须带实际内容，装了就有效果：模板插件"
+                + "可部署为新网站，主题插件真改外观，工具链接"
+                + "真打开网址。没有内容的旧插件已自动停用。"
+                + "要求执行代码的插件会被拒绝，代码插件规划中。");
         if (plugins.isEmpty()) {
             sb.append("\n还没有安装插件。");
         } else {
@@ -972,13 +975,37 @@ public final class CapabilityUi {
                         .append(p.version).append("（")
                         .append(CapabilityCore.pluginTypeLabel(
                                 p.type)).append("）")
-                        .append(p.enabled ? "" : "（已停用）");
+                        .append(p.enabled ? "（已启用）"
+                                : "（已停用）");
                 if (!p.description.isEmpty()) {
                     sb.append("\n  ").append(p.description);
                 }
+                sb.append("\n  ")
+                        .append(CapabilityCore
+                                .pluginEffectLine(p));
             }
         }
         body(card, sb.toString());
+        // Enabled plugins get their real action right here.
+        for (CapabilityCore.Plugin p : plugins) {
+            if (!p.enabled
+                    || CapabilityCore.pluginIsLegacy(p)) {
+                continue;
+            }
+            final CapabilityCore.Plugin plugin = p;
+            Button act = UiKit.smallButton(activity,
+                    CapabilityCore.pluginActionLabel(plugin)
+                            + "「" + plugin.name + "」");
+            act.setSingleLine(false);
+            act.setOnClickListener(v -> {
+                try {
+                    runPluginAction(plugin);
+                } catch (Throwable e) {
+                    failHint(plugin.name, e);
+                }
+            });
+            card.addView(act);
+        }
         LinearLayout row = UiKit.row(activity);
         Button install = UiKit.smallButton(activity, "安装插件");
         install.setSingleLine(false);
@@ -991,15 +1018,62 @@ public final class CapabilityUi {
         card.addView(row);
     }
 
+    private void runPluginAction(CapabilityCore.Plugin plugin) {
+        if ("tool-link".equals(plugin.type)) {
+            try {
+                activity.startActivity(new Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse(plugin.payload.trim())));
+            } catch (Exception e) {
+                UiKit.toast(activity,
+                        "打不开这个工具链接，检查网址或浏览器。");
+            }
+            return;
+        }
+        if ("theme".equals(plugin.type)) {
+            List<CapabilityCore.Plugin> plugins =
+                    CapabilityRunner.plugins(activity);
+            for (CapabilityCore.Plugin other : plugins) {
+                if ("theme".equals(other.type)
+                        && !other.id.equals(plugin.id)) {
+                    other.enabled = false;
+                }
+            }
+            CapabilityRunner.savePlugins(activity, plugins);
+            CapabilityRunner.applyThemePlugin(activity, plugin);
+            UiKit.toast(activity, "主题插件「" + plugin.name
+                    + "」已应用。");
+            activity.recreate();
+            return;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("部署模板插件")
+                .setMessage("会用「" + plugin.name
+                        + "」新建一个网站并切换为当前网站，"
+                        + "原网站和数据不会被覆盖。确定部署？")
+                .setPositiveButton("部署", (d, w) ->
+                        bg("部署模板插件", () ->
+                                CapabilityRunner
+                                        .deployPluginTemplate(
+                                                activity, plugin)))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void installPluginDialog() {
         LinearLayout box = dialogBox();
         EditText manifest = input(box,
-                "粘贴插件说明：\nid=my-tool\nname=我的工具\n"
-                        + "type=tool-link\ndescription=说明");
+                "粘贴插件说明（三选一带实际内容）：\n"
+                        + "工具链接：id=my-tool\nname=我的工具\n"
+                        + "type=tool-link\nurl=https://example.com\n"
+                        + "主题：type=theme\ntheme=dark\n"
+                        + "accent=紫罗兰\n"
+                        + "模板：type=template\nkind=php\n"
+                        + "title=我的网站\nbody=首页文字");
         manifest.setSingleLine(false);
-        manifest.setMinLines(5);
+        manifest.setMinLines(6);
         new AlertDialog.Builder(activity)
-                .setTitle("安装安全插件")
+                .setTitle("安装插件")
                 .setView(box)
                 .setPositiveButton("校验并安装", (d, w) -> {
                     CapabilityCore.Plugin p =
@@ -1017,14 +1091,34 @@ public final class CapabilityUi {
                     for (CapabilityCore.Plugin old : plugins) {
                         if (old.id.equals(p.id)) {
                             UiKit.toast(activity,
-                                    "这个插件已经装过了。");
+                                    "这个插件已经装过了，"
+                                    + "先在管理插件里卸载再装。");
                             return;
+                        }
+                    }
+                    p.enabled = true;
+                    if ("theme".equals(p.type)) {
+                        for (CapabilityCore.Plugin other
+                                : plugins) {
+                            if ("theme".equals(other.type)) {
+                                other.enabled = false;
+                            }
                         }
                     }
                     plugins.add(p);
                     CapabilityRunner.savePlugins(activity, plugins);
+                    if ("theme".equals(p.type)) {
+                        CapabilityRunner.applyThemePlugin(
+                                activity, p);
+                        UiKit.toast(activity, "主题插件「"
+                                + p.name + "」已安装并应用。");
+                        activity.recreate();
+                        return;
+                    }
                     UiKit.toast(activity, "插件「" + p.name
-                            + "」已安装。");
+                            + "」已安装，在插件卡点「"
+                            + CapabilityCore.pluginActionLabel(p)
+                            + "」就能用。");
                     rebuild();
                 })
                 .setNegativeButton("取消", null)
@@ -1043,34 +1137,96 @@ public final class CapabilityUi {
             CapabilityCore.Plugin p = plugins.get(i);
             labels[i] = p.name + "（"
                     + CapabilityCore.pluginTypeLabel(p.type)
-                    + (p.enabled ? "" : "，已停用") + "）";
+                    + (CapabilityCore.pluginIsLegacy(p)
+                            ? "，旧版无内容已停用"
+                            : p.enabled ? "，已启用" : "，已停用")
+                    + "）";
         }
         new AlertDialog.Builder(activity)
                 .setTitle("管理插件")
                 .setItems(labels, (d, which) -> {
                     CapabilityCore.Plugin p = plugins.get(which);
-                    new AlertDialog.Builder(activity)
+                    boolean legacy =
+                            CapabilityCore.pluginIsLegacy(p);
+                    String message = (p.description.isEmpty()
+                            ? "" : p.description + "\n")
+                            + CapabilityCore.pluginEffectLine(p);
+                    AlertDialog.Builder b =
+                            new AlertDialog.Builder(activity)
                             .setTitle(p.name)
-                            .setMessage(p.description)
-                            .setPositiveButton(p.enabled
-                                    ? "停用" : "启用", (d2, w2) -> {
-                                p.enabled = !p.enabled;
-                                CapabilityRunner.savePlugins(
-                                        activity, plugins);
-                                rebuild();
-                            })
+                            .setMessage(message)
                             .setNeutralButton("卸载", (d2, w2) -> {
+                                boolean wasEnabledTheme =
+                                        p.enabled && "theme"
+                                                .equals(p.type);
                                 plugins.remove(which);
                                 CapabilityRunner.savePlugins(
                                         activity, plugins);
-                                UiKit.toast(activity, "插件已卸载。");
-                                rebuild();
+                                UiKit.toast(activity,
+                                        "插件已卸载。");
+                                if (wasEnabledTheme
+                                        && CapabilityRunner
+                                                .themePluginRemoved(
+                                                        activity, p,
+                                                        enabledTheme(
+                                                                plugins))) {
+                                    activity.recreate();
+                                } else {
+                                    rebuild();
+                                }
                             })
-                            .setNegativeButton("取消", null)
-                            .show();
+                            .setNegativeButton("取消", null);
+                    if (!legacy) {
+                        b.setPositiveButton(p.enabled
+                                ? "停用" : "启用", (d2, w2) -> {
+                            p.enabled = !p.enabled;
+                            if (p.enabled && "theme"
+                                    .equals(p.type)) {
+                                for (CapabilityCore.Plugin
+                                        other : plugins) {
+                                    if (other != p && "theme"
+                                            .equals(other.type)) {
+                                        other.enabled = false;
+                                    }
+                                }
+                            }
+                            CapabilityRunner.savePlugins(
+                                    activity, plugins);
+                            if ("theme".equals(p.type)) {
+                                if (p.enabled) {
+                                    CapabilityRunner
+                                            .applyThemePlugin(
+                                                    activity, p);
+                                    activity.recreate();
+                                } else if (CapabilityRunner
+                                        .themePluginRemoved(
+                                                activity, p,
+                                                enabledTheme(
+                                                        plugins))) {
+                                    activity.recreate();
+                                } else {
+                                    rebuild();
+                                }
+                            } else {
+                                rebuild();
+                            }
+                        });
+                    }
+                    b.show();
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    private CapabilityCore.Plugin enabledTheme(
+            List<CapabilityCore.Plugin> plugins) {
+        for (CapabilityCore.Plugin p : plugins) {
+            if (p.enabled && "theme".equals(p.type)
+                    && !CapabilityCore.pluginIsLegacy(p)) {
+                return p;
+            }
+        }
+        return null;
     }
 
     // ---- helpers -------------------------------------------------------------------
