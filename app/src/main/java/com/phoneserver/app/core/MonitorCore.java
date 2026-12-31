@@ -37,7 +37,9 @@ public final class MonitorCore {
     /** One collected sample. -1 = could not be read. */
     public static final class Sample {
         public long atMs;
-        public int cpuPct = -1;        // this app, % of one core
+        public int cpuPct = -1;        // this app process, % of
+        // total device capacity (all cores); child PHP/MariaDB
+        // processes are not included
         public int memPct = -1;        // whole device
         public long storageFreeMb = -1;
         public long netRxBytes = -1;   // cumulative, this app uid
@@ -158,7 +160,7 @@ public final class MonitorCore {
     public static double metricValue(Sample s, String metric) {
         if (s == null || metric == null) return -1;
         switch (metric) {
-            case "cpu": return s.cpuPct;
+            case "cpu": return Math.min(100, s.cpuPct);
             case "mem": return s.memPct;
             case "latency": return s.latencyMs;
             case "free": return s.storageFreeMb;
@@ -210,7 +212,8 @@ public final class MonitorCore {
     public static final class Thresholds {
         public int memPct = 90;          // warn at/above
         public long storageFreeMb = 500; // warn below
-        public int cpuPct = 90;          // warn at/above
+        public int cpuPct = 80;          // warn at/above, % of
+        // total device capacity (all cores)
     }
 
     /** Warning lines for the current reading; empty = healthy.
@@ -230,9 +233,61 @@ public final class MonitorCore {
                     + "MB，备份和上传可能失败。");
         }
         if (s.cpuPct >= 0 && s.cpuPct >= t.cpuPct) {
-            out.add("本应用 CPU 占用 " + s.cpuPct + "%，已到预警线 "
+            out.add("本应用 CPU 占用 " + s.cpuPct
+                    + "%（占整机算力，不含 PHP/数据库子进程），已到预警线 "
                     + t.cpuPct + "%，可能有脚本在死循环。");
         }
         return out;
+    }
+
+    // ---- v6.7.2 audit #18: CPU basis + real limit action -------
+    // CPU used to be Debug.threadCpuTimeNanos() (calling thread
+    // only, % of one core, capped 999) labelled as whole-app CPU,
+    // while the dashboard showed own-process share of total
+    // capacity. One basis everywhere now: own process CPU time
+    // over wall time over core count, 0..100.
+
+    /** Own-process CPU as % of total device capacity.
+        -1 when the delta cannot be trusted. */
+    public static int cpuPercentOfCapacity(long cpuDeltaMs,
+                                           long wallMs,
+                                           int cores) {
+        if (cpuDeltaMs < 0 || wallMs <= 0) return -1;
+        int c = Math.max(1, cores);
+        double pct = cpuDeltaMs * 100.0 / (wallMs * (double) c);
+        return (int) Math.max(0, Math.min(100, Math.round(pct)));
+    }
+
+    // Resource limit action the user can opt into. Default is
+    // warn-only; nothing is stopped unless the user picks it.
+    public static final int LIMIT_WARN_ONLY = 0;
+    public static final int LIMIT_PAUSE_TUNNEL = 1;
+    public static final int LIMIT_STOP_SERVER = 2;
+    /** Consecutive over-threshold checks before acting, so a
+        single spike never triggers the limit. Checks run about
+        every 5 minutes while the server is up. */
+    public static final int LIMIT_STREAK_NEEDED = 2;
+
+    public static int normalizeLimitMode(int mode) {
+        return mode == LIMIT_PAUSE_TUNNEL
+                || mode == LIMIT_STOP_SERVER ? mode : LIMIT_WARN_ONLY;
+    }
+
+    public static String limitLabel(int mode) {
+        switch (normalizeLimitMode(mode)) {
+            case LIMIT_PAUSE_TUNNEL:
+                return "连续超限暂停外网";
+            case LIMIT_STOP_SERVER:
+                return "连续超限停止服务器";
+            default:
+                return "只提醒，不自动限制";
+        }
+    }
+
+    /** True when the opted-in limit should act now. */
+    public static boolean limitDue(int mode, int streak,
+                                   boolean alreadyActed) {
+        return normalizeLimitMode(mode) != LIMIT_WARN_ONLY
+                && streak >= LIMIT_STREAK_NEEDED && !alreadyActed;
     }
 }
