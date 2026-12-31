@@ -5176,11 +5176,28 @@ public class MainActivity extends Activity {
     private void updateMineBackupText() {
         if (mineBackupText == null) return;
         SiteStore.Site site = currentSiteCached();
-        UiKit.setTextIfChanged(mineBackupText, site == null
-                ? "还没有网站。放好网站后，这里会显示最近一次自动备份。"
-                : "当前网站「" + site.name + "」。每天启动会自动留一份"
-                        + "整站备份（保留最近 5 份）；导出一份存到"
-                        + "「下载」或发给自己更保险。");
+        String text;
+        if (site == null) {
+            text = "还没有网站。放好网站后，这里会显示最近一次自动备份。";
+        } else {
+            // v6.6.3 audit fix #9: read the real snapshots for the
+            // current site every time 我的 is opened. A read failure
+            // says so plainly instead of showing a generic status
+            // that looks like a backup exists.
+            try {
+                text = BackupCore.backupOverviewText(site.name,
+                        store.listSnapshots(site.id));
+            } catch (Throwable e) {
+                text = "当前网站「" + site.name
+                        + "」的备份状态没检测到，先点下面去「网站」"
+                        + "里看备份 / 恢复。";
+                try {
+                    AppState.appendLog(this, "备份总览读取失败（已拦下）："
+                            + e);
+                } catch (Throwable ignored) { }
+            }
+        }
+        UiKit.setTextIfChanged(mineBackupText, text);
         updateEasyBackupText(site);
     }
 
