@@ -36,8 +36,8 @@ public final class FingerprintCore {
                                     int capability) {
         if (!appLockOn) return "指纹解锁：先开启应用锁才能用";
         if (fingerprintOn && capability == CAP_OK) {
-            return "指纹解锁：已开启，打开 APP 按指纹就行，"
-                    + "指纹不行还能输密码";
+            return "生物识别解锁：已开启，打开 APP 由系统选择"
+                    + "指纹或人脸，不行还能输密码";
         }
         if (fingerprintOn) {
             return "指纹解锁：已开启，但现在用不了（"
@@ -50,13 +50,13 @@ public final class FingerprintCore {
 
     public static String capabilityText(int capability) {
         switch (capability) {
-            case CAP_OK: return "指纹可用";
-            case CAP_NO_HARDWARE: return "手机没有指纹识别";
-            case CAP_HW_UNAVAILABLE: return "指纹识别暂时不可用";
+            case CAP_OK: return "系统生物识别可用（不单独区分指纹/人脸）";
+            case CAP_NO_HARDWARE: return "手机没有生物识别硬件";
+            case CAP_HW_UNAVAILABLE: return "系统生物识别暂时不可用";
             case CAP_NONE_ENROLLED:
-                return "还没在手机设置里录入指纹";
-            case CAP_TOO_OLD: return "系统版本太旧，不支持指纹解锁";
-            default: return "指纹状态未知";
+                return "还没在手机设置里录入指纹或人脸";
+            case CAP_TOO_OLD: return "系统版本太旧，不支持生物识别解锁";
+            default: return "生物识别状态未知";
         }
     }
 
