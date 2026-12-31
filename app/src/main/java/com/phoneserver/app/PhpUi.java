@@ -260,7 +260,7 @@ public final class PhpUi {
         cfg.phpOpcache = opcacheSwitch.isChecked();
         cfg.phpPool = poolSwitch.isChecked();
         cfg.legacyCompat = legacySwitch.isChecked();
-        cfg.rewriteTemplate = rewriteTemplate;
+        cfg.rewriteTemplate = rewriteTemplate; cfg.adaptMode="manual";
         cfg.customRewrites = custom;
         cfg.cronScript = CronCore.normalizeScript(cron);
         cfg.cronIntervalMin = parseInt(cronIntervalEdit, 0);
