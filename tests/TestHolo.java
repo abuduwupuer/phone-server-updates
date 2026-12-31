@@ -120,11 +120,11 @@ public class TestHolo {
         String manifest = new String(Files.readAllBytes(
                 Paths.get("app/src/main/AndroidManifest.xml")),
                 "UTF-8");
-        check("version 6.3.0/113",
+        check("version 6.4.0/114",
                 manifest.contains(
-                        "android:versionName=\"6.3.0\"")
+                        "android:versionName=\"6.4.0\"")
                 && manifest.contains(
-                        "android:versionCode=\"113\""));
+                        "android:versionCode=\"114\""));
 
         System.out.println("TestHolo: " + passed + " passed, "
                 + failed + " failed");
