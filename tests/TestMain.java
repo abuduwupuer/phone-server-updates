@@ -1376,13 +1376,12 @@ public class TestMain {
                                 && svc.contains("外网已自动恢复")
                                 && svc.contains("tunnelFailureNotified"),
                         "");
-                // v2.10.9 supersedes: small icon is the launcher
-                // mipmap resource, setColor steady blue is back,
-                // channels renamed _v2 with migration.
-                check("notify small icon mipmap + blue + _v2 channels",
-                        notify.contains(
-                                "Icon.createWithResource(ctx, "
-                                        + "R.mipmap.ic_launcher)")
+                // v6.7.4 audit #20 supersedes: small icon is the
+                // dedicated ic_stat_server tile (not the adaptive
+                // launcher XML), setColor steady blue, channels
+                // renamed _v2 with migration.
+                check("notify small icon stat tile + blue + _v2 channels",
+                        notify.contains("R.drawable.ic_stat_server")
                                 && notify.contains(
                                         ".setColor(0xFF335C7D)")
                                 && notify.contains(
@@ -3022,7 +3021,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"6.7.3\"")
+                                    "android:versionName=\"6.7.4\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3626,9 +3625,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"6.7.3\"")
+                                    "android:versionName=\"6.7.4\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"141\"")
+                                    "android:versionCode=\"142\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4618,9 +4617,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"6.7.3\"")
+                            "android:versionName=\"6.7.4\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"141\"")
+                                    "android:versionCode=\"142\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
