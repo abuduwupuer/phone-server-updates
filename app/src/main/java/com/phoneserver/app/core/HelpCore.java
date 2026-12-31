@@ -55,6 +55,8 @@ public final class HelpCore {
             "monitor-page",
             // v4.1 stage 2 AI workspace / capability centre
             "ai-workspace-quick", "cap-cron",
+            // v6.5.1 收款系统 / MPay listener source note
+            "cap-mpay",
             // v4.1.6 换手机搬家
             "move-pack",
     };
