@@ -522,6 +522,26 @@ public class ServerService extends Service {
             }
             cfg.rewriteTemplate = siteCfg.rewriteTemplate;
             cfg.customRewrites = siteCfg.customRewrites;
+            // v6.5.0 MPay optional payment service: when the user's
+            // own MPay site runs as an extra site on its own port,
+            // proxy /__mpay/ on the main address to it so the
+            // cashier shares the shop's public URL / fixed domain.
+            for (SiteStore.Site other : store.listSites()) {
+                if (other.id.equals(site.id)) continue;
+                if (!com.phoneserver.app.core.MpayCore
+                        .looksLikeMpay(other.filesDir, other.name)) {
+                    continue;
+                }
+                int mpayPort = SiteConfig.load(
+                        store.siteDirOf(other)).sitePort;
+                if (mpayPort > 0) {
+                    cfg.mpayProxyPort = mpayPort;
+                    AppState.appendLog(this,
+                            "MPay 支付服务已挂到 /__mpay/（本机端口 "
+                            + mpayPort + "），和商城同时运行");
+                }
+                break;
+            }
             // PHP runtime (bundled php-cgi as libphp.so in nativeLibraryDir).
             File phpBin = V2Manager.phpBinary(this, siteCfg.phpVersion);
             if (phpBin != null && phpBin.isFile()) {
