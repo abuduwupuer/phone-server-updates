@@ -32,10 +32,10 @@ public class TestV652 {
 
     public static void main(String[] args) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.1/129",
-                manifest.contains("android:versionName=\"6.6.1\"")
+        check("version 6.6.2/130",
+                manifest.contains("android:versionName=\"6.6.2\"")
                         && manifest.contains(
-                                "android:versionCode=\"129\""));
+                                "android:versionCode=\"130\""));
 
         String main = read("app/src/main/java/com/phoneserver/app/"
                 + "MainActivity.java");
