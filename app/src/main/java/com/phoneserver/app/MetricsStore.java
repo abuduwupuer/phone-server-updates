@@ -3,7 +3,6 @@ package com.phoneserver.app;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.net.TrafficStats;
-import android.os.Debug;
 import android.os.Process;
 import android.os.StatFs;
 
@@ -98,13 +97,19 @@ public final class MetricsStore {
             if (tx != TrafficStats.UNSUPPORTED) s.netTxBytes = tx;
         } catch (Throwable ignored) { }
         try {
-            long cpuMs = Debug.threadCpuTimeNanos() / 1_000_000L;
+            // v6.7.2 audit #18: whole own-process CPU time
+            // (Process.getElapsedCpuTime), as % of total device
+            // capacity -- same basis as the dashboard. The old
+            // Debug.threadCpuTimeNanos() measured only the
+            // calling thread yet was labelled whole-app CPU.
+            // Child PHP/MariaDB processes are not included.
+            long cpuMs = Process.getElapsedCpuTime();
             long now = System.currentTimeMillis();
             if (lastCpuMs >= 0 && now > lastCpuAtMs) {
-                double pct = (cpuMs - lastCpuMs) * 100.0
-                        / (now - lastCpuAtMs);
-                s.cpuPct = (int) Math.max(0, Math.min(999,
-                        Math.round(pct)));
+                s.cpuPct = MonitorCore.cpuPercentOfCapacity(
+                        cpuMs - lastCpuMs, now - lastCpuAtMs,
+                        Runtime.getRuntime()
+                                .availableProcessors());
             }
             lastCpuMs = cpuMs;
             lastCpuAtMs = now;
