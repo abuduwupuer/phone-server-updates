@@ -60,6 +60,29 @@ public final class ListenerInstaller {
         return best;
     }
 
+    /**
+     * v6.6.5 audit fix #11: real state of the kept local copy.
+     * Existence alone used to be shown as "已校验存好" without
+     * any check, and a corrupt copy trapped the one-tap entry
+     * on a local install that always failed verification with
+     * no re-download path. Now the copy is re-verified here;
+     * a corrupt one is deleted and reported as CORRUPT so the
+     * UI offers one-tap download again.
+     */
+    public static int localState(Context ctx) {
+        File apk = localApk(ctx);
+        if (apk == null) return MpayCore.LISTENER_LOCAL_NONE;
+        if (verifyFile(ctx, apk).isEmpty()) {
+            return MpayCore.LISTENER_LOCAL_READY;
+        }
+        boolean deleted = apk.delete();
+        if (deleted && localApk(ctx) != null) {
+            // An older copy remains; judge it on its own.
+            return localState(ctx);
+        }
+        return MpayCore.LISTENER_LOCAL_CORRUPT;
+    }
+
     /** Installed versionCode, or -1 when not installed. */
     public static long installedVersionCode(Context ctx) {
         PackageInfo info = installedInfo(ctx);
@@ -267,7 +290,11 @@ public final class ListenerInstaller {
         }
         String error = verifyFile(ctx, apk);
         if (!error.isEmpty()) {
-            return error;
+            // v6.6.5: never trap the user on a corrupt local
+            // copy -- clear it so the entry becomes download.
+            apk.delete();
+            return error + "损坏的本地包已清除，"
+                    + "点「一键下载安装监听助手」重新下载。";
         }
         if (!UpdateManager.canInstall(ctx)) {
             try {
@@ -316,19 +343,19 @@ public final class ListenerInstaller {
             if (apk == null || !apk.isFile() || apk.length() <= 0
                     || apk.length() > MpayCore.LISTENER_MAX_BYTES) {
                 return "监听助手文件大小不对，没有安装。"
-                        + "重新拿到官方包再导入。";
+                        + "点一键下载安装重新下载。";
             }
             PackageInfo info = archiveInfo(ctx, apk);
             if (info == null) {
                 return "这不是能安装的 APK 文件，没有安装。"
-                        + "请选择 MPAY 监听助手 zip 或 APK。";
+                        + "点一键下载安装重新下载。";
             }
             return MpayCore.verifyListener(info.packageName,
                     versionCodeOf(info), sha256Hex(apk),
                     certSha256(info));
         } catch (Exception e) {
             return "监听助手校验没通过，没有安装。"
-                    + "重新拿到官方包再导入。";
+                    + "点一键下载安装重新下载。";
         }
     }
 
