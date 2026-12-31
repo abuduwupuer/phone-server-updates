@@ -3763,17 +3763,15 @@ public class MainActivity extends Activity {
                         : legacyOn ? "应用锁：已开启（旧版密码）"
                         : "应用锁：已关闭");
         int cap = BiometricLock.capability(this);
+        boolean hasFingerprint =
+                BiometricLock.hasFingerprintHardware(this);
+        boolean hasFace = BiometricLock.hasFaceHardware(this);
         if (fingerprintCardText != null) {
             UiKit.setTextIfChanged(fingerprintCardText,
                     com.phoneserver.app.core.SecurityCore
-                            .fingerprintLine(
-                                    BiometricLock
-                                            .hasFingerprintHardware(this),
-                                    cap)
+                            .fingerprintLine(hasFingerprint, hasFace, cap)
                             + "\n" + com.phoneserver.app.core.SecurityCore
-                            .faceLine(
-                                    BiometricLock.hasFaceHardware(this),
-                                    cap)
+                            .faceLine(hasFace, hasFingerprint, cap)
                             + "\n" + com.phoneserver.app.core.SecurityCore
                             .deviceCredentialLine(
                                     BiometricLock.isDeviceSecure(this)));
