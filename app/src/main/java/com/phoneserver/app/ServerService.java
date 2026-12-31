@@ -212,6 +212,13 @@ public class ServerService extends Service {
         send(ctx, ACTION_RESTART, true);
     }
 
+    /** v6.5.3: MPay tab start/stop updates the /__mpay/ proxy
+        target live; the shop is never restarted for MPay. */
+    public static void setMpayProxyPort(int port) {
+        HttpServerCore c = core;
+        if (c != null) c.setMpayProxyPort(port);
+    }
+
     /** Start the server if needed, then open the public tunnel. */
     public static void tunnelOn(Context ctx) {
         send(ctx, ACTION_TUNNEL_ON, true);
@@ -522,25 +529,17 @@ public class ServerService extends Service {
             }
             cfg.rewriteTemplate = siteCfg.rewriteTemplate;
             cfg.customRewrites = siteCfg.customRewrites;
-            // v6.5.0 MPay optional payment service: when the user's
-            // own MPay site runs as an extra site on its own port,
-            // proxy /__mpay/ on the main address to it so the
-            // cashier shares the shop's public URL / fixed domain.
-            for (SiteStore.Site other : store.listSites()) {
-                if (other.id.equals(site.id)) continue;
-                if (!com.phoneserver.app.core.MpayCore
-                        .looksLikeMpay(other.filesDir, other.name)) {
-                    continue;
-                }
-                int mpayPort = SiteConfig.load(
-                        store.siteDirOf(other)).sitePort;
-                if (mpayPort > 0) {
-                    cfg.mpayProxyPort = mpayPort;
-                    AppState.appendLog(this,
-                            "MPay 支付服务已挂到 /__mpay/（本机端口 "
-                            + mpayPort + "），和商城同时运行");
-                }
-                break;
+            // v6.5.3 MPay is independent: proxy /__mpay/ only
+            // while the MPay listener is actually running (started
+            // from its own tab). Starting the shop never starts
+            // MPay, and a saved MPay port alone is not "running".
+            int mpayPort = V2Manager.runningMpayPort(this);
+            if (mpayPort > 0 && !V2Manager.mpaySiteId(this)
+                    .equals(site.id)) {
+                cfg.mpayProxyPort = mpayPort;
+                AppState.appendLog(this,
+                        "MPay 正在单独运行，已挂到 /__mpay/（本机端口 "
+                        + mpayPort + "）");
             }
             // PHP runtime (bundled php-cgi as libphp.so in nativeLibraryDir).
             File phpBin = V2Manager.phpBinary(this, siteCfg.phpVersion);
@@ -748,7 +747,7 @@ public class ServerService extends Service {
         JavaManager.stop();
         stopCron();
         V2Manager.stopEngine(this);
-        V2Manager.stopExtraSites();
+        V2Manager.stopExtraSites(this); // MPay keeps its own state
         HttpServerCore c = core;
         if (c != null) {
             c.stop();
