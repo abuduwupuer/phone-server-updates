@@ -4,8 +4,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Renders nginx/lighttpd/apache configs from the bundled templates
- * (assets/engines/*.tpl) and translates engine -t errors to Chinese.
+ * Renders the nginx config from the bundled template
+ * (assets/engines/nginx.conf.tpl) and translates engine -t errors
+ * to Chinese. Apache/Lighttpd were removed (their binaries are not
+ * bundled); legacy stored values migrate to the builtin engine.
  * Pure Java/testable; process handling lives in V2Manager.
  */
 public final class EngineConfigCore {
@@ -17,18 +19,28 @@ public final class EngineConfigCore {
 
     private EngineConfigCore() { }
 
+    /** Legacy engines whose binaries are no longer bundled. */
+    public static boolean isRemovedEngine(String e) {
+        if (e == null) return false;
+        String v = e.trim().toLowerCase(Locale.ROOT);
+        return v.equals(LIGHTTPD) || v.equals(APACHE);
+    }
+
     public static String sanitizeEngine(String e) {
         if (e == null) return BUILTIN;
         String v = e.trim().toLowerCase(Locale.ROOT);
-        return (v.equals(NGINX) || v.equals(LIGHTTPD) || v.equals(APACHE))
-                ? v : BUILTIN;
+        // Only builtin + nginx ship. Apache/Lighttpd (and anything
+        // unknown) migrate to builtin instead of failing to start.
+        return v.equals(NGINX) ? v : BUILTIN;
     }
 
     public static String label(String engine) {
+        if (isRemovedEngine(engine)) {
+            return (engine.trim().equalsIgnoreCase(APACHE)
+                    ? "Apache" : "Lighttpd") + "（已移除，自动改用自研引擎）";
+        }
         switch (sanitizeEngine(engine)) {
             case NGINX: return "Nginx 1.30.9";
-            case LIGHTTPD: return "Lighttpd 1.4.85";
-            case APACHE: return "Apache 2.4.72";
             default: return "自研引擎（默认）";
         }
     }
@@ -36,8 +48,6 @@ public final class EngineConfigCore {
     public static String binaryName(String engine) {
         switch (sanitizeEngine(engine)) {
             case NGINX: return "libnginx.so";
-            case LIGHTTPD: return "liblighttpd.so";
-            case APACHE: return "libhttpd.so";
             default: return null;
         }
     }
@@ -45,8 +55,8 @@ public final class EngineConfigCore {
     /**
      * Replace template tokens. phpPorts are the resident FastCGI pool
      * ports; the template's single {{PHP_FCGI_PORT}} is expanded per
-     * engine: nginx upstream lines / lighttpd host entries / apache
-     * BalancerMembers when the template carries the marker comment
+     * engine: nginx upstream lines when the template carries the
+     * marker comment
      * "# {{PHP_POOL_EXPAND}}", otherwise the first port is used.
      */
     public static String render(String engine, String template,
@@ -74,14 +84,6 @@ public final class EngineConfigCore {
                     case NGINX:
                         sb.append("    server 127.0.0.1:").append(p)
                                 .append(";\n");
-                        break;
-                    case LIGHTTPD:
-                        sb.append("    (\"host\" => \"127.0.0.1\", \"port\" => ")
-                                .append(p).append("),\n");
-                        break;
-                    case APACHE:
-                        sb.append("    BalancerMember fcgi://127.0.0.1:")
-                                .append(p).append("\n");
                         break;
                     default:
                         break;
