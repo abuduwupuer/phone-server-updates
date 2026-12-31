@@ -176,6 +176,24 @@ public final class WebAdminCore {
         return SESSION_COOKIE + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0";
     }
 
+    /**
+     * True only for the dashboard logout form: POST /logout
+     * (query string allowed). GET must not log out, so a stray
+     * link or prefetch cannot end the session; look-alike paths
+     * such as /logoutx are not logout either. The app layer
+     * revokes the session and clears the cookie on this request
+     * (v6.5.9: the route was missing, so the button did nothing
+     * and the session stayed valid).
+     */
+    public static boolean isLogoutRequest(String method, String path) {
+        if (method == null || path == null) return false;
+        if (!"POST".equalsIgnoreCase(method.trim())) return false;
+        String p = path.trim();
+        int q = p.indexOf('?');
+        if (q >= 0) p = p.substring(0, q);
+        return "/logout".equals(p);
+    }
+
     /** True for loopback peers — the admin must refuse anything else. */
     public static boolean isLoopback(String ip) {
         if (ip == null) return false;
