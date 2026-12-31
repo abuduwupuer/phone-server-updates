@@ -860,7 +860,7 @@ public class ServerService extends Service {
             boolean changed = false;
             for (com.phoneserver.app.core.CapabilityCore.CronTask t
                     : tasks) {
-                // v6.7.4 audit #20: a task runs only inside the
+                // v6.8.0 audit #20: a task runs only inside the
                 // site it was bound to. Switching the current
                 // site used to run its script in the wrong
                 // site; unbound legacy tasks never run until
