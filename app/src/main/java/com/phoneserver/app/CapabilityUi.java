@@ -920,7 +920,7 @@ public final class CapabilityUi {
         MonitorCore.Sample now = MetricsStore.readNow(activity);
         List<String> warnings = MonitorCore.resourceWarnings(now, t);
         body(card, "预警线：内存 ≥" + t.memPct + "% · 剩余空间 <"
-                + t.storageFreeMb + "MB · 本应用 CPU ≥" + t.cpuPct
+                + t.storageFreeMb + "MB · 本应用 CPU（占整机算力）≥" + t.cpuPct
                 + "%。到线时通知+记历史（配了邮件告警会发邮件）。"
                 + "\n当前：内存 " + pct(now.memPct) + " · 剩余 "
                 + (now.storageFreeMb >= 0
@@ -929,9 +929,26 @@ public final class CapabilityUi {
                 + (warnings.isEmpty() ? "\n现在没有资源预警。"
                         : "\n预警中：\n· "
                                 + String.join("\n· ", warnings))
-                + "\nPHP 内存/上传等硬限制在站点 PHP 设置里改，"
-                + "这里不自动停网站，避免误杀正在运行的网站。");
+                + "\nCPU 是本应用进程占整机算力的比例"
+                + "（不含 PHP/数据库子进程），和工作台同一口径。"
+                + "\n超限自动保护：" + MonitorCore.limitLabel(
+                        CapabilityRunner.limitMode(activity))
+                + "。默认只提醒；选了暂停外网/停止服务器后，"
+                + "连续两次检查（约 5 分钟一次）都超限才动作，"
+                + "一次尖峰不会触发，动作后会通知你。"
+                + "\nPHP 内存/上传等硬限制在站点 PHP 设置里改。");
         action(card, "调整预警线", this::thresholdDialog);
+        action(card, "超限自动保护："
+                + MonitorCore.limitLabel(
+                        CapabilityRunner.limitMode(activity))
+                + "（点按切换）", () -> {
+            int next = (CapabilityRunner.limitMode(activity) + 1)
+                    % 3;
+            CapabilityRunner.saveLimitMode(activity, next);
+            UiKit.toast(activity, "超限自动保护："
+                    + MonitorCore.limitLabel(next));
+            rebuild();
+        });
     }
 
     private String pct(int v) {
@@ -948,7 +965,7 @@ public final class CapabilityUi {
         EditText free = input(box, "剩余空间预警线 MB");
         free.setText(String.valueOf(t.storageFreeMb));
         free.setInputType(InputType.TYPE_CLASS_NUMBER);
-        EditText cpu = input(box, "CPU 预警线 %");
+        EditText cpu = input(box, "CPU 预警线 %（占整机算力，10~100）");
         cpu.setText(String.valueOf(t.cpuPct));
         cpu.setInputType(InputType.TYPE_CLASS_NUMBER);
         new AlertDialog.Builder(activity)
@@ -964,7 +981,7 @@ public final class CapabilityUi {
                                             .toString(), 500))
                             .putInt(CapabilityRunner.PREF_CPU_WARN,
                                     parseInt(cpu.getText()
-                                            .toString(), 90))
+                                            .toString(), 80))
                             .apply();
                     UiKit.toast(activity, "预警线已保存。");
                     rebuild();
