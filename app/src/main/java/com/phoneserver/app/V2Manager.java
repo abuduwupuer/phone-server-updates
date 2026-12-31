@@ -480,17 +480,104 @@ public final class V2Manager {
             String tplName = eng.equals(EngineConfigCore.APACHE)
                     ? "httpd.conf.tpl" : eng + ".conf.tpl";
             String custom = AppState.safeString(ctx, "engineConfig_" + eng, "");
+            // v6.5.6 audit fix #2: nginx must not bypass the
+            // protections the builtin engine enforces. Resolve the
+            // same password / localhost / site settings / DB env /
+            // MPay proxy and inject them; anything nginx cannot
+            // guarantee refuses here and the caller falls back to
+            // the builtin engine (fail closed, never bare).
+            File docRoot = HttpServerCore.effectiveDocRoot(
+                    site.filesDir, siteCfg.indexFile);
             String config;
-            if (!custom.trim().isEmpty()) {
+            if (eng.equals(EngineConfigCore.NGINX)) {
+                if (siteCfg.customRewrites != null
+                        && !siteCfg.customRewrites.trim().isEmpty()) {
+                    stopEngine(ctx);
+                    return "这个站有自定义伪静态规则，Nginx 没法保证"
+                            + "和自研引擎一模一样，已改用自研引擎启动"
+                            + "（规则和访问保护都生效）。";
+                }
+                String gatePassword = AppState.password(ctx);
+                if (siteCfg.useSitePassword) {
+                    String sp = SecureStore.get(ctx,
+                            SecureStore.sitePasswordKey(site.id));
+                    if (sp.isEmpty()) {
+                        stopEngine(ctx);
+                        return "站点密码已开启但读不到保存的密码，"
+                                + "Nginx 没有启动。去「站点」页重新填"
+                                + "一次站点密码再启动。";
+                    }
+                    gatePassword = sp;
+                }
+                EngineConfigCore.Guard guard = new EngineConfigCore.Guard();
+                guard.localhostOnly = AppState.localhostOnly(ctx);
+                guard.directoryListing = AppState.directoryListing(ctx);
+                guard.indexFile = siteCfg.indexFile;
+                guard.spaMode = siteCfg.spaMode;
+                guard.custom404 = siteCfg.custom404;
+                guard.cors = siteCfg.cors;
+                guard.rewriteTemplate = siteCfg.rewriteTemplate;
+                int mpayPort = configuredMpayPort(ctx);
+                if (mpayPort > 0 && !mpaySiteId(ctx).equals(site.id)) {
+                    guard.mpayPort = mpayPort;
+                }
+                guard.phpEnv = PhpCgiCore.sanitizeEnv(DbCore.parseEnv(
+                        SecureStore.get(ctx,
+                                SecureStore.siteEnvKey(site.id))));
+                File htpasswd = new File(engBase, "conf/.htpasswd");
+                if (gatePassword != null && !gatePassword.isEmpty()) {
+                    // Builtin accepts any username; nginx needs named
+                    // users, so accept the two obvious ones.
+                    writeFile(htpasswd,
+                            EngineConfigCore.htpasswdLine("user", gatePassword)
+                            + EngineConfigCore.htpasswdLine("admin",
+                                    gatePassword));
+                    guard.htpasswdPath = htpasswd.getAbsolutePath();
+                } else if (htpasswd.isFile()) {
+                    htpasswd.delete();
+                }
+                if (!custom.trim().isEmpty() && guard.anyProtection()) {
+                    stopEngine(ctx);
+                    return "你改过 Nginx 自定义配置，同时又开了访问密码"
+                            + "/仅本机/MPay/数据库环境变量，APP 没法保证"
+                            + "自定义配置不绕过这些保护，已改用自研引擎"
+                            + "启动。恢复默认配置后 Nginx 就能带保护启动。";
+                }
+                config = EngineConfigCore.render(eng,
+                        !custom.trim().isEmpty() ? custom
+                                : readAsset(ctx, "engines/" + tplName),
+                        ctx.getFilesDir().getAbsolutePath(),
+                        docRoot.getAbsolutePath(), port, phpPorts,
+                        Math.max(64, siteCfg.phpUploadMb * 2), engineToken);
+                EngineConfigCore.GuardResult guarded =
+                        EngineConfigCore.applyNginxGuard(config, port, guard);
+                if (guarded.error != null) {
+                    stopEngine(ctx);
+                    return guarded.error + "已改用自研引擎启动。";
+                }
+                config = guarded.config;
+                AppState.appendLog(ctx, "Nginx 已带上和自研引擎相同的"
+                        + "保护："
+                        + (guard.htpasswdPath.isEmpty() ? "无访问密码"
+                                : "访问密码（用户名填 user 或 admin）")
+                        + "、" + (guard.localhostOnly ? "仅本机"
+                                : "局域网可访问")
+                        + (guard.mpayPort > 0
+                                ? "、MPay 收银台 /__mpay/" : "")
+                        + (guard.phpEnv.isEmpty() ? ""
+                                : "、数据库环境变量 "
+                                        + guard.phpEnv.size() + " 项")
+                        + "。");
+            } else if (!custom.trim().isEmpty()) {
                 config = EngineConfigCore.render(eng, custom,
                         ctx.getFilesDir().getAbsolutePath(),
-                        site.filesDir.getAbsolutePath(), port, phpPorts,
+                        docRoot.getAbsolutePath(), port, phpPorts,
                         Math.max(64, siteCfg.phpUploadMb * 2), engineToken);
             } else {
                 config = EngineConfigCore.render(eng,
                         readAsset(ctx, "engines/" + tplName),
                         ctx.getFilesDir().getAbsolutePath(),
-                        site.filesDir.getAbsolutePath(), port, phpPorts,
+                        docRoot.getAbsolutePath(), port, phpPorts,
                         Math.max(64, siteCfg.phpUploadMb * 2), engineToken);
             }
             String invalid = EngineConfigCore.validateRendered(eng, config, port);
@@ -895,6 +982,23 @@ public final class V2Manager {
     public static synchronized int runningMpayPort(Context ctx) {
         String id = mpaySiteId(ctx);
         if (id.isEmpty() || !isExtraSiteRunning(id)) return 0;
+        try {
+            SiteStore store = extraStore(ctx);
+            SiteStore.Site site = store.loadSite(id);
+            if (site == null) return 0;
+            return SiteConfig.load(store.siteDirOf(site)).sitePort;
+        } catch (Throwable e) {
+            return 0;
+        }
+    }
+
+    /** Configured MPay loopback port even while MPay is stopped.
+        v6.5.6: nginx mounts /__mpay/ on this port permanently, so
+        starting/stopping MPay from its tab works without restarting
+        the shop (a stopped MPay answers 502 on that path only). */
+    public static synchronized int configuredMpayPort(Context ctx) {
+        String id = mpaySiteId(ctx);
+        if (id.isEmpty()) return 0;
         try {
             SiteStore store = extraStore(ctx);
             SiteStore.Site site = store.loadSite(id);
