@@ -432,6 +432,401 @@ public final class HttpServerCore {
         keepAliveTl.set(Boolean.FALSE);
     }
 
+
+    /** Result of an extracted proxy branch of handleOne. */
+    private static final class ProxyOutcome {
+        final int status; final long bytes;
+        ProxyOutcome(int status, long bytes) {
+            this.status = status; this.bytes = bytes;
+        }
+    }
+
+    /** v6.6.1 multi-site Host routing, extracted in v6.8.1:
+        handleOne had grown past 255 dex registers and ART
+        rejected HttpServerCore with VerifyError (MPay start
+        flash-crash). Returns null when not routed. */
+    private ProxyOutcome tryHostRoute(String method,
+            String rawTarget, Map<String, String> headers,
+            InputStream in, OutputStream out, String remote,
+            VisitorCore.Visitor visitor) throws IOException {
+        if (headers.containsKey("x-veyr-host-route")) return null;
+        String effHost = headers.getOrDefault("host", "");
+        String xfHost = headers.getOrDefault(
+                "x-forwarded-host", "").trim();
+        if (VisitorCore.isLoopback(remote)
+                && xfHost.matches(
+                        "[A-Za-z0-9.\\-]{1,253}(:[0-9]{1,5})?")
+                && !VisitorCore.loopbackHost(xfHost)) {
+            effHost = xfHost;
+        }
+        MultiSiteCore.SiteBinding target =
+                MultiSiteCore.routeByDomain(
+                        config.hostBindings, effHost);
+        if (target == null || target.port <= 0
+                || target.port == config.port) return null;
+        StringBuilder head = new StringBuilder();
+        head.append(method).append(' ').append(rawTarget)
+                .append(" HTTP/1.1\r\n");
+        for (Map.Entry<String, String> h : headers.entrySet()) {
+            if (VisitorCore.isSpoofableHeader(h.getKey())
+                    || h.getKey().equals("x-veyr-host-route")) {
+                continue;
+            }
+            head.append(h.getKey()).append(": ")
+                    .append(h.getValue()).append("\r\n");
+        }
+        head.append("x-veyr-host-route: 1\r\n\r\n");
+        java.io.InputStream proxyIn =
+                new java.io.SequenceInputStream(
+                        new java.io.ByteArrayInputStream(
+                                head.toString().getBytes(
+                                        StandardCharsets.UTF_8)),
+                        in);
+        JavaProjectCore.ProxyOptions po =
+                new JavaProjectCore.ProxyOptions();
+        po.backendPort = target.port;
+        po.backendLabel = "网站「" + target.name + "」";
+        po.forwardedHost = effHost;
+        po.remoteIp = visitor != null
+                ? visitor.remoteAddr(remote) : remote;
+        String xfProto = headers.get("x-forwarded-proto");
+        po.scheme = xfProto != null && !xfProto.isEmpty()
+                ? xfProto : "http";
+        if (config.hostRouteConnector != null) {
+            po.connector = config.hostRouteConnector;
+        }
+        JavaProjectCore.ProxyResult pr =
+                JavaProjectCore.proxyOnce(proxyIn, out, po);
+        if (!pr.error.isEmpty()) {
+            logger.log("域名 " + effHost + " 转到网站「"
+                    + target.name + "」失败：" + pr.error);
+        }
+        bytesServed.addAndGet(pr.responseBodyBytes);
+        return new ProxyOutcome(
+                pr.status > 0 ? pr.status : 502,
+                pr.responseBodyBytes);
+    }
+
+    /** v6.5.0 /__mpay/ proxy, extracted in v6.8.1 (registers).
+        Runs after the access-password check in handleOne. */
+    private ProxyOutcome tryMpayProxy(String method,
+            String rawTarget, Map<String, String> headers,
+            InputStream in, OutputStream out, String remote,
+            VisitorCore.Visitor visitor) throws IOException {
+        String xfProto = headers.get("x-forwarded-proto");
+        MpayCore.ProxyResult pr = MpayCore.proxy(method,
+                rawTarget, headers, in, out,
+                config.mpayProxyPort,
+                visitor != null ? visitor.remoteAddr(remote)
+                        : remote,
+                xfProto != null && !xfProto.isEmpty()
+                        ? xfProto : "http",
+                config.mpayProxyConnector);
+        if (!pr.error.isEmpty()) {
+            logger.log("MPay 代理转发失败：" + pr.error);
+        }
+        bytesServed.addAndGet(pr.responseBodyBytes);
+        return new ProxyOutcome(
+                pr.status > 0 ? pr.status : 502,
+                pr.responseBodyBytes);
+    }
+
+
+    private static final class ServeResult {
+        final int status; final String path; final boolean keep;
+        ServeResult(int status, String path, boolean keep) {
+            this.status = status; this.path = path; this.keep = keep;
+        }
+    }
+
+    /** Static/PHP site serving, extracted in v6.8.1:
+        handleOne exceeded 255 dex registers (ART VerifyError,
+        MPay start flash-crash). Behaviour unchanged. */
+    private ServeResult serveSite(InputStream in, OutputStream out,
+            String remote, String method, String rawTarget,
+            Map<String, String> headers, boolean headOnly,
+            boolean keepWanted, long[] responseBytes,
+            int[] bodyBudgetHeld, VisitorCore.Visitor visitor)
+            throws IOException {
+        int status = 500;
+        String pathForLog = "-";
+        String rawPath = rawTarget;
+        String queryString = "";
+        int q = rawPath.indexOf('?');
+        if (q >= 0) {
+            queryString = rawPath.substring(q + 1);
+            rawPath = rawPath.substring(0, q);
+        }
+        int hash = rawPath.indexOf('#');
+        if (hash >= 0) rawPath = rawPath.substring(0, hash);
+        String decoded;
+        try {
+            // '+' is a literal plus in a path, not a space.
+            decoded = URLDecoder.decode(rawPath.replace("+", "%2B"), "UTF-8");
+        } catch (Exception e) {
+            decoded = rawPath;
+        }
+        if (decoded.isEmpty()) decoded = "/";
+        if (decoded.indexOf('\0') >= 0) {
+            status = 400;
+            sendHtml(out, 400, "请求格式不对", "网址里有不合法字符。", headOnly);
+            out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+        }
+        if (!decoded.startsWith("/")) decoded = "/" + decoded;
+        pathForLog = sanitizeForLog(decoded);
+
+        File root = config.rootDir.getCanonicalFile();
+        // 伪静态 rules (.htaccess / template / custom). The
+        // rewritten path goes through exactly the same canonical,
+        // dot-segment and sensitive-file checks below.
+        RewriteCore.Rules rules = rewriteRules;
+        if (rules != null && !rules.isEmpty()) {
+            final File probeRoot = root;
+            RewriteCore.FileProbe probe = new RewriteCore.FileProbe() {
+                private File resolve(String urlPath) {
+                    try {
+                        File f = new File(probeRoot, urlPath
+                                .replace('/', File.separatorChar))
+                                .getCanonicalFile();
+                        String rp = probeRoot.getPath();
+                        if (!f.getPath().equals(rp) && !f.getPath()
+                                .startsWith(rp + File.separator)) {
+                            return null;
+                        }
+                        return f;
+                    } catch (IOException e) {
+                        return null;
+                    }
+                }
+                public boolean isFile(String urlPath) {
+                    File f = resolve(urlPath);
+                    return f != null && f.isFile();
+                }
+                public boolean isDir(String urlPath) {
+                    File f = resolve(urlPath);
+                    return f != null && f.isDirectory();
+                }
+                public long fileSize(String urlPath) {
+                    File f = resolve(urlPath);
+                    return f != null && f.isFile() ? f.length() : 0;
+                }
+            };
+            RewriteCore.Result rw = RewriteCore.apply(rules, decoded,
+                    queryString, method, headers.getOrDefault("host", ""),
+                    probe);
+            if (rw.forbidden) {
+                status = 403;
+                sendHtml(out, 403, "不允许访问",
+                        "这个地址被站点的伪静态规则禁止访问。", headOnly);
+                out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+            }
+            if (rw.gone) {
+                status = 410;
+                sendHtml(out, 410, "页面已删除",
+                        "这个页面已经被站点删除了。", headOnly);
+                out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+            }
+            if (rw.redirectStatus > 0 && rw.redirectUrl != null) {
+                status = rw.redirectStatus;
+                writeHead(out, status, "text/html; charset=utf-8", 0,
+                        true, "Location: " + rw.redirectUrl);
+                out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+            }
+            if (rw.changed) {
+                decoded = rw.path;
+                queryString = rw.query;
+                pathForLog = sanitizeForLog(decoded);
+                if (!decoded.startsWith("/")) decoded = "/" + decoded;
+            }
+        }
+        File target = new File(root, decoded.replace('/', File.separatorChar))
+                .getCanonicalFile();
+        String rootPath = root.getPath();
+        if (!target.getPath().equals(rootPath)
+                && !target.getPath().startsWith(rootPath + File.separator)) {
+            status = 403;
+            sendHtml(out, 403, "不允许访问", "这个路径在站点目录外面，已被拦截。", headOnly);
+            out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+        }
+
+        // Block dotfiles / dot-directories anywhere in the path.
+        String rel = target.getPath().equals(rootPath)
+                ? "" : target.getPath().substring(rootPath.length() + 1);
+        if (hasDotSegment(rel)) {
+            status = 403;
+            sendHtml(out, 403, "不允许访问",
+                    "隐藏文件和配置文件（比如 .env、.git）默认不对外提供，这是为了保护你的密钥和源码。", headOnly);
+            out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+        }
+
+        // Directory without trailing slash: redirect so relative
+        // links in the page resolve against the right base.
+        if (target.isDirectory() && !decoded.endsWith("/")) {
+            status = 301;
+            String loc = encodePath(decoded) + "/"
+                    + (queryString.isEmpty() ? "" : "?" + queryString);
+            writeHead(out, 301, "text/html; charset=utf-8", 0, true,
+                    "Location: " + loc);
+            out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+        }
+
+        // ---- PHP routing (decided before reading any body, so a
+        // huge POST to a static file is refused without buffering) ----
+        PhpRoute phpRoute = config.phpBinary != null
+                ? resolvePhpRoute(root, target, decoded) : null;
+        if (phpRoute != null) {
+            byte[] requestBody = new byte[0];
+            boolean chunked = headers.getOrDefault("transfer-encoding", "")
+                    .toLowerCase(Locale.ROOT).contains("chunked");
+            if (headers.containsKey("content-length") || chunked) {
+                long declared = -1;
+                try {
+                    declared = Long.parseLong(
+                            headers.getOrDefault("content-length", "-1").trim());
+                } catch (NumberFormatException ignored) { }
+                long maxBody = Math.max(1, config.phpMaxBodyMb)
+                        * 1024L * 1024L;
+                if (declared > maxBody) {
+                    keepAliveTl.set(Boolean.FALSE);
+                    status = 413;
+                    sendHtml(out, 413, "提交的内容太大了",
+                            "一次提交不能超过 " + config.phpMaxBodyMb
+                            + "MB。文件太大请压缩后再上传，"
+                            + "或在「站点」页 PHP 设置里调大上传上限。", headOnly);
+                    out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+                }
+                int needMb = (int) Math.max(1,
+                        ((declared >= 0 ? declared : maxBody)
+                                + 1024 * 1024 - 1) / (1024 * 1024));
+                boolean got = false;
+                try {
+                    got = bodyBudgetMb.tryAcquire(needMb, 5, TimeUnit.SECONDS);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                }
+                if (!got) {
+                    keepAliveTl.set(Boolean.FALSE);
+                    status = 503;
+                    sendHtml(out, 503, "服务器忙",
+                            "同时上传/提交的人有点多，请等几秒再试。", headOnly);
+                    out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+                }
+                bodyBudgetHeld[0] = needMb;
+                if ("100-continue".equalsIgnoreCase(
+                        headers.getOrDefault("expect", ""))) {
+                    out.write("HTTP/1.1 100 Continue\r\n\r\n"
+                            .getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                }
+                requestBody = readBody(in, headers, maxBody);
+                if (requestBody == null) {
+                    status = 400;
+                    sendHtml(out, 400, "提交的内容不完整",
+                            "提交的数据中途断了或格式不对，请重新提交。", headOnly);
+                    out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+                }
+            }
+            keepAliveTl.set(keepWanted); // body fully consumed
+            status = runPhp(out, phpRoute, method, rawTarget, queryString,
+                    headers, requestBody, remote, headOnly,
+                    responseBytes, visitor);
+            out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+        }
+        if (!method.equals("GET") && !method.equals("HEAD")) {
+            keepAliveTl.set(Boolean.FALSE);
+            status = 405;
+            sendHtml(out, 405, "暂时不支持这种操作",
+                    "这个地址是静态文件，只支持打开页面。表单提交、登录等功能需要提交到 PHP 页面地址。",
+                    false);
+            out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+        }
+
+        if (target.isDirectory()) {
+            // PHP directory index was already routed above; here we
+            // only serve static index files, each canonical-checked
+            // so a symlinked index cannot escape the site root.
+            File index = null;
+            if (config.indexFile != null && !config.indexFile.trim().isEmpty()) {
+                index = safeSiteFile(root, new File(target,
+                        config.indexFile.trim()));
+            }
+            if (index == null) index = safeSiteFile(root, new File(target, "index.html"));
+            if (index == null) index = safeSiteFile(root, new File(target, "index.htm"));
+            if (index != null) {
+                String idxName = index.getName().toLowerCase(Locale.ROOT);
+                if (idxName.endsWith(".php") || idxName.endsWith(".phtml")) {
+                    status = 501;
+                    sendPhpNotSupported(out, headOnly);
+                    out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+                }
+                if (isSensitiveFile(idxName)) {
+                    status = 403;
+                    sendHtml(out, 403, "不允许访问",
+                            "首页文件设置成了敏感文件，已拦截。", headOnly);
+                    out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+                }
+                target = index;
+            } else if (safeSiteFile(root, new File(target, "index.php")) != null) {
+                status = 501;
+                sendPhpNotSupported(out, headOnly);
+                out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+            } else if (config.directoryListing) {
+                status = 200;
+                sendListing(out, target, decoded, headOnly);
+                out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+            } else {
+                status = 403;
+                sendHtml(out, 403, "这个目录没有首页",
+                        "目录里没有 index.html，所以打不开。可以在 APP 设置里打开“目录列表”，或者检查源码里是不是缺了首页文件。", headOnly);
+                out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+            }
+        }
+
+        if (!target.isFile()) {
+            if (config.spaMode && !looksLikeAsset(decoded)) {
+                File spaIndex = spaIndexFile(root);
+                if (spaIndex != null) {
+                    status = sendFile(out, spaIndex, headers, headOnly, 200);
+                    out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+                }
+            }
+            status = 404;
+            String c404Name = (config.custom404 == null
+                    || config.custom404.trim().isEmpty())
+                    ? "404.html" : config.custom404.trim();
+            File custom404 = safeSiteFile(root, new File(root, c404Name));
+            if (custom404 == null) {
+                custom404 = safeSiteFile(root, new File(root, "404.html"));
+            }
+            if (custom404 != null && !decoded.equals("/" + c404Name)
+                    && !isSensitiveFile(custom404.getName().toLowerCase(Locale.ROOT))
+                    && !custom404.getName().toLowerCase(Locale.ROOT).endsWith(".php")) {
+                status = sendFile(out, custom404, headers, headOnly, 404);
+            } else {
+                sendHtml(out, 404, "页面不存在（404）",
+                        "你要找的页面不在这个站点里。检查一下网址有没有写错，或者源码里是不是少了这个文件。", headOnly);
+            }
+            out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+        }
+
+        String nameLower = target.getName().toLowerCase(Locale.ROOT);
+        if (nameLower.endsWith(".php") || nameLower.endsWith(".phtml")) {
+            status = 501;
+            sendPhpNotSupported(out, headOnly);
+            out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+        }
+        if (isSensitiveFile(nameLower)) {
+            status = 403;
+            sendHtml(out, 403, "不允许访问",
+                    "这类文件（配置、数据库、备份等）默认不对外提供，这是为了保护你的数据。", headOnly);
+            out.flush(); return new ServeResult(status, pathForLog, keepAliveTl.get());
+        }
+
+        status = sendFile(out, target, headers, headOnly, 200);
+        out.flush();
+        return new ServeResult(status, pathForLog, keepAliveTl.get());
+    }
+
     private boolean handleOne(InputStream in, OutputStream out, String remote) {
         long t0 = System.currentTimeMillis();
         int status = 500;
@@ -570,83 +965,19 @@ public final class HttpServerCore {
             boolean keepWanted = keepAliveTl.get();
             if (hasBody) keepAliveTl.set(Boolean.FALSE);
 
-            // v6.6.1 audit fix #7: multi-site domain binding now
-            // really routes by Host. Before this, siteDomain was
-            // only conflict-checked: the bound domain arriving on
-            // the main port served the main site, and any Host on
-            // an extra port served that extra site. Now every
-            // listener shares one binding table; a bound domain
-            // is proxied to its own site's port whichever listener
-            // received it (main, extra, tunnel-forwarded fixed
-            // domain via X-Forwarded-Host). Routing happens
-            // BEFORE this listener's access password so the
-            // target site's own protection applies, not the
-            // receiving site's. Unmatched hosts (LAN IP,
-            // localhost, random tunnel host) serve locally.
-            if (!headers.containsKey("x-veyr-host-route")) {
-                String effHost = headers.getOrDefault("host", "");
-                String xfHost = headers.getOrDefault(
-                        "x-forwarded-host", "").trim();
-                if (VisitorCore.isLoopback(remote)
-                        && xfHost.matches(
-                                "[A-Za-z0-9.\\-]{1,253}(:[0-9]{1,5})?")
-                        && !VisitorCore.loopbackHost(xfHost)) {
-                    effHost = xfHost;
-                }
-                MultiSiteCore.SiteBinding target =
-                        MultiSiteCore.routeByDomain(
-                                config.hostBindings, effHost);
-                if (target != null && target.port > 0
-                        && target.port != config.port) {
-                    hostRouted[0] = true;
-                    StringBuilder head = new StringBuilder();
-                    head.append(method).append(' ').append(rawTarget)
-                            .append(" HTTP/1.1\r\n");
-                    for (Map.Entry<String, String> h
-                            : headers.entrySet()) {
-                        if (VisitorCore.isSpoofableHeader(h.getKey())
-                                || h.getKey().equals(
-                                        "x-veyr-host-route")) {
-                            continue;
-                        }
-                        head.append(h.getKey()).append(": ")
-                                .append(h.getValue()).append("\r\n");
-                    }
-                    head.append("x-veyr-host-route: 1\r\n\r\n");
-                    java.io.InputStream proxyIn =
-                            new java.io.SequenceInputStream(
-                                    new java.io.ByteArrayInputStream(
-                                            head.toString().getBytes(
-                                                    StandardCharsets
-                                                            .UTF_8)),
-                                    in);
-                    JavaProjectCore.ProxyOptions po =
-                            new JavaProjectCore.ProxyOptions();
-                    po.backendPort = target.port;
-                    po.backendLabel = "网站「" + target.name + "」";
-                    po.forwardedHost = effHost;
-                    po.remoteIp = visitor != null
-                            ? visitor.remoteAddr(remote) : remote;
-                    String xfProto = headers.get("x-forwarded-proto");
-                    po.scheme = xfProto != null && !xfProto.isEmpty()
-                            ? xfProto : "http";
-                    if (config.hostRouteConnector != null) {
-                        po.connector = config.hostRouteConnector;
-                    }
-                    JavaProjectCore.ProxyResult pr =
-                            JavaProjectCore.proxyOnce(proxyIn, out, po);
-                    if (!pr.error.isEmpty()) {
-                        logger.log("域名 " + effHost + " 转到网站「"
-                                + target.name + "」失败：" + pr.error);
-                    }
-                    status = pr.status > 0 ? pr.status : 502;
-                    responseBytes[0] = pr.responseBodyBytes;
-                    bytesServed.addAndGet(pr.responseBodyBytes);
-                    pathForLog = sanitizeForLog(rawTarget);
-                    out.flush();
-                    keepAliveTl.set(Boolean.FALSE);
-                    return false;
-                }
+            // v6.8.1: host routing extracted to tryHostRoute()
+            // (handleOne exceeded the 255-register dex limit,
+            // ART VerifyError on MPay start).
+            ProxyOutcome routed = tryHostRoute(method, rawTarget,
+                    headers, in, out, remote, visitor);
+            if (routed != null) {
+                hostRouted[0] = true;
+                status = routed.status;
+                responseBytes[0] = routed.bytes;
+                pathForLog = sanitizeForLog(rawTarget);
+                out.flush();
+                keepAliveTl.set(Boolean.FALSE);
+                return false;
             }
 
             if (method.equals("OPTIONS") && config.cors) {
@@ -697,27 +1028,13 @@ public final class HttpServerCore {
                 }
             }
 
-            // v6.5.0 MPay payment service under /__mpay/: forwarded
-            // to the MPay extra site on its own loopback port, after
-            // the access-password check above so enabling a site
-            // password also protects the MPay admin/install pages.
+            // v6.5.0 MPay proxy; v6.8.1 extracted (registers).
             if (config.mpayProxyPort > 0
                     && MpayCore.isProxyPath(rawTarget)) {
-                String xfProto = headers.get("x-forwarded-proto");
-                MpayCore.ProxyResult pr = MpayCore.proxy(method,
-                        rawTarget, headers, in, out,
-                        config.mpayProxyPort,
-                        visitor != null ? visitor.remoteAddr(remote)
-                                : remote,
-                        xfProto != null && !xfProto.isEmpty()
-                                ? xfProto : "http",
-                        config.mpayProxyConnector);
-                if (!pr.error.isEmpty()) {
-                    logger.log("MPay 代理转发失败：" + pr.error);
-                }
-                status = pr.status > 0 ? pr.status : 502;
-                responseBytes[0] = pr.responseBodyBytes;
-                bytesServed.addAndGet(pr.responseBodyBytes);
+                ProxyOutcome pr = tryMpayProxy(method, rawTarget,
+                        headers, in, out, remote, visitor);
+                status = pr.status;
+                responseBytes[0] = pr.bytes;
                 pathForLog = sanitizeForLog(rawTarget);
                 out.flush();
                 keepAliveTl.set(Boolean.FALSE);
@@ -814,280 +1131,12 @@ public final class HttpServerCore {
                 return false;
             }
 
-            String rawPath = rawTarget;
-            String queryString = "";
-            int q = rawPath.indexOf('?');
-            if (q >= 0) {
-                queryString = rawPath.substring(q + 1);
-                rawPath = rawPath.substring(0, q);
-            }
-            int hash = rawPath.indexOf('#');
-            if (hash >= 0) rawPath = rawPath.substring(0, hash);
-            String decoded;
-            try {
-                // '+' is a literal plus in a path, not a space.
-                decoded = URLDecoder.decode(rawPath.replace("+", "%2B"), "UTF-8");
-            } catch (Exception e) {
-                decoded = rawPath;
-            }
-            if (decoded.isEmpty()) decoded = "/";
-            if (decoded.indexOf('\0') >= 0) {
-                status = 400;
-                sendHtml(out, 400, "请求格式不对", "网址里有不合法字符。", headOnly);
-                out.flush(); return keepAliveTl.get();
-            }
-            if (!decoded.startsWith("/")) decoded = "/" + decoded;
-            pathForLog = sanitizeForLog(decoded);
-
-            File root = config.rootDir.getCanonicalFile();
-            // 伪静态 rules (.htaccess / template / custom). The
-            // rewritten path goes through exactly the same canonical,
-            // dot-segment and sensitive-file checks below.
-            RewriteCore.Rules rules = rewriteRules;
-            if (rules != null && !rules.isEmpty()) {
-                final File probeRoot = root;
-                RewriteCore.FileProbe probe = new RewriteCore.FileProbe() {
-                    private File resolve(String urlPath) {
-                        try {
-                            File f = new File(probeRoot, urlPath
-                                    .replace('/', File.separatorChar))
-                                    .getCanonicalFile();
-                            String rp = probeRoot.getPath();
-                            if (!f.getPath().equals(rp) && !f.getPath()
-                                    .startsWith(rp + File.separator)) {
-                                return null;
-                            }
-                            return f;
-                        } catch (IOException e) {
-                            return null;
-                        }
-                    }
-                    public boolean isFile(String urlPath) {
-                        File f = resolve(urlPath);
-                        return f != null && f.isFile();
-                    }
-                    public boolean isDir(String urlPath) {
-                        File f = resolve(urlPath);
-                        return f != null && f.isDirectory();
-                    }
-                    public long fileSize(String urlPath) {
-                        File f = resolve(urlPath);
-                        return f != null && f.isFile() ? f.length() : 0;
-                    }
-                };
-                RewriteCore.Result rw = RewriteCore.apply(rules, decoded,
-                        queryString, method, headers.getOrDefault("host", ""),
-                        probe);
-                if (rw.forbidden) {
-                    status = 403;
-                    sendHtml(out, 403, "不允许访问",
-                            "这个地址被站点的伪静态规则禁止访问。", headOnly);
-                    out.flush(); return keepAliveTl.get();
-                }
-                if (rw.gone) {
-                    status = 410;
-                    sendHtml(out, 410, "页面已删除",
-                            "这个页面已经被站点删除了。", headOnly);
-                    out.flush(); return keepAliveTl.get();
-                }
-                if (rw.redirectStatus > 0 && rw.redirectUrl != null) {
-                    status = rw.redirectStatus;
-                    writeHead(out, status, "text/html; charset=utf-8", 0,
-                            true, "Location: " + rw.redirectUrl);
-                    out.flush(); return keepAliveTl.get();
-                }
-                if (rw.changed) {
-                    decoded = rw.path;
-                    queryString = rw.query;
-                    pathForLog = sanitizeForLog(decoded);
-                    if (!decoded.startsWith("/")) decoded = "/" + decoded;
-                }
-            }
-            File target = new File(root, decoded.replace('/', File.separatorChar))
-                    .getCanonicalFile();
-            String rootPath = root.getPath();
-            if (!target.getPath().equals(rootPath)
-                    && !target.getPath().startsWith(rootPath + File.separator)) {
-                status = 403;
-                sendHtml(out, 403, "不允许访问", "这个路径在站点目录外面，已被拦截。", headOnly);
-                out.flush(); return keepAliveTl.get();
-            }
-
-            // Block dotfiles / dot-directories anywhere in the path.
-            String rel = target.getPath().equals(rootPath)
-                    ? "" : target.getPath().substring(rootPath.length() + 1);
-            if (hasDotSegment(rel)) {
-                status = 403;
-                sendHtml(out, 403, "不允许访问",
-                        "隐藏文件和配置文件（比如 .env、.git）默认不对外提供，这是为了保护你的密钥和源码。", headOnly);
-                out.flush(); return keepAliveTl.get();
-            }
-
-            // Directory without trailing slash: redirect so relative
-            // links in the page resolve against the right base.
-            if (target.isDirectory() && !decoded.endsWith("/")) {
-                status = 301;
-                String loc = encodePath(decoded) + "/"
-                        + (queryString.isEmpty() ? "" : "?" + queryString);
-                writeHead(out, 301, "text/html; charset=utf-8", 0, true,
-                        "Location: " + loc);
-                out.flush(); return keepAliveTl.get();
-            }
-
-            // ---- PHP routing (decided before reading any body, so a
-            // huge POST to a static file is refused without buffering) ----
-            PhpRoute phpRoute = config.phpBinary != null
-                    ? resolvePhpRoute(root, target, decoded) : null;
-            if (phpRoute != null) {
-                byte[] requestBody = new byte[0];
-                boolean chunked = headers.getOrDefault("transfer-encoding", "")
-                        .toLowerCase(Locale.ROOT).contains("chunked");
-                if (headers.containsKey("content-length") || chunked) {
-                    long declared = -1;
-                    try {
-                        declared = Long.parseLong(
-                                headers.getOrDefault("content-length", "-1").trim());
-                    } catch (NumberFormatException ignored) { }
-                    long maxBody = Math.max(1, config.phpMaxBodyMb)
-                            * 1024L * 1024L;
-                    if (declared > maxBody) {
-                        keepAliveTl.set(Boolean.FALSE);
-                        status = 413;
-                        sendHtml(out, 413, "提交的内容太大了",
-                                "一次提交不能超过 " + config.phpMaxBodyMb
-                                + "MB。文件太大请压缩后再上传，"
-                                + "或在「站点」页 PHP 设置里调大上传上限。", headOnly);
-                        out.flush(); return keepAliveTl.get();
-                    }
-                    int needMb = (int) Math.max(1,
-                            ((declared >= 0 ? declared : maxBody)
-                                    + 1024 * 1024 - 1) / (1024 * 1024));
-                    boolean got = false;
-                    try {
-                        got = bodyBudgetMb.tryAcquire(needMb, 5, TimeUnit.SECONDS);
-                    } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                    }
-                    if (!got) {
-                        keepAliveTl.set(Boolean.FALSE);
-                        status = 503;
-                        sendHtml(out, 503, "服务器忙",
-                                "同时上传/提交的人有点多，请等几秒再试。", headOnly);
-                        out.flush(); return keepAliveTl.get();
-                    }
-                    bodyBudgetHeld[0] = needMb;
-                    if ("100-continue".equalsIgnoreCase(
-                            headers.getOrDefault("expect", ""))) {
-                        out.write("HTTP/1.1 100 Continue\r\n\r\n"
-                                .getBytes(StandardCharsets.UTF_8));
-                        out.flush();
-                    }
-                    requestBody = readBody(in, headers, maxBody);
-                    if (requestBody == null) {
-                        status = 400;
-                        sendHtml(out, 400, "提交的内容不完整",
-                                "提交的数据中途断了或格式不对，请重新提交。", headOnly);
-                        out.flush(); return keepAliveTl.get();
-                    }
-                }
-                keepAliveTl.set(keepWanted); // body fully consumed
-                status = runPhp(out, phpRoute, method, rawTarget, queryString,
-                        headers, requestBody, remote, headOnly,
-                        responseBytes, visitor);
-                out.flush(); return keepAliveTl.get();
-            }
-            if (!method.equals("GET") && !method.equals("HEAD")) {
-                keepAliveTl.set(Boolean.FALSE);
-                status = 405;
-                sendHtml(out, 405, "暂时不支持这种操作",
-                        "这个地址是静态文件，只支持打开页面。表单提交、登录等功能需要提交到 PHP 页面地址。",
-                        false);
-                out.flush(); return keepAliveTl.get();
-            }
-
-            if (target.isDirectory()) {
-                // PHP directory index was already routed above; here we
-                // only serve static index files, each canonical-checked
-                // so a symlinked index cannot escape the site root.
-                File index = null;
-                if (config.indexFile != null && !config.indexFile.trim().isEmpty()) {
-                    index = safeSiteFile(root, new File(target,
-                            config.indexFile.trim()));
-                }
-                if (index == null) index = safeSiteFile(root, new File(target, "index.html"));
-                if (index == null) index = safeSiteFile(root, new File(target, "index.htm"));
-                if (index != null) {
-                    String idxName = index.getName().toLowerCase(Locale.ROOT);
-                    if (idxName.endsWith(".php") || idxName.endsWith(".phtml")) {
-                        status = 501;
-                        sendPhpNotSupported(out, headOnly);
-                        out.flush(); return keepAliveTl.get();
-                    }
-                    if (isSensitiveFile(idxName)) {
-                        status = 403;
-                        sendHtml(out, 403, "不允许访问",
-                                "首页文件设置成了敏感文件，已拦截。", headOnly);
-                        out.flush(); return keepAliveTl.get();
-                    }
-                    target = index;
-                } else if (safeSiteFile(root, new File(target, "index.php")) != null) {
-                    status = 501;
-                    sendPhpNotSupported(out, headOnly);
-                    out.flush(); return keepAliveTl.get();
-                } else if (config.directoryListing) {
-                    status = 200;
-                    sendListing(out, target, decoded, headOnly);
-                    out.flush(); return keepAliveTl.get();
-                } else {
-                    status = 403;
-                    sendHtml(out, 403, "这个目录没有首页",
-                            "目录里没有 index.html，所以打不开。可以在 APP 设置里打开“目录列表”，或者检查源码里是不是缺了首页文件。", headOnly);
-                    out.flush(); return keepAliveTl.get();
-                }
-            }
-
-            if (!target.isFile()) {
-                if (config.spaMode && !looksLikeAsset(decoded)) {
-                    File spaIndex = spaIndexFile(root);
-                    if (spaIndex != null) {
-                        status = sendFile(out, spaIndex, headers, headOnly, 200);
-                        out.flush(); return keepAliveTl.get();
-                    }
-                }
-                status = 404;
-                String c404Name = (config.custom404 == null
-                        || config.custom404.trim().isEmpty())
-                        ? "404.html" : config.custom404.trim();
-                File custom404 = safeSiteFile(root, new File(root, c404Name));
-                if (custom404 == null) {
-                    custom404 = safeSiteFile(root, new File(root, "404.html"));
-                }
-                if (custom404 != null && !decoded.equals("/" + c404Name)
-                        && !isSensitiveFile(custom404.getName().toLowerCase(Locale.ROOT))
-                        && !custom404.getName().toLowerCase(Locale.ROOT).endsWith(".php")) {
-                    status = sendFile(out, custom404, headers, headOnly, 404);
-                } else {
-                    sendHtml(out, 404, "页面不存在（404）",
-                            "你要找的页面不在这个站点里。检查一下网址有没有写错，或者源码里是不是少了这个文件。", headOnly);
-                }
-                out.flush(); return keepAliveTl.get();
-            }
-
-            String nameLower = target.getName().toLowerCase(Locale.ROOT);
-            if (nameLower.endsWith(".php") || nameLower.endsWith(".phtml")) {
-                status = 501;
-                sendPhpNotSupported(out, headOnly);
-                out.flush(); return keepAliveTl.get();
-            }
-            if (isSensitiveFile(nameLower)) {
-                status = 403;
-                sendHtml(out, 403, "不允许访问",
-                        "这类文件（配置、数据库、备份等）默认不对外提供，这是为了保护你的数据。", headOnly);
-                out.flush(); return keepAliveTl.get();
-            }
-
-            status = sendFile(out, target, headers, headOnly, 200);
-            out.flush();
+            ServeResult served = serveSite(in, out, remote, method,
+                    rawTarget, headers, headOnly, keepWanted,
+                    responseBytes, bodyBudgetHeld, visitor);
+            status = served.status;
+            pathForLog = served.path;
+            return served.keep;
         } catch (HeaderTooLongException e) {
             status = 431;
             try {
