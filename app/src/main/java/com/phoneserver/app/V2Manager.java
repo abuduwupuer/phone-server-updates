@@ -854,100 +854,212 @@ public final class V2Manager {
     }
 
     // ---- Multi-site extra listeners -------------------------------------------
+    //
+    // v6.5.3: MPay is independent. The shop (main server) starting
+    // or stopping restarts/stops the OTHER extra sites only; the
+    // MPay listener is started and stopped solely from its own
+    // bottom tab. A running MPay therefore survives shop restarts,
+    // and starting the shop never brings MPay up with it.
 
     private static final Map<String, HttpServerCore> extraServers =
             new LinkedHashMap<>();
 
+    private static SiteStore extraStore(Context ctx) {
+        return new SiteStore(ctx.getFilesDir(),
+                AppState.phpRuntimeAvailable(ctx),
+                AppState.javaRuntimeAvailable(ctx));
+    }
+
+    /** The user's MPay site id, or "" when none is deployed. */
+    public static synchronized String mpaySiteId(Context ctx) {
+        try {
+            for (SiteStore.Site site : extraStore(ctx).listSites()) {
+                if (com.phoneserver.app.core.MpayCore
+                        .looksLikeMpay(site.filesDir, site.name)) {
+                    return site.id;
+                }
+            }
+        } catch (Throwable ignored) { }
+        return "";
+    }
+
+    public static synchronized boolean isExtraSiteRunning(
+            String siteId) {
+        HttpServerCore s = siteId == null
+                ? null : extraServers.get(siteId);
+        return s != null && s.isRunning();
+    }
+
+    /** Loopback port of a RUNNING MPay listener, else 0. A saved
+        port alone never counts as running. */
+    public static synchronized int runningMpayPort(Context ctx) {
+        String id = mpaySiteId(ctx);
+        if (id.isEmpty() || !isExtraSiteRunning(id)) return 0;
+        try {
+            SiteStore store = extraStore(ctx);
+            SiteStore.Site site = store.loadSite(id);
+            if (site == null) return 0;
+            return SiteConfig.load(store.siteDirOf(site)).sitePort;
+        } catch (Throwable e) {
+            return 0;
+        }
+    }
+
+    private static HttpServerCore startOneExtra(Context ctx,
+            SiteStore store, SiteStore.Site site,
+            SiteConfig siteCfg) throws Exception {
+        HttpServerCore.Config cfg = new HttpServerCore.Config();
+        cfg.visitObserver = VisitStats.observer(ctx);
+        cfg.visitorSecret = FreeDomainSync.visitorSecret(ctx);
+        cfg.rootDir = site.filesDir;
+        cfg.port = siteCfg.sitePort;
+        cfg.localhostOnly = AppState.localhostOnly(ctx);
+        cfg.siteName = site.name;
+        cfg.indexFile = siteCfg.indexFile;
+        cfg.spaMode = siteCfg.spaMode;
+        cfg.custom404 = siteCfg.custom404;
+        cfg.cors = siteCfg.cors;
+        cfg.rewriteTemplate = siteCfg.rewriteTemplate;
+        cfg.customRewrites = siteCfg.customRewrites;
+        File phpBin = phpBinary(ctx, siteCfg.phpVersion);
+        if (phpBin != null && phpBin.isFile()) {
+            cfg.phpBinary = phpBin;
+            cfg.phpDataDir = site.dataDir;
+            File ini = new File(store.siteDirOf(site), "php.ini");
+            PhpCgiCore.Options opt = PhpCgiCore.Options
+                    .fromSiteConfig(siteCfg, AppState.phpDebug(ctx));
+            PhpVersionCore.Version ver =
+                    PhpVersionCore.byId(siteCfg.phpVersion);
+            if (ver.opcache != null) {
+                File oc = nativeBin(ctx, ver.opcache);
+                if (oc != null && oc.isFile()) {
+                    opt.opcachePath = oc.getAbsolutePath();
+                }
+            }
+            applyMailAndDb(ctx, opt);
+            PhpCgiCore.writePhpIni(ini, site.filesDir, site.dataDir, opt);
+            cfg.phpIni = ini;
+            cfg.phpEnv = DbCore.parseEnv(SecureStore.get(ctx,
+                    SecureStore.siteEnvKey(site.id)));
+            cfg.phpFallback = "PHP".equals(site.type)
+                    || new File(site.filesDir, "index.php").isFile();
+            cfg.phpPoolSize = siteCfg.phpPool ? 2 : 0;
+        }
+        HttpServerCore server = new HttpServerCore(cfg,
+                line -> AppState.appendLog(ctx, line));
+        server.start();
+        return server;
+    }
+
     /**
-     * Start extra listeners for sites that have their own port set
-     * (SiteConfig.sitePort), each with its own PHP version. Host/domain
-     * bindings are validated with MultiSiteCore conflict detection.
+     * (Re)start extra listeners for sites with their own port,
+     * EXCEPT MPay: starting the shop must not start MPay, and a
+     * running MPay is left untouched. Host/domain bindings are
+     * validated with MultiSiteCore conflict detection (a running
+     * MPay port still counts for conflicts).
      */
     public static synchronized String startExtraSites(Context ctx) {
-        stopExtraSites();
+        String mpayId = mpaySiteId(ctx);
+        stopExtraSitesExcept(mpayId);
         try {
-            SiteStore store = new SiteStore(ctx.getFilesDir(),
-                    AppState.phpRuntimeAvailable(ctx),
-                    AppState.javaRuntimeAvailable(ctx));
+            SiteStore store = extraStore(ctx);
             List<MultiSiteCore.SiteBinding> bindings = new ArrayList<>();
             Map<String, SiteStore.Site> byId = new LinkedHashMap<>();
             for (SiteStore.Site site : store.listSites()) {
                 SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
                 if (cfg.sitePort <= 0) continue;
+                boolean isMpay = site.id.equals(mpayId);
+                if (isMpay && !isExtraSiteRunning(site.id)) {
+                    continue; // MPay starts only from its own tab
+                }
                 MultiSiteCore.SiteBinding b = new MultiSiteCore.SiteBinding(
                         site.id, site.name, cfg.sitePort,
                         cfg.siteDomain.isEmpty()
                                 ? new String[0] : new String[]{cfg.siteDomain});
                 b.rootPath = site.filesDir.getAbsolutePath();
                 bindings.add(b);
-                byId.put(site.id, site);
+                if (!isMpay) byId.put(site.id, site);
             }
-            if (bindings.isEmpty()) return null;
+            if (byId.isEmpty()) return null;
             List<String> conflicts = MultiSiteCore.findConflicts(bindings);
             if (!conflicts.isEmpty()) {
                 return "多站点配置有冲突：" + String.join("；", conflicts);
             }
             StringBuilder started = new StringBuilder();
-            for (MultiSiteCore.SiteBinding b : bindings) {
-                SiteStore.Site site = byId.get(b.id);
-                SiteConfig siteCfg = SiteConfig.load(store.siteDirOf(site));
-                HttpServerCore.Config cfg = new HttpServerCore.Config();
-                cfg.visitObserver = VisitStats.observer(ctx);
-                cfg.visitorSecret = FreeDomainSync.visitorSecret(ctx);
-                cfg.rootDir = site.filesDir;
-                cfg.port = b.port;
-                cfg.localhostOnly = AppState.localhostOnly(ctx);
-                cfg.siteName = site.name;
-                cfg.indexFile = siteCfg.indexFile;
-                cfg.spaMode = siteCfg.spaMode;
-                cfg.custom404 = siteCfg.custom404;
-                cfg.cors = siteCfg.cors;
-                cfg.rewriteTemplate = siteCfg.rewriteTemplate;
-                cfg.customRewrites = siteCfg.customRewrites;
-                File phpBin = phpBinary(ctx, siteCfg.phpVersion);
-                if (phpBin != null && phpBin.isFile()) {
-                    cfg.phpBinary = phpBin;
-                    cfg.phpDataDir = site.dataDir;
-                    File ini = new File(store.siteDirOf(site), "php.ini");
-                    PhpCgiCore.Options opt = PhpCgiCore.Options
-                            .fromSiteConfig(siteCfg, AppState.phpDebug(ctx));
-                    PhpVersionCore.Version ver =
-                            PhpVersionCore.byId(siteCfg.phpVersion);
-                    if (ver.opcache != null) {
-                        File oc = nativeBin(ctx, ver.opcache);
-                        if (oc != null && oc.isFile()) {
-                            opt.opcachePath = oc.getAbsolutePath();
-                        }
-                    }
-                    applyMailAndDb(ctx, opt);
-                    PhpCgiCore.writePhpIni(ini, site.filesDir, site.dataDir, opt);
-                    cfg.phpIni = ini;
-                    cfg.phpEnv = DbCore.parseEnv(SecureStore.get(ctx,
-                            SecureStore.siteEnvKey(site.id)));
-                    cfg.phpFallback = "PHP".equals(site.type)
-                            || new File(site.filesDir, "index.php").isFile();
-                    cfg.phpPoolSize = siteCfg.phpPool ? 2 : 0;
-                }
-                HttpServerCore server = new HttpServerCore(cfg,
-                        line -> AppState.appendLog(ctx, line));
-                server.start();
-                extraServers.put(site.id, server);
-                started.append(site.name).append(" :").append(b.port)
-                        .append("；");
+            for (SiteStore.Site site : byId.values()) {
+                SiteConfig siteCfg =
+                        SiteConfig.load(store.siteDirOf(site));
+                extraServers.put(site.id,
+                        startOneExtra(ctx, store, site, siteCfg));
+                started.append(site.name).append(" :")
+                        .append(siteCfg.sitePort).append("；");
             }
             AppState.appendLog(ctx, "多站点已启动：" + started);
             return null;
         } catch (Exception e) {
-            stopExtraSites();
+            stopExtraSitesExcept(mpayId);
             return ErrorCore.plain("多站点启动失败", e);
         }
     }
 
-    public static synchronized void stopExtraSites() {
-        for (HttpServerCore s : extraServers.values()) {
+    /** Start ONLY the MPay listener (its own tab button). Other
+        extra sites and the shop are not restarted. */
+    public static synchronized String startMpaySite(Context ctx) {
+        String mpayId = mpaySiteId(ctx);
+        if (mpayId.isEmpty()) return "还没找到 MPay 网站。";
+        if (isExtraSiteRunning(mpayId)) return null;
+        try {
+            SiteStore store = extraStore(ctx);
+            SiteStore.Site site = store.loadSite(mpayId);
+            if (site == null) return "还没找到 MPay 网站。";
+            SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
+            if (cfg.sitePort <= 0) return "MPay 还没配好启动端口。";
+            for (SiteStore.Site other : store.listSites()) {
+                if (other.id.equals(mpayId)) continue;
+                if (!isExtraSiteRunning(other.id)) continue;
+                int port = SiteConfig.load(
+                        store.siteDirOf(other)).sitePort;
+                if (port == cfg.sitePort) {
+                    return "端口 " + cfg.sitePort + " 已被网站「"
+                            + other.name + "」占用，MPay 没启动。";
+                }
+            }
+            stopExtraSite(mpayId);
+            extraServers.put(mpayId,
+                    startOneExtra(ctx, store, site, cfg));
+            AppState.appendLog(ctx, "MPay 已单独启动（本机端口 "
+                    + cfg.sitePort + "），不跟商城一起启停");
+            return null;
+        } catch (Exception e) {
+            stopExtraSite(mpayId);
+            return ErrorCore.plain("MPay 启动失败", e);
+        }
+    }
+
+    /** Stop ONLY one extra listener (MPay tab stop button). */
+    public static synchronized void stopExtraSite(String siteId) {
+        if (siteId == null) return;
+        HttpServerCore s = extraServers.remove(siteId);
+        if (s != null) {
             try { s.stop(); } catch (Exception ignored) { }
         }
-        extraServers.clear();
+    }
+
+    private static void stopExtraSitesExcept(String keepId) {
+        java.util.Iterator<Map.Entry<String, HttpServerCore>> it =
+                extraServers.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, HttpServerCore> e = it.next();
+            if (e.getKey().equals(keepId)) continue;
+            try { e.getValue().stop(); } catch (Exception ignored) { }
+            it.remove();
+        }
+    }
+
+    /** Stop extra sites except MPay (shop stop / multi-site tool):
+        MPay keeps whatever state its own tab left it in. */
+    public static synchronized void stopExtraSites(Context ctx) {
+        stopExtraSitesExcept(mpaySiteId(ctx));
     }
 
     public static synchronized int extraSiteCount() {
