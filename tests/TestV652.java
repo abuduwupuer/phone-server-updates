@@ -33,9 +33,9 @@ public class TestV652 {
     public static void main(String[] args) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
         check("version 6.6.3/130",
-                manifest.contains("android:versionName=\"6.6.9\"")
+                manifest.contains("android:versionName=\"6.7.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"137\""));
+                                "android:versionCode=\"138\""));
 
         String main = read("app/src/main/java/com/phoneserver/app/"
                 + "MainActivity.java");
