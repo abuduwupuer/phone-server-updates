@@ -41,6 +41,7 @@ public final class SiteConfig {
     public String javaMirror = "aliyun"; // official/aliyun/tencent/huawei
     public String javaBuildArgs = "";    // extra Maven/Gradle args
     public String javaJvmArgs = "";      // extra JVM args
+    public String adaptMode = ""; // v6.8 auto/manual/empty=未选
 
     public static File configFile(File siteDir) {
         return new File(siteDir, "site-config.properties");
@@ -93,7 +94,7 @@ public final class SiteConfig {
                 clampInt(p.getProperty("cronIntervalMin"), 0, 0, 7 * 24 * 60));
         c.phpVersion = PhpVersionCore.sanitize(p.getProperty("phpVersion", PhpVersionCore.DEFAULT_ID));
         c.phpDefault83Migrated = Boolean.parseBoolean(p.getProperty("phpDefault83Migrated", "false"));
-        // v4.3.0: PHP 8.3 is the default. Sites stuck on 7.3/7.4 from
+        // v4.3.1: PHP 8.3 is the default. Sites stuck on 7.3/7.4 from
         // older auto-detection are moved up once; a later manual choice
         // of an old version is kept (flag saved with the config).
         if (!c.phpDefault83Migrated) {
@@ -112,6 +113,7 @@ public final class SiteConfig {
                 ? mir : "aliyun";
         c.javaBuildArgs = clampText(p.getProperty("javaBuildArgs", ""));
         c.javaJvmArgs = clampText(p.getProperty("javaJvmArgs", ""));
+        String am=p.getProperty("adaptMode","").trim(); c.adaptMode=am.matches("auto|manual")?am:"";
         return c;
     }
 
@@ -145,6 +147,7 @@ public final class SiteConfig {
         p.setProperty("javaMirror", javaMirror == null ? "aliyun" : javaMirror);
         p.setProperty("javaBuildArgs", clampText(javaBuildArgs));
         p.setProperty("javaJvmArgs", clampText(javaJvmArgs));
+        p.setProperty("adaptMode", adaptMode==null?"":adaptMode);
         return p;
     }
 
