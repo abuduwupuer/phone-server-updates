@@ -87,6 +87,20 @@ public final class DomainCore {
                 + "想固定网址去「域名」页配自己的域名。";
     }
 
+
+    /** v6.6.2 audit fix #8: fixed domain is only usable when the
+     *  last sync succeeded AND it synced the current tunnel origin.
+     *  Configured-but-failed / stale-origin must not show green. */
+    public static boolean fixedDomainUsable(boolean syncOk,
+            String syncOrigin, String currentTunnelUrl) {
+        if (!syncOk || syncOrigin == null || currentTunnelUrl == null)
+            return false;
+        String cur = currentTunnelUrl.trim().toLowerCase(Locale.ROOT);
+        int slash = cur.indexOf('/', cur.indexOf("://") + 3);
+        if (slash >= 0) cur = cur.substring(0, slash);
+        return syncOrigin.trim().equalsIgnoreCase(cur);
+    }
+
     /** Mask a tunnel token for display: keep only first/last 4 chars. */
     public static String maskToken(String token) {
         if (token == null || token.isEmpty()) return "（未填写）";
