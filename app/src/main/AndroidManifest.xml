@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.phoneserver.app"
-    android:versionCode="141"
-    android:versionName="6.7.3">
+    android:versionCode="142"
+    android:versionName="6.7.4">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- v4.2.6 指纹锁: optional fingerprint unlock for app lock -->
@@ -132,6 +132,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_status_info" />
+        </receiver>
+
+        <!-- v6.7.4 audit #20: health-check alarm, so a dead
+             server still alerts instead of the checker dying
+             with it. -->
+        <receiver
+            android:name=".HealthCheckReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.phoneserver.app.HEALTH_CHECK" />
+            </intent-filter>
         </receiver>
 
         <receiver
