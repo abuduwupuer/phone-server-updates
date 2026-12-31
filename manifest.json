@@ -1,17 +1,17 @@
 {
-  "versionCode": 132,
-  "versionName": "6.6.4",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
+  "versionCode": 133,
+  "versionName": "6.6.5",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.4/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk"
   ],
-  "sha256": "047e101e2289d2628dd9da8446624aaf8518ae5a84eb299623c55fc4cc1c866e",
+  "sha256": "c8e019c7be6a5a3d8ed72e36a75d08beece3a6dbb33214942f07bb2b2abae9d4",
   "size": 128258495,
-  "notes": "修复搬家导入失败文案不真：导入中途失败或取消时，弹窗按真实进度写明已写入的密钥、设置和网站，不再假装数据没有动。",
+  "notes": "修复监听助手本地包卡死：本地安装包损坏时自动清除并恢复一键下载，状态显示前先真校验，不再假装已校验。",
   "minVersionCode": 40
 }
