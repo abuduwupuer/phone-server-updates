@@ -68,16 +68,20 @@ public class TestV640 {
 
         // Capability lines are honest per hardware.
         check("no fingerprint hardware line",
-                SecurityCore.fingerprintLine(false,
+                SecurityCore.fingerprintLine(false, true,
                         FingerprintCore.CAP_NO_HARDWARE)
                         .contains("没有指纹硬件"));
         check("face unsupported line, no fake face",
-                SecurityCore.faceLine(false,
+                SecurityCore.faceLine(false, true,
                         FingerprintCore.CAP_NO_HARDWARE)
                         .contains("不支持"));
-        check("face available notes system chooses",
-                SecurityCore.faceLine(true, FingerprintCore.CAP_OK)
-                        .contains("系统选择"));
+        check("both hardware aggregate does not fake both enrolled",
+                SecurityCore.faceLine(true, true,
+                        FingerprintCore.CAP_OK)
+                        .contains("不单独告知")
+                && SecurityCore.fingerprintLine(true, true,
+                        FingerprintCore.CAP_OK)
+                        .contains("不单独告知"));
         check("no lock screen line guides setup",
                 SecurityCore.deviceCredentialLine(false)
                         .contains("还没设置"));
@@ -88,8 +92,8 @@ public class TestV640 {
 
         String manifest = read("app/src/main/AndroidManifest.xml");
         check("version 6.6.3/130 package unchanged",
-                manifest.contains("versionName=\"6.6.6\"")
-                && manifest.contains("versionCode=\"134\"")
+                manifest.contains("versionName=\"6.6.7\"")
+                && manifest.contains("versionCode=\"135\"")
                 && manifest.contains("package=\"com.phoneserver.app\""));
         check("biometric permission + optional face/fingerprint",
                 manifest.contains("USE_BIOMETRIC")
