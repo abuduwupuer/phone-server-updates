@@ -77,7 +77,6 @@ public class MainActivity extends Activity {
     private static final int REQ_PHONE_MOVE_IMPORT = 52;
     private static final int REQ_PICK_SITE_ICON = 53;
     private static final int REQ_SCAN_MOVE = 54;
-    private static final int REQ_PICK_LISTENER = 55;
     private com.phoneserver.app.core.PhoneMoveLanCore.Payload
             pendingLanMovePayload;
     private File pendingLanMovePart;
@@ -988,9 +987,6 @@ public class MainActivity extends Activity {
                     @Override public void ai() {
                         showTab(EasyCore.TAB_AI);
                     }
-                    @Override public void pickListenerPackage() {
-                        pickFile(REQ_PICK_LISTENER, "*/*");
-                    }
                 });
                 capabilityUi.build(panels[idx]);
                 break;
@@ -1018,9 +1014,6 @@ public class MainActivity extends Activity {
                     }
                     @Override public void ai() {
                         showTab(EasyCore.TAB_AI);
-                    }
-                    @Override public void pickListenerPackage() {
-                        pickFile(REQ_PICK_LISTENER, "*/*");
                     }
                 }, true);
                 mpayUi.build(panels[idx]);
@@ -7493,13 +7486,6 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        if (requestCode == REQ_PICK_LISTENER) {
-            if (resultCode == RESULT_OK && data != null
-                    && data.getData() != null) {
-                handleListenerPicked(data.getData());
-            }
-            return;
-        }
         if (requestCode == REQ_PICK_SITE_ICON) {
             if (resultCode == RESULT_OK && data != null
                     && data.getData() != null) {
@@ -7572,36 +7558,6 @@ public class MainActivity extends Activity {
             default:
                 break;
         }
-    }
-
-    /** v6.5.1 收款系统: import + verify listener, then install. */
-    private void handleListenerPicked(Uri uri) {
-        UiKit.toast(this, "正在校验监听助手，稍等…");
-        new Thread(() -> {
-            ListenerInstaller.ImportResult result =
-                    ListenerInstaller.importPackage(this, uri);
-            handler.post(() -> {
-                if (!alive()) return;
-                if (result.ok) {
-                    String install =
-                            ListenerInstaller.installLocal(this);
-                    new AlertDialog.Builder(this)
-                            .setTitle("监听助手")
-                            .setMessage(result.message + "\n"
-                                    + install)
-                            .setPositiveButton("知道了", null)
-                            .show();
-                } else {
-                    new AlertDialog.Builder(this)
-                            .setTitle("监听助手没装上")
-                            .setMessage(result.message)
-                            .setPositiveButton("知道了", null)
-                            .show();
-                }
-                if (capabilityUi != null) capabilityUi.refresh();
-                if (mpayUi != null) mpayUi.refresh();
-            });
-        }, "listener-import").start();
     }
 
     private void handleSqlPicked(Uri uri) {
