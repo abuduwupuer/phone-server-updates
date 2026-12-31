@@ -88,38 +88,60 @@ public final class SecurityCore {
         return lockEveryOpen || relockDue;
     }
 
-    /** One short capability line per method, from real hardware. */
+    /**
+     * One short capability line per method. Android only reports
+     * aggregate BIOMETRIC_WEAK state, never which modality is
+     * enrolled. When both fingerprint and face hardware exist, an
+     * aggregate OK therefore must not be shown as both enrolled:
+     * say the hardware exists and let the system choose. Only a
+     * single-modality phone can attribute the aggregate result.
+     */
     public static String fingerprintLine(boolean hasHardware,
+                                         boolean hasOtherHardware,
                                          int capability) {
-        if (!hasHardware) return "指纹识别：这台手机没有指纹硬件";
-        switch (capability) {
-            case FingerprintCore.CAP_OK:
-                return "指纹识别：可用";
-            case FingerprintCore.CAP_NONE_ENROLLED:
-                return "指纹识别：还没录入，去手机设置录入";
-            case FingerprintCore.CAP_HW_UNAVAILABLE:
-                return "指纹识别：暂时不可用";
-            case FingerprintCore.CAP_TOO_OLD:
-                return "指纹识别：系统版本太旧";
-            default:
-                return "指纹识别：不可用";
-        }
+        return biometricLine("指纹识别", hasHardware,
+                hasOtherHardware, capability,
+                "这台手机没有指纹硬件");
     }
 
     public static String faceLine(boolean hasHardware,
+                                  boolean hasOtherHardware,
                                   int capability) {
-        if (!hasHardware) return "人脸识别：这台手机不支持";
+        return biometricLine("人脸识别", hasHardware,
+                hasOtherHardware, capability,
+                "这台手机不支持");
+    }
+
+    private static String biometricLine(String name,
+                                        boolean hasHardware,
+                                        boolean hasOtherHardware,
+                                        int capability,
+                                        String noHardware) {
+        if (!hasHardware) return name + "：" + noHardware;
         switch (capability) {
             case FingerprintCore.CAP_OK:
-                return "人脸识别：可用（由系统选择验证方式）";
+                return hasOtherHardware
+                        ? name + "：有硬件；系统已录入生物识别，"
+                                + "但不单独告知是哪一种，"
+                                + "验证时由系统选择"
+                        : name + "：可用（已录入）";
             case FingerprintCore.CAP_NONE_ENROLLED:
-                return "人脸识别：还没录入，去手机设置录入";
+                return hasOtherHardware
+                        ? name + "：有硬件；系统生物识别未录入，"
+                                + "去手机设置录入指纹或人脸"
+                        : name + "：还没录入，去手机设置录入";
             case FingerprintCore.CAP_HW_UNAVAILABLE:
-                return "人脸识别：暂时不可用";
+                return hasOtherHardware
+                        ? name + "：有硬件；系统生物识别暂时不可用，"
+                                + "不能单独判断这一项"
+                        : name + "：暂时不可用";
+            case FingerprintCore.CAP_NO_HARDWARE:
+                return name + "：有硬件声明，但系统生物识别不可用，"
+                        + "不能单独判断这一项";
             case FingerprintCore.CAP_TOO_OLD:
-                return "人脸识别：系统版本太旧";
+                return name + "：系统版本太旧";
             default:
-                return "人脸识别：不可用";
+                return name + "：状态未知";
         }
     }
 
