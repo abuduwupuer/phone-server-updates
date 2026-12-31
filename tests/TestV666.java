@@ -18,8 +18,8 @@ public class TestV666 {
     public static void main(String[] a) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
         check("version 6.6.8/135",
-                manifest.contains("versionName=\"6.6.9\"")
-                && manifest.contains("versionCode=\"137\""));
+                manifest.contains("versionName=\"6.7.0\"")
+                && manifest.contains("versionCode=\"138\""));
 
         String runner = read("app/src/main/java/com/phoneserver/"
                 + "app/CapabilityRunner.java");
