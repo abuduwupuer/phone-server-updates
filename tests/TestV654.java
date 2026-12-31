@@ -19,10 +19,10 @@ public class TestV654 {
     }
     public static void main(String[] args) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
-        check("version 6.5.9/127",
-                manifest.contains("android:versionName=\"6.5.9\"")
+        check("version 6.6.0/128",
+                manifest.contains("android:versionName=\"6.6.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"127\""));
+                                "android:versionCode=\"128\""));
         List<String> urls = MpayCore.listenerDownloadUrls();
         check("download routes mirrors + direct last",
                 urls.size() == UpdateCore.MIRROR_PREFIXES.length + 1
