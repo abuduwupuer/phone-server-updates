@@ -81,6 +81,28 @@ public final class VisitStats {
             }
             counter = loaded;
             lastFlushAt = System.currentTimeMillis();
+            // v6.7.3 (audit #19): one-time seed of the rolling
+            // traffic buckets from the visit lines still in the
+            // capped history, so the 1h/24h/7d numbers survive
+            // the upgrade instead of restarting from zero.
+            if (!counter.bucketsSeeded()) {
+                try {
+                    java.util.List<String> history =
+                            HistoryLog.readLines(ctx,
+                                    com.phoneserver.app.core
+                                            .HistoryCore.MAX_LINES);
+                    counter.seedBucketsFromHistory(history,
+                            System.currentTimeMillis());
+                } catch (Throwable ignored) {
+                    counter.seedBucketsFromHistory(null,
+                            System.currentTimeMillis());
+                }
+                dirty = true;
+                final String snapshot = counter.serialize();
+                final File file = statsFile;
+                FLUSHER.execute(
+                        () -> writeSnapshot(file, snapshot));
+            }
         }
         return counter;
     }
@@ -110,7 +132,9 @@ public final class VisitStats {
                     || source != com.phoneserver.app.core
                             .VisitorCore.Source.LOCAL;
             synchronized (VisitStats.class) {
-                ensure(ctx).add(1, todayStr(), external);
+                String today = todayStr();
+                ensure(ctx).addAt(1, today, today, external,
+                        System.currentTimeMillis());
                 pendingSinceFlush++;
                 dirty = true;
                 maybeFlushLocked();
@@ -182,6 +206,36 @@ public final class VisitStats {
         } catch (Throwable ignored) {
             return 0;
         }
+    }
+
+    /**
+     * Rolling 1h/24h/7d traffic from the persisted minute
+     * buckets (external visitors split from local opens).
+     * v6.7.3: this replaces counting the capped history
+     * file, which mixed local previews into "external" and
+     * truncated the 7-day window at 2000 mixed events.
+     * Channel/anomaly fields stay zero here; callers fill
+     * them from history events.
+     */
+    public static com.phoneserver.app.core.CapabilityCore.Traffic
+            rollingTraffic(Context ctx, long nowMs) {
+        com.phoneserver.app.core.CapabilityCore.Traffic t =
+                new com.phoneserver.app.core.CapabilityCore
+                        .Traffic();
+        try {
+            pollLater(ctx);
+            long[] w;
+            synchronized (VisitStats.class) {
+                w = ensure(ctx).rollingWindows(nowMs);
+            }
+            t.visits1h = w[0];
+            t.visits24h = w[1];
+            t.visits7d = w[2];
+            t.local1h = w[3];
+            t.local24h = w[4];
+            t.local7d = w[5];
+        } catch (Throwable ignored) { }
+        return t;
     }
 
     /** Log parsing off the caller; counts catch up on the next tick. */
@@ -358,6 +412,7 @@ public final class VisitStats {
                     String text = new String(buf, 0, lastNl + 1,
                             StandardCharsets.UTF_8);
                     long counted = 0;
+                    String today = todayStr();
                     for (String line : text.split("\n")) {
                         String[] req = VisitStatsCore
                                 .parseAccessLogLine(line);
@@ -376,11 +431,24 @@ public final class VisitStats {
                         // and is included - documented caliber.
                         if (VisitStatsCore.shouldCount(
                                 req[0], req[1], req[2], status)) {
+                            // Real event time from the log line
+                            // (poll time only as fallback), so
+                            // rolling windows and today stay
+                            // honest after a backlog read.
+                            long at = req.length > 5
+                                    ? VisitStatsCore
+                                            .parseAccessLogTimeMs(
+                                                    req[5])
+                                    : -1;
+                            if (at <= 0) at = now;
+                            c.addAt(1,
+                                    VisitStatsCore.dayString(at,
+                                            TimeZone.getDefault()),
+                                    today, true, at);
                             counted++;
                         }
                     }
                     if (counted > 0) {
-                        c.add(counted, todayStr(), true);
                         pendingSinceFlush += counted;
                     }
                     c.setLogOffset(engine, offset + lastNl + 1);
