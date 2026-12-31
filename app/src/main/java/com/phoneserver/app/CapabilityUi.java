@@ -49,11 +49,21 @@ public final class CapabilityUi {
 
     private final Activity activity;
     private final Nav nav;
+    /** v6.5.3: the MPay bottom tab reuses this page with only
+        the 收款系统 card; the capability centre no longer carries
+        a duplicate copy. */
+    private final boolean mpayOnly;
     private LinearLayout rootBox;
 
     public CapabilityUi(Activity activity, Nav nav) {
+        this(activity, nav, false);
+    }
+
+    public CapabilityUi(Activity activity, Nav nav,
+                        boolean mpayOnly) {
         this.activity = activity;
         this.nav = nav;
+        this.mpayOnly = mpayOnly;
     }
 
     private int dp(int v) { return UiKit.dp(activity, v); }
@@ -117,6 +127,20 @@ public final class CapabilityUi {
 
     private void rebuild() {
         rootBox.removeAllViews();
+        if (mpayOnly) {
+            LinearLayout head = UiKit.card(activity, rootBox, "MPay");
+            TextView intro = UiKit.label(activity,
+                    "MPay 单独启动、单独停止，不跟商城一起启动。"
+                            + "想用时点启动，不想用就停止；"
+                            + "商城启停不会影响它，它启停也不会"
+                            + "影响商城。",
+                    13.5f, false, UiKit.textMuted(activity));
+            intro.setSingleLine(false);
+            intro.setPadding(0, dp(8), 0, 0);
+            head.addView(intro);
+            safeCard("收款系统", this::paymentSystemCard);
+            return;
+        }
         LinearLayout head = UiKit.card(activity, rootBox, "能力中心");
         TextView intro = UiKit.label(activity,
                 "十项能力逐项列在这里：能用的直接用，规划中的会明说，"
@@ -130,7 +154,6 @@ public final class CapabilityUi {
         back.setOnClickListener(v -> nav.back());
         head.addView(back);
 
-        safeCard("收款系统", this::paymentSystemCard);
         safeCard("定时任务", this::cronCard);
         safeCard("健康检查", this::healthCard);
         safeCard("WebDAV 备份", this::webDavCard);
@@ -560,6 +583,10 @@ public final class CapabilityUi {
             portQueryFailed = true;
             logOnly("MPay 端口查询", e);
         }
+        boolean mpayRunning = false;
+        try {
+            mpayRunning = CapabilityRunner.mpayRunning(activity);
+        } catch (Throwable ignored) { }
         boolean shopRunning = false;
         try {
             shopRunning = ServerService.isRunning();
@@ -589,7 +616,8 @@ public final class CapabilityUi {
             } catch (Throwable ignored) { }
         }
         body(card, MpayCore.paymentChainLine(shopRunning,
-                mpay != null, port > 0, listenerCode, listenerLocal));
+                mpay != null, mpayRunning, listenerCode,
+                listenerLocal));
         String shopName = "";
         try {
             SiteStore.Site current = store().loadSite(
@@ -606,20 +634,19 @@ public final class CapabilityUi {
                         : mpay == null
                         ? "还没部署。回工作台上传你的 MPay 源码 zip"
                                 + "部署成网站，再回来一键启用。"
-                        : port > 0
+                        : mpayRunning
                                 ? "「" + mpay.name + "」运行中，本机端口 "
                                         + port + "，外网收银台在商城"
                                         + "网址后面加 __mpay/。"
                                 : portQueryFailed
                                         ? "已找到「" + mpay.name
-                                                + "」，端口未检测到"
-                                                + "（查询出错，已记"
+                                                + "」，已停止"
+                                                + "（端口查询出错，已记"
                                                 + "运行记录）。"
                                         : "已找到「" + mpay.name
-                                                + "」，还没启用。"
-                                                + "点一键启用后和商城"
-                                                + "同时运行，商城"
-                                                + "不用停。")
+                                                + "」，已停止。"
+                                                + "点「启动 MPay」单独"
+                                                + "启动，不跟商城一起。")
                 + "\n3. 监听助手："
                 + (listenerQueryFailed && listenerCode <= 0
                         && !listenerLocal
@@ -636,9 +663,29 @@ public final class CapabilityUi {
                                         + "选你拿到的 MPAY 监听助手"
                                         + " zip，校验通过自动安装。"));
         body(card, MpayCore.paymentNextStep(shopRunning,
-                mpay != null, port > 0, listenerCode, listenerLocal));
-        // Listener one-tap entry first: it is what the user asked
-        // to reach without hunting.
+                mpay != null, mpayRunning, listenerCode,
+                listenerLocal));
+        // v6.5.3: one big start/stop switch for MPay alone.
+        final boolean mpayOn = mpayRunning;
+        Button mpayToggle = mpayOn
+                ? UiKit.secondaryBigButton(activity, "停止 MPay")
+                : UiKit.bigButton(activity, "启动 MPay",
+                        UiKit.accent(activity));
+        mpayToggle.setOnClickListener(v -> {
+            try {
+                if (mpayOn) {
+                    bg("停止 MPay",
+                            () -> CapabilityRunner.stopMpay(activity));
+                } else {
+                    bg("启动 MPay",
+                            () -> CapabilityRunner.startMpay(activity));
+                }
+            } catch (Throwable e) {
+                failHint("MPay 启停", e);
+            }
+        });
+        card.addView(mpayToggle);
+        // Listener one-tap entry next.
         if (listenerCode > 0) {
             action(card, "打开监听助手", () -> {
                 if (!ListenerInstaller.openListener(activity)) {
@@ -658,15 +705,12 @@ public final class CapabilityUi {
                     : "一键下载安装监听助手",
                     this::listenerOneTap);
         }
-        action(card, "一键启用 MPay 服务", () ->
-                bg("启用 MPay 服务",
-                        () -> CapabilityRunner.enableMpay(activity)));
         action(card, "复制商城支付参数", this::copyMpayParams);
         action(card, "打开 MPay 后台（本机）", () -> {
             int p = CapabilityRunner.mpayPort(activity);
-            if (p <= 0) {
+            if (p <= 0 || !CapabilityRunner.mpayRunning(activity)) {
                 UiKit.toast(activity,
-                        "先点一键启用 MPay 服务。");
+                        "先点启动 MPay。");
                 return;
             }
             openUrl(MpayCore.localBase(p) + "admin/login");
@@ -677,12 +721,6 @@ public final class CapabilityUi {
                                 + MpayCore.listenerSourceNote()));
         action(card, "使用方法", () ->
                 showText("收款系统使用方法", MpayCore.setupSteps()));
-        if (port > 0) {
-            action(card, "关闭 MPay 服务", () ->
-                    bg("关闭 MPay 服务",
-                            () -> CapabilityRunner
-                                    .disableMpay(activity)));
-        }
         UiKit.help(activity, card, "cap-mpay",
                 MpayCore.listenerSourceNote());
     }
