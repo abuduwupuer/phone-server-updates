@@ -15,20 +15,24 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.security.MessageDigest;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * v6.5.1 MPay listener assistant one-tap install.
+ * v6.5.4 MPay listener assistant direct download + install.
  *
- * The assistant is a closed-source third-party APK with no
- * redistribution licence in the supplied package, so it is not
- * bundled with VEYR and not re-hosted. The user picks their own
- * MPAY listener zip/APK once; this class extracts it, verifies
- * package + signing certificate + pinned SHA-256 (MpayCore),
- * keeps the verified copy in private storage, and hands it to
- * the system installer. Every later install re-verifies first.
+ * One tap downloads the pinned 1.0.1 APK in-app over the
+ * built-in routes (MpayCore.listenerDownloadUrls) — no file
+ * picker. The download must match the pinned package, signing
+ * certificate, size and SHA-256 before the verified copy is
+ * kept in private storage and handed to the system installer.
+ * Every later install re-verifies first. The supplied package
+ * carries no redistribution licence; hosting the unmodified
+ * APK as a release asset is at the user's explicit request
+ * and must stop if the MPay author objects.
  */
 public final class ListenerInstaller {
 
@@ -158,12 +162,108 @@ public final class ListenerInstaller {
         }
     }
 
+    /**
+     * Download the pinned listener APK directly in-app, verify
+     * it, keep it, then open the system installer. Blocking;
+     * call off the UI thread. Tries each built-in route in
+     * turn; a route that answers with wrong bytes is refused
+     * by the pinned SHA-256/signer check, never installed.
+     */
+    public static String downloadAndInstall(Context ctx) {
+        File tmp = new File(listenerDir(ctx), "download.tmp");
+        String lastError = "";
+        for (String url : MpayCore.listenerDownloadUrls()) {
+            try {
+                long total = downloadCapped(url, tmp);
+                if (total != MpayCore.LISTENER_APK_SIZE) {
+                    lastError = "下载不完整（" + total + " 字节）";
+                    continue;
+                }
+                String error = verifyFile(ctx, tmp);
+                if (!error.isEmpty()) {
+                    lastError = error;
+                    continue;
+                }
+                File kept = new File(listenerDir(ctx),
+                        "mpay-listener-"
+                                + MpayCore.LISTENER_VERSION_CODE
+                                + ".apk");
+                File[] old = listenerDir(ctx).listFiles(
+                        (d, name) -> name.endsWith(".apk"));
+                if (old != null) {
+                    for (File f : old) {
+                        if (!f.equals(kept)) f.delete();
+                    }
+                }
+                if (!tmp.renameTo(kept)) {
+                    copyFile(tmp, kept);
+                    tmp.delete();
+                }
+                return "监听助手已下载并校验通过（官方签名、"
+                        + "文件指纹对上）。\n" + installLocal(ctx);
+            } catch (Exception e) {
+                lastError = String.valueOf(e.getMessage());
+            } finally {
+                tmp.delete();
+            }
+        }
+        return "监听助手下载没成功，几条线路都没拿到完整"
+                + "文件。检查网络（关 VPN 或换 Wi-Fi）再点"
+                + "一次一键下载安装。"
+                + (lastError.isEmpty() ? ""
+                        : "（" + lastError + "）");
+    }
+
+    private static long downloadCapped(String url, File dst)
+            throws Exception {
+        String current = url;
+        for (int hop = 0; hop < 6; hop++) {
+            HttpURLConnection conn = (HttpURLConnection)
+                    new URL(current).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setRequestProperty("User-Agent", "VEYR-Server");
+            int code = conn.getResponseCode();
+            if (code >= 300 && code < 400) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || !loc.startsWith("https://")) {
+                    throw new IllegalStateException("跳转地址不对");
+                }
+                current = loc;
+                continue;
+            }
+            if (code != 200) {
+                conn.disconnect();
+                throw new IllegalStateException("HTTP " + code);
+            }
+            long total = 0;
+            try (InputStream in = conn.getInputStream();
+                 OutputStream out = new FileOutputStream(dst)) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > MpayCore.LISTENER_MAX_BYTES) {
+                        throw new IllegalStateException("文件太大");
+                    }
+                    out.write(buf, 0, n);
+                }
+            } finally {
+                conn.disconnect();
+            }
+            return total;
+        }
+        throw new IllegalStateException("跳转太多");
+    }
+
     /** Re-verify the kept copy, then open the system installer. */
     public static String installLocal(Context ctx) {
         File apk = localApk(ctx);
         if (apk == null) {
-            return "还没导入监听助手。先点一键下载安装，"
-                    + "选你拿到的 MPAY 监听助手 zip。";
+            return "还没下载监听助手。点一键下载安装，"
+                    + "APP 内直接下载，不用选文件。";
         }
         String error = verifyFile(ctx, apk);
         if (!error.isEmpty()) {
