@@ -187,6 +187,18 @@ public final class HttpServerCore {
         if (config.phpPoolSize > 0) {
             phpSlots = new Semaphore(Math.max(4, config.phpPoolSize));
         }
+        // v6.4.1: ThinkPHP/Laravel packages (e.g. Mpay) keep the real
+        // entry at public/index.php and have no index at the project
+        // root. Serving the project root made "/" answer 这个目录没有首页
+        // even though deploy detected ThinkPHP. Switch the document
+        // root to public/ at start, so already-deployed sites heal on
+        // restart after updating -- no re-upload needed.
+        File docRoot = effectiveDocRoot(config.rootDir, config.indexFile);
+        if (!docRoot.equals(config.rootDir)) {
+            config.rootDir = docRoot;
+            if (config.phpBinary != null) config.phpFallback = true;
+            logger.log("已自动把网站根目录切到 public（入口 public/index.php）");
+        }
         rewriteRules = RewriteCore.loadForSite(config.rootDir,
                 config.rewriteTemplate, config.customRewrites);
         if ((config.indexFile == null || config.indexFile.trim().isEmpty())
@@ -213,6 +225,28 @@ public final class HttpServerCore {
         logger.log("服务器已启动，端口 " + config.port
                 + (config.localhostOnly ? "（仅本机）" : "（局域网可访问）")
                 + "，站点：" + config.siteName);
+    }
+
+    /**
+     * Document root for a site directory. Framework packages whose
+     * entry is public/index.php (ThinkPHP: think file or app/+config;
+     * Laravel: artisan) and which have no root index are served from
+     * public/, exactly like a normal web server vhost. A custom index
+     * file setting or a root index always wins.
+     */
+    public static File effectiveDocRoot(File root, String indexFile) {
+        if (root == null) return root;
+        if (indexFile != null && !indexFile.trim().isEmpty()) return root;
+        File pub = new File(root, "public");
+        if (!new File(pub, "index.php").isFile()) return root;
+        if (new File(root, "index.php").isFile()
+                || new File(root, "index.html").isFile()
+                || new File(root, "index.htm").isFile()) return root;
+        boolean framework = new File(root, "think").isFile()
+                || new File(root, "artisan").isFile()
+                || (new File(root, "app").isDirectory()
+                        && new File(root, "config/app.php").isFile());
+        return framework ? pub : root;
     }
 
     public synchronized void stop() {
