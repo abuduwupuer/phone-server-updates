@@ -11,7 +11,7 @@ public class TestV655 {
     static String read(String p)throws Exception{return new String(Files.readAllBytes(new File(p).toPath()),StandardCharsets.UTF_8);}
     public static void main(String[] a)throws Exception{
         String manifest=read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.3/130",manifest.contains("versionName=\"6.6.4\"")&&manifest.contains("versionCode=\"132\""));
+        check("version 6.6.3/130",manifest.contains("versionName=\"6.6.5\"")&&manifest.contains("versionCode=\"133\""));
         String main=read("app/src/main/java/com/phoneserver/app/MainActivity.java");
         check("no deleted faka asset read",!main.contains("faka-app-ready")&&!main.contains("templates/"));
         check("wizard uses blank template generator",main.contains("CapabilityRunner.deployBlankTemplate(this, true)"));
