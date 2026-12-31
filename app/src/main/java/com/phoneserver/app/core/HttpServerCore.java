@@ -134,6 +134,13 @@ public final class HttpServerCore {
             Cloudflare Worker; verifies the real-visitor marker
             (see VisitorCore). Empty = no Worker marker trusted. */
         public String visitorSecret = "";
+        /** v6.5.0 MPay optional payment service: loopback port of
+            the MPay extra site; /__mpay/ requests on this (main)
+            server reverse-proxy to it so the cashier shares the
+            shop's public address / fixed domain. 0 = off. */
+        public int mpayProxyPort = 0;
+        /** Test hook: MPay backend connector override. */
+        public JavaProjectCore.BackendConnector mpayProxyConnector;
     }
 
     private final Config config;
@@ -577,6 +584,33 @@ public final class HttpServerCore {
                     if (!headOnly) out.write(b);
                     out.flush(); return keepAliveTl.get();
                 }
+            }
+
+            // v6.5.0 MPay payment service under /__mpay/: forwarded
+            // to the MPay extra site on its own loopback port, after
+            // the access-password check above so enabling a site
+            // password also protects the MPay admin/install pages.
+            if (config.mpayProxyPort > 0
+                    && MpayCore.isProxyPath(rawTarget)) {
+                String xfProto = headers.get("x-forwarded-proto");
+                MpayCore.ProxyResult pr = MpayCore.proxy(method,
+                        rawTarget, headers, in, out,
+                        config.mpayProxyPort,
+                        visitor != null ? visitor.remoteAddr(remote)
+                                : remote,
+                        xfProto != null && !xfProto.isEmpty()
+                                ? xfProto : "http",
+                        config.mpayProxyConnector);
+                if (!pr.error.isEmpty()) {
+                    logger.log("MPay 代理转发失败：" + pr.error);
+                }
+                status = pr.status > 0 ? pr.status : 502;
+                responseBytes[0] = pr.responseBodyBytes;
+                bytesServed.addAndGet(pr.responseBodyBytes);
+                pathForLog = sanitizeForLog(rawTarget);
+                out.flush();
+                keepAliveTl.set(Boolean.FALSE);
+                return false;
             }
 
             if (config.javaProxy) {
