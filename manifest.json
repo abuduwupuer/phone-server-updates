@@ -1,17 +1,17 @@
 {
-  "versionCode": 122,
-  "versionName": "6.5.4",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
+  "versionCode": 123,
+  "versionName": "6.5.5",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.5/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.4/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.5/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.5/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.5/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.5/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.5/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.5/phone-server-debug.apk"
   ],
-  "sha256": "baacc157afe6ce6ba9a775d4f433c04207e24f928c728190a4bb0d755429be60",
+  "sha256": "d394216b79e8dd6932c2b8b98cb45c5d9e8b02d5d0d3caaf396088fb12fa17a3",
   "size": 128275358,
-  "notes": "监听助手改成 APP 内直接下载安装：底部 MPay 页点「一键下载安装监听助手」，不再弹出文件管理器、不用选文件，APP 内多线路下载原版 1.0.1，校验包名、官方签名和文件指纹通过后自动打开系统安装页，点一次安装即可。覆盖安装保留全部数据，不要卸载。",
+  "notes": "修复第1项：新手向导和一键开店里没有源码时用模板的入口以前读已删除的发卡模板必失败，现在改成生成空白 PHP 网站模板，一键装好不用填设置。只修这一项。覆盖安装保留全部数据，不要卸载。",
   "minVersionCode": 40
 }
