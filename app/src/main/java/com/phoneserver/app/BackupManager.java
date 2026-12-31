@@ -188,11 +188,17 @@ public final class BackupManager {
     }
 
     /**
-     * Daily auto-backup, fire-and-forget from server start: snapshot
-     * the current real site when the newest snapshot is a day old.
-     * Never blocks or fails the start.
+     * Auto-backup by the AI ops interval setting (v6.7.0 audit
+     * #16: the configured hours were ignored and this always used
+     * a fixed day, even when the user set 0=off). Fire-and-forget
+     * from server start / boot / ops check: snapshot the current
+     * real site when the newest snapshot is older than the
+     * interval. Never blocks or fails the caller.
      */
     public static void maybeDailySnapshot(Context ctx) {
+        int backupH = AppState.safeInt(ctx,
+                AiButler2Ui.PREF_BACKUP_H, 24);
+        if (backupH <= 0) return;
         Context app = ctx.getApplicationContext();
         if (!SNAPSHOT_BUSY.compareAndSet(false, true)) return;
         new Thread(() -> {
@@ -205,9 +211,10 @@ public final class BackupManager {
                 if (site == null || "示例站点".equals(site.name)) return;
                 File latest = store.latestSnapshot(site.id);
                 if (!BackupCore.snapshotDue(latest,
-                        System.currentTimeMillis())) return;
+                        System.currentTimeMillis(),
+                        backupH * 3600_000L)) return;
                 File snap = createSnapshot(app, store, site,
-                        "每天自动备份");
+                        "按间隔自动备份");
                 // v2.6.4: system_event notification (switch
                 // notify_system, default on). Manual / pre-restore
                 // snapshots stay silent: the user is in the app.
@@ -218,14 +225,14 @@ public final class BackupManager {
                                 + (kb > 0 ? "（约 " + kb + " KB）" : "")
                                 + "，在「备份 / 恢复」里能看到。");
             } catch (Exception e) {
-                AppState.appendLog(app, ErrorCore.plain("每天自动备份没成功", e));
+                AppState.appendLog(app, ErrorCore.plain("自动备份没成功", e));
                 // v3.7.0: a silent backup failure means the user
                 // believes they are protected when they are not.
                 HistoryLog.record(app,
                         com.phoneserver.app.core.HistoryCore.ANOMALY,
-                        "每天自动备份失败");
+                        "自动备份失败");
                 Notify.system(app, "自动备份没成功",
-                        "今天的整站自动备份没做成，网站数据暂时没有"
+                        "这次整站自动备份没做成，网站数据暂时没有"
                                 + "新备份。打开 APP 到「备份 / 恢复」"
                                 + "手动备份一次，原因在监控→监控记录。");
             } finally {
