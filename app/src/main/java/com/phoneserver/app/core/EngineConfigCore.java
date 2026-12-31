@@ -120,6 +120,225 @@ public final class EngineConfigCore {
         return null;
     }
 
+    // ---- v6.5.6: nginx must carry the same protections as builtin ----
+    // Audit fix #2: switching to nginx used to silently drop the
+    // access/site password, localhost-only, site settings, DB env,
+    // rewrite template and the /__mpay/ proxy. applyNginxGuard
+    // injects them into the rendered config; anything it cannot
+    // guarantee returns an error so the caller falls back to the
+    // builtin engine instead of serving unprotected (fail closed).
+
+    public static final class Guard {
+        public boolean localhostOnly;
+        public String htpasswdPath = ""; // empty = no password
+        public boolean directoryListing;
+        public String indexFile = "";
+        public boolean spaMode;
+        public String custom404 = "404.html";
+        public boolean cors;
+        public String rewriteTemplate = "auto";
+        public int mpayPort;             // 0 = no MPay proxy
+        public java.util.Map<String, String> phpEnv =
+                new java.util.LinkedHashMap<>();
+        public boolean anyProtection() {
+            return localhostOnly || !htpasswdPath.isEmpty()
+                    || mpayPort > 0 || !phpEnv.isEmpty();
+        }
+    }
+
+    public static final class GuardResult {
+        public String config; // null when error != null
+        public String error;
+    }
+
+    /** nginx auth_basic user file line ({SHA} = base64 SHA-1). */
+    public static String htpasswdLine(String user, String password) {
+        try {
+            byte[] digest = java.security.MessageDigest
+                    .getInstance("SHA-1").digest(password
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return user + ":{SHA}" + java.util.Base64.getEncoder()
+                    .encodeToString(digest) + "\n";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    static String tryFilesFor(Guard g) {
+        String tpl = g.rewriteTemplate == null ? "auto"
+                : g.rewriteTemplate.trim().toLowerCase(Locale.ROOT);
+        if (g.spaMode) {
+            String idx = g.indexFile == null || g.indexFile.trim().isEmpty()
+                    ? "index.html" : g.indexFile.trim();
+            return "try_files $uri $uri/ /" + idx + ";";
+        }
+        switch (tpl) {
+            case "wordpress":
+            case "laravel":
+            case "generic":
+                return "try_files $uri $uri/ /index.php?$query_string;";
+            case "thinkphp":
+                return "try_files $uri $uri/ /index.php$uri?$query_string;";
+            case "uri-php":
+                return "try_files $uri $uri/ $uri.php =404;";
+            case "none":
+                return "try_files $uri $uri/ =404;";
+            default:
+                return null; // auto: keep the template's combined rule
+        }
+    }
+
+    private static boolean safeNginxValue(String v) {
+        if (v == null) return false;
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (c == '$' || c == '"' || c == '\'' || c == ';'
+                    || c == '{' || c == '}' || c == '\\'
+                    || c < 0x20 || c == 0x7f) return false;
+        }
+        return true;
+    }
+
+    public static GuardResult applyNginxGuard(String config, int port,
+                                              Guard g) {
+        GuardResult r = new GuardResult();
+        if (config == null || g == null) {
+            r.error = "Nginx 配置生成失败，已取消启动。";
+            return r;
+        }
+        String out = config;
+        // 1) localhost-only: bind loopback, drop the IPv6 wildcard.
+        if (g.localhostOnly) {
+            String before = out;
+            out = out.replaceAll("(?m)^([ \\t]*)listen[ \\t]+\\[::\\]:"
+                    + port + "[ \\t]*;[ \\t]*\\r?\\n", "");
+            out = out.replaceAll("(?m)^([ \\t]*)listen[ \\t]+" + port
+                    + "[ \\t]*;", "$1listen 127.0.0.1:" + port + ";");
+            if (out.equals(before)
+                    || !out.contains("listen 127.0.0.1:" + port + ";")) {
+                r.error = "Nginx 配置里找不到监听行，没法保证「仅本机」，"
+                        + "已取消 Nginx 启动。";
+                return r;
+            }
+        }
+        // 2) rewrite template / SPA routing.
+        String tryFiles = tryFilesFor(g);
+        if (tryFiles != null) {
+            String combined = "try_files $uri $uri/ $uri.php"
+                    + " /index.php?$query_string;";
+            if (!out.contains(combined)) {
+                r.error = "Nginx 配置里找不到默认伪静态行，没法保证站点"
+                        + "伪静态设置，已取消 Nginx 启动。";
+                return r;
+            }
+            out = out.replace(combined, tryFiles);
+        }
+        // 3) DB/site env as FastCGI params (same names builtin sends).
+        if (!g.phpEnv.isEmpty()) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("(?m)^([ \\t]*)fastcgi_param PHONE_SERVER_TOKEN"
+                            + " [^;]*;")
+                    .matcher(out);
+            if (!m.find()) {
+                r.error = "Nginx 配置里找不到 PHP 参数行，没法把数据库"
+                        + "环境变量传给网站，已取消 Nginx 启动。";
+                return r;
+            }
+            StringBuilder env = new StringBuilder();
+            for (java.util.Map.Entry<String, String> e
+                    : g.phpEnv.entrySet()) {
+                if (!safeNginxValue(e.getValue())) {
+                    r.error = "网站环境变量 " + e.getKey()
+                            + " 里有 Nginx 配置没法安全写入的字符，"
+                            + "已取消 Nginx 启动（自研引擎不受影响）。";
+                    return r;
+                }
+                env.append("\n").append(m.group(1))
+                        .append("fastcgi_param ").append(e.getKey())
+                        .append(" \"").append(e.getValue()).append("\";");
+            }
+            out = out.substring(0, m.end()) + env + out.substring(m.end());
+        }
+        // 4) server-level guard snippet after the first server {.
+        int serverAt = out.indexOf("server {");
+        if (serverAt < 0) {
+            r.error = "Nginx 配置里找不到 server 段，没法加访问保护，"
+                    + "已取消 Nginx 启动。";
+            return r;
+        }
+        StringBuilder snip = new StringBuilder();
+        snip.append("\n        # v6.5.6 guard: same protections as builtin\n");
+        if (!g.htpasswdPath.isEmpty()) {
+            if (!safeNginxValue(g.htpasswdPath)) {
+                r.error = "密码文件路径不安全，已取消 Nginx 启动。";
+                return r;
+            }
+            snip.append("        auth_basic \"PhoneServer\";\n");
+            snip.append("        auth_basic_user_file ")
+                    .append(g.htpasswdPath).append(";\n");
+        }
+        snip.append("        autoindex ")
+                .append(g.directoryListing ? "on" : "off").append(";\n");
+        // indexFile is applied by replacing the template index line
+        // below (a second index directive would not reliably win).
+        if (g.custom404 != null && !g.custom404.trim().isEmpty()
+                && safeNginxValue(g.custom404.trim())
+                && !g.custom404.trim().contains("..")
+                && !g.custom404.trim().toLowerCase(Locale.ROOT)
+                        .endsWith(".php")) {
+            snip.append("        error_page 404 /")
+                    .append(g.custom404.trim()).append(";\n");
+        }
+        if (g.cors) {
+            snip.append("        add_header Access-Control-Allow-Origin"
+                    + " \"*\" always;\n");
+            snip.append("        add_header Access-Control-Allow-Methods"
+                    + " \"GET, HEAD, POST, PUT, DELETE, OPTIONS\" always;\n");
+            snip.append("        add_header Access-Control-Allow-Headers"
+                    + " \"*\" always;\n");
+        }
+        if (g.mpayPort > 0) {
+            snip.append("        location = /__mpay {\n"
+                    + "            return 301 /__mpay/;\n"
+                    + "        }\n");
+            snip.append("        location ^~ /__mpay/ {\n"
+                    + "            proxy_pass http://127.0.0.1:")
+                    .append(g.mpayPort).append("/;\n"
+                    + "            proxy_set_header Host $host;\n"
+                    + "            proxy_set_header X-Real-IP $remote_addr;\n"
+                    + "            proxy_set_header X-Forwarded-For"
+                    + " $proxy_add_x_forwarded_for;\n"
+                    + "            proxy_set_header X-Forwarded-Proto"
+                    + " $scheme;\n"
+                    + "            proxy_set_header X-Forwarded-Prefix"
+                    + " /__mpay;\n"
+                    + "            proxy_redirect / /__mpay/;\n"
+                    + "            proxy_cookie_path / /__mpay/;\n"
+                    + "            proxy_read_timeout 120s;\n"
+                    + "            proxy_send_timeout 120s;\n"
+                    + "        }\n");
+        }
+        if (g.indexFile != null && !g.indexFile.trim().isEmpty()
+                && safeNginxValue(g.indexFile.trim())
+                && !g.indexFile.trim().contains("..")) {
+            out = out.replace("index index.php index.html index.htm;",
+                    "index " + g.indexFile.trim()
+                            + " index.php index.html index.htm;");
+            serverAt = out.indexOf("server {");
+        }
+        int insertAt = serverAt + "server {".length();
+        out = out.substring(0, insertAt) + snip + out.substring(insertAt);
+        // 5) tunnel probe stays reachable without the password,
+        //    same as builtin (it only returns a fixed marker).
+        if (!g.htpasswdPath.isEmpty()) {
+            out = out.replace("location = /__phoneserver_probe__ {",
+                    "location = /__phoneserver_probe__ {\n"
+                            + "            auth_basic off;");
+        }
+        r.config = out;
+        return r;
+    }
+
     /** Translate common engine config-check errors into plain Chinese. */
     public static String explainEngineError(String engine, String stderr) {
         String s = stderr == null ? "" : stderr;
