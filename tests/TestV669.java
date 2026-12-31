@@ -1,6 +1,6 @@
 import com.phoneserver.app.core.AiWorkspaceCore;
 import java.nio.file.*;
-/** v6.6.9 audit fix #15: AI chat is keyword diagnosis, not a
+/** v6.7.0 audit fix #15: AI chat is keyword diagnosis, not a
  * general chatbot, and payment answers said "removed" while
  * the MPay tab exists. */
 public class TestV669 {
@@ -25,7 +25,7 @@ public class TestV669 {
   check("ui uses guidance not removed text", ui.contains("PAYMENT_GUIDANCE_TEXT")&&!ui.contains("PAYMENT_REMOVED_TEXT"));
   check("ui shows scope and unknown branch", ui.contains("SCOPE_TEXT")&&ui.contains("UNKNOWN_TOPIC_TEXT"));
   String manifest=read("app/src/main/AndroidManifest.xml");
-  check("version 6.6.9/137",manifest.contains("versionName=\"6.6.9\"")&&manifest.contains("versionCode=\"137\""));
+  check("version 6.7.0/137",manifest.contains("versionName=\"6.7.0\"")&&manifest.contains("versionCode=\"138\""));
   System.out.println("TestV669: "+passed+" passed, "+failed+" failed");
   if(failed>0)System.exit(1);
  }
