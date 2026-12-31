@@ -64,6 +64,25 @@ public final class TunnelCore {
         return cmd;
     }
 
+    /** v6.4.2 backup Cloudflare route: QUIC/UDP instead of
+     *  http2/TCP, edge IP version auto. When the network blocks
+     *  one transport (7844 TCP vs UDP) the other may still pass;
+     *  same no-warning trycloudflare URL. */
+    public static List<String> buildCommandQuic(String binaryPath,
+                                                int localPort) {
+        List<String> cmd = new ArrayList<>();
+        cmd.add(binaryPath);
+        cmd.add("tunnel");
+        cmd.add("--protocol");
+        cmd.add("quic");
+        cmd.add("--edge-ip-version");
+        cmd.add("auto");
+        cmd.add("--no-autoupdate");
+        cmd.add("--url");
+        cmd.add("http://127.0.0.1:" + localPort);
+        return cmd;
+    }
+
     /**
      * Command line for a named (own-domain) tunnel. The token is passed via
      * the TUNNEL_TOKEN environment variable, never on the command line, so
@@ -182,6 +201,10 @@ public final class TunnelCore {
         list.add(new Provider("cloudflare", "Cloudflare 通道",
                 "免费网址每次重启都会变；访客打开直接进网站，没有提示页",
                 30000, false));
+        list.add(new Provider("cloudflare-quic", "Cloudflare 备用通道",
+                "和 Cloudflare 通道同一家、换一种连接方式（UDP），"
+                + "主通道连不上时自动试它；访客打开直接进网站，"
+                + "没有提示页", 25000, false));
         list.add(new Provider("tunnelmole", "tunnelmole 通道",
                 "免费网址每次重启都会变，最长约 12 小时；访客打开直接进"
                 + "网站，没有提示页。免费版每小时最多开 10 次，APP 会"
@@ -256,7 +279,8 @@ public final class TunnelCore {
         if (id == null) return null;
         switch (id) {
             case "localhostrun": return "localhost.run";
-            case "cloudflare": return "api.trycloudflare.com";
+            case "cloudflare":
+            case "cloudflare-quic": return "api.trycloudflare.com";
             case "pinggy": return "free.pinggy.io";
             case "serveo": return "serveo.net";
             case "bore": return "bore.pub";
@@ -429,6 +453,7 @@ public final class TunnelCore {
         if (line == null || providerId == null) return null;
         switch (providerId) {
             case "cloudflare":
+            case "cloudflare-quic":
                 return parsePublicUrl(line);
             case "pinggy": {
                 Matcher m = PINGGY_URL.matcher(line);
@@ -531,6 +556,9 @@ public final class TunnelCore {
         StringBuilder sb = new StringBuilder(
                 "所有免费外网通道都连不上（本地/局域网访问不受影响）。逐个原因：\n");
         for (String r : providerReasons) sb.append("· ").append(r).append("\n");
+        sb.append("有提示页的通道只作最后兜底：无提示页通道全部"
+                + "失败后才会用；已配置固定域名时永不启用有提示页"
+                + "通道，固定域名不会跳到警告页。\n");
         sb.append("不用手动重试：APP 会在后台自动重试，网络一恢复"
                 + "（比如关掉 VPN、换 Wi-Fi/流量）会立刻再试，连上后"
                 + "发通知告诉你新网址。一直连不上就点外网卡片里的"
@@ -575,17 +603,24 @@ public final class TunnelCore {
      * regardless of the timer.
      */
     public static long retryDelayMs(int attempt) {
-        if (attempt <= 1) return 60_000L;
-        if (attempt == 2) return 2 * 60_000L;
-        if (attempt == 3) return 5 * 60_000L;
+        // v6.4.2: faster early ladder (30s/1m/2m/5m/10m) - most
+        // outages here are transient (VPN toggle, quota window,
+        // carrier blip) and a 1-minute first wait felt dead.
+        if (attempt <= 1) return 30_000L;
+        if (attempt == 2) return 60_000L;
+        if (attempt == 3) return 2 * 60_000L;
+        if (attempt == 4) return 5 * 60_000L;
         return 10 * 60_000L;
     }
 
     /** "约 2 分钟后自动重试（第 2 次）" for UI / notification. */
     public static String retryNote(int attempt, long delayMs) {
-        long min = Math.max(1, Math.round(delayMs / 60000.0));
-        return "外网暂时连不上，正在自动重试：约 " + min
-                + " 分钟后再试（第 " + attempt + " 次），"
+        String when = delayMs < 60000L
+                ? "约 " + Math.max(1, delayMs / 1000) + " 秒后再试"
+                : "约 " + Math.max(1,
+                        Math.round(delayMs / 60000.0)) + " 分钟后再试";
+        return "外网暂时连不上，正在自动重试：" + when
+                + "（第 " + attempt + " 次），"
                 + "网络恢复会立刻重试，连上后通知你新网址。"
                 + "本地/局域网访问不受影响。";
     }
