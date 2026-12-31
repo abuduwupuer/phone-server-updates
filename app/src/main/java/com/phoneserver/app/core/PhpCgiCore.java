@@ -490,6 +490,50 @@ public final class PhpCgiCore {
         }
     }
 
+
+    /**
+     * Real extension list for one bundled PHP binary: runs
+     * `php-cgi -m` with the site's php.ini and returns its module
+     * sections verbatim. Never a hard-coded list, so switching the
+     * site PHP version changes what is shown (audit fix #6).
+     */
+    public static String phpModulesText(File binary, File phpIni) {
+        try {
+            List<String> cmd = new ArrayList<>();
+            cmd.add(binary.getAbsolutePath());
+            if (phpIni != null && phpIni.isFile()) {
+                cmd.add("-c");
+                cmd.add(phpIni.getAbsolutePath());
+            }
+            cmd.add("-m");
+            ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.environment().clear();
+            pb.environment().put("REDIRECT_STATUS", "200");
+            Process proc = pb.start();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            ByteArrayOutputStream err = new ByteArrayOutputStream();
+            Thread t = pump(proc.getInputStream(), buf, 256 * 1024, null);
+            Thread e = pump(proc.getErrorStream(), err, 65536, null);
+            if (!proc.waitFor(10, TimeUnit.SECONDS)) {
+                proc.destroyForcibly();
+                return "扩展清单运行超时。";
+            }
+            joinQuiet(t);
+            joinQuiet(e);
+            String out = new String(buf.toByteArray(),
+                    StandardCharsets.UTF_8).trim();
+            if (out.isEmpty()) {
+                String msg = new String(err.toByteArray(),
+                        StandardCharsets.UTF_8).trim();
+                return "扩展清单没能运行"
+                        + (msg.isEmpty() ? "。" : "：" + msg);
+            }
+            return out;
+        } catch (Exception e) {
+            return "扩展清单没能运行：" + e.getMessage();
+        }
+    }
+
     /** Validate an env var name coming from user config before injection. */
     public static boolean isValidEnvName(String name) {
         if (name == null || name.isEmpty() || name.length() > 64) return false;
