@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 
-/** v6.4.3 Mpay/ThinkPHP compat: stale index setting, runtime dirs. */
+/** v6.5.0 Mpay/ThinkPHP compat: stale index setting, runtime dirs. */
 public class TestV643 {
     static int passed, failed;
 
@@ -98,9 +98,9 @@ public class TestV643 {
 
         String manifest = new String(Files.readAllBytes(
                 Paths.get("app/src/main/AndroidManifest.xml")), "UTF-8");
-        check("version 6.4.3/117",
-                manifest.contains("versionName=\"6.4.3\"")
-                        && manifest.contains("versionCode=\"117\""));
+        check("version 6.5.0/118",
+                manifest.contains("versionName=\"6.5.0\"")
+                        && manifest.contains("versionCode=\"118\""));
 
         System.out.println("TestV643: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
