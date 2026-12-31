@@ -20,10 +20,10 @@ public class TestV651 {
 
     public static void main(String[] args) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
-        check("version 6.5.3/121",
-                manifest.contains("android:versionName=\"6.5.3\"")
+        check("version 6.5.4/122",
+                manifest.contains("android:versionName=\"6.5.4\"")
                         && manifest.contains(
-                                "android:versionCode=\"121\""));
+                                "android:versionCode=\"122\""));
         check("listener package visibility query",
                 manifest.contains("<queries>")
                         && manifest.contains("cn.mpay.listener"));
@@ -92,10 +92,12 @@ public class TestV651 {
         check("next step start shop",
                 MpayCore.paymentNextStep(false, true, true, 8, true)
                         .contains("启动商城"));
-        check("source note says not bundled/redistributed",
-                MpayCore.listenerSourceNote().contains("不把它打包")
+        check("source note says direct download + risk",
+                MpayCore.listenerSourceNote().contains("不用选文件")
                         && MpayCore.listenerSourceNote()
-                                .contains("校验不过不安装"));
+                                .contains("校验不过不安装")
+                        && MpayCore.listenerSourceNote()
+                                .contains("再分发授权"));
 
         // Wiring: dedicated page first in capability centre,
         // one-tap entry, import verification, installer handoff.
@@ -122,10 +124,10 @@ public class TestV651 {
                         && installer.contains("looksLikeApk"));
         String main = read("app/src/main/java/com/phoneserver/app/"
                 + "MainActivity.java");
-        check("workbench payment entry + picker wiring",
+        check("workbench payment entry, no picker wiring",
                 main.contains("showTab(EasyCore.TAB_MPAY)")
-                        && main.contains("REQ_PICK_LISTENER")
-                        && main.contains("handleListenerPicked"));
+                        && !main.contains("REQ_PICK_LISTENER")
+                        && !main.contains("handleListenerPicked"));
         String provider = read("app/src/main/java/com/phoneserver/"
                 + "app/UpdateFileProvider.java");
         check("provider serves listener dir read-only",
