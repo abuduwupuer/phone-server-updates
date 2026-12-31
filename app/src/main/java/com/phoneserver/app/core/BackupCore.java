@@ -636,8 +636,15 @@ public final class BackupCore {
 
     /** Daily auto-backup is due when there is none or it is a day old. */
     public static boolean snapshotDue(File latest, long now) {
+        return snapshotDue(latest, now, DAILY_MS);
+    }
+    /** v6.7.0 audit #16: due by the configured interval
+     *  (intervalMs<=0 = auto-backup off, never due). */
+    public static boolean snapshotDue(File latest, long now,
+                                      long intervalMs) {
+        if (intervalMs <= 0) return false;
         return latest == null || !latest.isFile()
-                || now - latest.lastModified() >= DAILY_MS;
+                || now - latest.lastModified() >= intervalMs;
     }
 
     // ---- SQL text helpers (database export / import) -------------------------
