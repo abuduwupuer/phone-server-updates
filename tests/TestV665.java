@@ -3,7 +3,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-/** v6.6.7 audit fix #11: a corrupt kept listener APK trapped
+/** v6.6.8 audit fix #11: a corrupt kept listener APK trapped
  *  the one-tap entry -- existence alone was shown as
  *  "已下载校验存好" without verification, install always
  *  failed verification, and no re-download entry appeared.
@@ -21,9 +21,9 @@ public class TestV665 {
     }
     public static void main(String[] a) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.7/135",
-                manifest.contains("versionName=\"6.6.7\"")
-                && manifest.contains("versionCode=\"135\""));
+        check("version 6.6.8/135",
+                manifest.contains("versionName=\"6.6.8\"")
+                && manifest.contains("versionCode=\"136\""));
 
         String ready = MpayCore.listenerLocalStatusText(
                 MpayCore.LISTENER_LOCAL_READY);
