@@ -2225,10 +2225,10 @@ public class ServerService extends Service {
         String url = bestUrl();
         Notification.Builder b = Notify.builder(this,
                 Notify.CHANNEL_SERVER)
-                .setContentTitle(tunnelState == TunnelState.ON
+                .setContentTitle(com.phoneserver.app.core.I18nCore.t(tunnelState == TunnelState.ON
                         ? "VEYR 运行中 · 外网已开启"
-                        : "VEYR 运行中")
-                .setContentText(summary)
+                        : "VEYR 运行中"))
+                .setContentText(com.phoneserver.app.core.I18nCore.t(summary))
                 .setStyle(new Notification.BigTextStyle()
                         .bigText(big)
                         .setSummaryText(runningSiteName))
