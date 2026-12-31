@@ -32,6 +32,124 @@ public final class MpayCore {
     public static final String PREFIX = "/__mpay";
     public static final int DEFAULT_PORT = 18081;
 
+    // ---- v6.5.1 listener assistant one-tap install -----------------
+    //
+    // The listener assistant is a closed-source third-party APK.
+    // The package the user supplied contains no redistribution
+    // licence and no official download address, so VEYR neither
+    // bundles it nor re-hosts it publicly. Instead the user picks
+    // their own MPAY listener zip/APK once; VEYR verifies it
+    // against the pinned identity below, keeps the verified copy
+    // in private storage, and from then on installs/opens it in
+    // one tap from the 收款系统 page. A newer official build is
+    // accepted only with the same package and signing certificate.
+
+    public static final String LISTENER_PACKAGE = "cn.mpay.listener";
+    public static final String LISTENER_VERSION_NAME = "1.0.1";
+    public static final long LISTENER_VERSION_CODE = 8;
+    public static final long LISTENER_APK_SIZE = 9113673L;
+    public static final String LISTENER_APK_SHA256 =
+            "f208b2f5dcadc8ddf5953e5360591eea89a16d6a4e36528a96db2f83f56c6615";
+    public static final String LISTENER_CERT_SHA256 =
+            "9a5b4bb07d0e52065e66ceebfa4cdee40edaa3810edcabca749af0f8c2097715";
+    /** Refuse absurd imports before they fill the phone. */
+    public static final long LISTENER_MAX_BYTES = 64L * 1024 * 1024;
+
+    /**
+     * Verify an imported listener APK identity. Returns "" when
+     * it may be installed, otherwise a plain-words refusal.
+     * The known 1.0.1 build must match its pinned SHA-256; a
+     * newer build must still carry the same package and signer.
+     */
+    public static String verifyListener(String packageName,
+            long versionCode, String apkSha256, String certSha256) {
+        if (packageName == null
+                || !LISTENER_PACKAGE.equals(packageName)) {
+            return "这不是 MPay 监听助手（包名不对），没有安装。"
+                    + "请选择你拿到的 MPAY 监听助手 zip 或 APK。";
+        }
+        if (certSha256 == null || !LISTENER_CERT_SHA256
+                .equalsIgnoreCase(certSha256.trim())) {
+            return "监听助手签名对不上，可能不是官方版本，"
+                    + "没有安装。签名不符时先核对 APK 来源，"
+                    + "不要卸载旧版来绕过。";
+        }
+        if (versionCode < LISTENER_VERSION_CODE) {
+            return "这个监听助手版本太旧（" + versionCode
+                    + "），没有安装。用 1.0.1 或更新的官方包。";
+        }
+        if (versionCode == LISTENER_VERSION_CODE
+                && (apkSha256 == null || !LISTENER_APK_SHA256
+                        .equalsIgnoreCase(apkSha256.trim()))) {
+            return "监听助手文件校验没通过（内容和官方 1.0.1 "
+                    + "对不上，可能下载坏了或被改过），没有安装。"
+                    + "重新拿到官方包再导入。";
+        }
+        return "";
+    }
+
+    /** Zip entry that may hold the listener APK. */
+    public static boolean isListenerApkEntry(String entryName) {
+        if (entryName == null) return false;
+        String n = entryName.replace('\\', '/');
+        if (n.startsWith("/") || n.contains("../")
+                || n.endsWith("/")) {
+            return false;
+        }
+        return n.toLowerCase(Locale.ROOT).endsWith(".apk");
+    }
+
+    /**
+     * One-line state for the 收款系统 page chain:
+     * shop -> MPay service -> listener assistant.
+     */
+    public static String paymentChainLine(boolean shopRunning,
+            boolean mpayDeployed, boolean mpayEnabled,
+            long listenerInstalledCode, boolean listenerReadyLocal) {
+        String shop = shopRunning ? "商城运行中" : "商城未启动";
+        String mpay = !mpayDeployed ? "MPay 未部署"
+                : mpayEnabled ? "MPay 运行中" : "MPay 未启用";
+        String listener = listenerInstalledCode > 0
+                ? "监听助手已安装"
+                : listenerReadyLocal ? "监听助手待安装"
+                : "监听助手未导入";
+        return shop + " · " + mpay + " · " + listener;
+    }
+
+    /** Next single step, so the page never leaves the user guessing. */
+    public static String paymentNextStep(boolean shopRunning,
+            boolean mpayDeployed, boolean mpayEnabled,
+            long listenerInstalledCode, boolean listenerReadyLocal) {
+        if (!mpayDeployed) {
+            return "下一步：回工作台上传你的 MPay 源码 zip 部署成网站。";
+        }
+        if (!mpayEnabled) {
+            return "下一步：点「一键启用 MPay 服务」。";
+        }
+        if (listenerInstalledCode <= 0 && !listenerReadyLocal) {
+            return "下一步：点「一键下载安装监听助手」，"
+                    + "选你拿到的 MPAY 监听助手 zip，校验通过自动安装。";
+        }
+        if (listenerInstalledCode <= 0) {
+            return "下一步：点「一键安装监听助手」，在系统页面点安装。";
+        }
+        if (!shopRunning) {
+            return "下一步：回工作台启动商城，再复制支付参数填到商城。";
+        }
+        return "下一步：在 MPay 后台加收款通道，监听助手填通知地址"
+                + "和通知密钥，小额真付一笔验证。";
+    }
+
+    public static String listenerSourceNote() {
+        return "监听助手是 MPay 官方的单独 APP，闭源、没有给"
+                + "再分发授权，所以 VEYR 不把它打包进软件、"
+                + "也不公开转发下载。你第一次点一键安装时，"
+                + "选你自己拿到的 MPAY 监听助手 zip/APK，"
+                + "VEYR 会校验包名、签名和文件指纹，"
+                + "校验不过不安装；校验通过后存一份在手机里，"
+                + "以后重装/升级一键就能装。";
+    }
+
     private MpayCore() { }
 
     /** Marker files of an MPay (ThinkPHP) deployment. */
@@ -99,7 +217,8 @@ public final class MpayCore {
 
     public static String listenerSteps() {
         return "到账监听用 MPay 监听助手（单独安装，和 VEYR、"
-                + "微信/支付宝装在同一台手机）：\n"
+                + "微信/支付宝装在同一台手机）。在收款系统页点"
+                + "「一键下载安装监听助手」即可装好：\n"
                 + "1. MPay 后台新增微信/支付宝手机监听通道，"
                 + "上传你的收款码，拿到通道的通知地址和通知密钥。\n"
                 + "2. 打开监听助手 → 我的 → 转发通道 → 添加，"
