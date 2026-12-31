@@ -263,8 +263,8 @@ public class TestV41Stage2 {
                 "app/src/main/AndroidManifest.xml");
         check(manifest.contains("StatusWidgetProvider")
                 && manifest.contains("@xml/shortcuts")
-                && manifest.contains("android:versionName=\"6.8.0\"")
-                && manifest.contains("android:versionCode=\"143\""),
+                && manifest.contains("android:versionName=\"6.8.1\"")
+                && manifest.contains("android:versionCode=\"144\""),
                 "manifest widget+shortcuts, version kept");
         String main = read("app/src/main/java/com/phoneserver/"
                 + "app/MainActivity.java");
