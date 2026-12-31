@@ -4989,6 +4989,11 @@ public class MainActivity extends Activity {
             langRow.addView(b);
         }
         card.addView(langRow);
+        TextView langNote = UiKit.label(this,
+                com.phoneserver.app.core.I18nCore.coverageNote(),
+                12.5f, false, UiKit.textMuted(this));
+        langNote.setPadding(0, dp(4), 0, 0);
+        card.addView(langNote);
         TextView accentTitle = UiKit.label(this, "强调色", 14, true,
                 UiKit.textPrimary(this));
         accentTitle.setPadding(0, dp(14), 0, 0);
