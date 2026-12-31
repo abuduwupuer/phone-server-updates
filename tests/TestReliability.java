@@ -187,9 +187,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"6.5.6\"")
-                && manifest.contains("android:versionCode=\"124\""),
-                "version 6.5.6/124");
+        check(manifest.contains("android:versionName=\"6.5.7\"")
+                && manifest.contains("android:versionCode=\"125\""),
+                "version 6.5.7/125");
         String server = read(
                 "app/src/main/java/com/phoneserver/app/ServerService.java");
         check(server.contains("TunnelCore.isProbeAlive")
@@ -414,9 +414,8 @@ public final class TestReliability {
         String tools = read("app/src/main/java/com/phoneserver"
                 + "/app/ToolsUi.java");
         check(tools.contains("旧版本为兼容老源码保留")
-                && tools.contains("旧引擎（Lighttpd/Apache）"
-                        + "为兼容已配置站点保留"),
-                "php/engine compat annotations");
+                && tools.contains("旧引擎 Lighttpd/Apache 已移除"),
+                "php compat + removed-engine annotations");
         check(com.phoneserver.app.core.PhpVersionCore.VERSIONS
                         .size() == 5,
                 "php versions retained for compat");
