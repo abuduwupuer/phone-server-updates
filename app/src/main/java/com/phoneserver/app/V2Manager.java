@@ -856,6 +856,21 @@ public final class V2Manager {
                 }
                 return;
             }
+            if (WebAdminCore.isLogoutRequest(method, path)) {
+                // v6.5.9 audit fix #5: the dashboard 退出登录 form
+                // posts here; without this route it fell through
+                // to the dashboard and the session was never
+                // revoked. Revoke server-side (the old cookie
+                // stops working even if copied), clear the
+                // browser cookie, and land on the login page.
+                // An unauthenticated / invalid cookie must not
+                // kill someone else's live session.
+                if (authed) webSessions.revoke();
+                respond(os, 302, "text/html; charset=utf-8", "",
+                        "Location: /\r\nSet-Cookie: "
+                                + WebAdminCore.clearSessionCookie());
+                return;
+            }
             if (!authed) {
                 respond(os, 200, "text/html; charset=utf-8",
                         WebAdminCore.renderLoginPage(null), null);
