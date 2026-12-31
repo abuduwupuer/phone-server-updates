@@ -32,6 +32,9 @@ public class PhoneServerApplication extends Application {
                 AppState.appendLog(appCtx, "APP 崩溃了（"
                         + thread.getName() + "）：" + err
                         + "。重新打开 APP 后把这条截图发我。");
+                // v6.5.2: next open shows a workbench banner
+                // straight to the run log.
+                AppState.markCrashPending(appCtx, String.valueOf(err));
             } catch (Throwable ignored) { }
             if (prev != null) prev.uncaughtException(thread, err);
         });
