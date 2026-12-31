@@ -63,8 +63,8 @@ public class TestV670 {
         && bm.contains("if (backupH <= 0) return;")
         && !bm.contains("每天自动备份"));
   String manifest=read("app/src/main/AndroidManifest.xml");
-  check("version 6.7.0/138",manifest.contains("versionName=\"6.7.3\"")
-        &&manifest.contains("versionCode=\"141\""));
+  check("version 6.7.0/138",manifest.contains("versionName=\"6.7.4\"")
+        &&manifest.contains("versionCode=\"142\""));
   System.out.println("TestV670: "+passed+" passed, "+failed+" failed");
   if(failed>0)System.exit(1);
  }
