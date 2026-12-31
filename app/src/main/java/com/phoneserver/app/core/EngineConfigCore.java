@@ -140,11 +140,17 @@ public final class EngineConfigCore {
         public boolean cors;
         public String rewriteTemplate = "auto";
         public int mpayPort;             // 0 = no MPay proxy
+        /** v6.6.1: bound domain -> that site's own port. Each
+            becomes an nginx vhost on the main port proxying to
+            the site, mirroring builtin Host routing. */
+        public java.util.Map<String, Integer> hostRoutes =
+                new java.util.LinkedHashMap<>();
         public java.util.Map<String, String> phpEnv =
                 new java.util.LinkedHashMap<>();
         public boolean anyProtection() {
             return localhostOnly || !htpasswdPath.isEmpty()
-                    || mpayPort > 0 || !phpEnv.isEmpty();
+                    || mpayPort > 0 || !phpEnv.isEmpty()
+                    || !hostRoutes.isEmpty();
         }
     }
 
@@ -336,6 +342,64 @@ public final class EngineConfigCore {
             out = out.replace("location = /__phoneserver_probe__ {",
                     "location = /__phoneserver_probe__ {\n"
                             + "            auth_basic off;");
+        }
+        // 6) v6.6.1: multi-site domain vhosts. A bound domain
+        // arriving on the main port proxies to that site's own
+        // listener (which applies its own settings); unmatched
+        // hosts keep hitting the main server block above.
+        if (!g.hostRoutes.isEmpty()) {
+            StringBuilder vhosts = new StringBuilder();
+            for (java.util.Map.Entry<String, Integer> e
+                    : g.hostRoutes.entrySet()) {
+                String domain = MultiSiteCore
+                        .normalizeDomainBinding(e.getKey());
+                int target = e.getValue() == null ? 0 : e.getValue();
+                if (domain.isEmpty() || target <= 0 || target == port
+                        || !safeNginxValue(domain)
+                        || !domain.matches(
+                                "\\*?\\.?[a-z0-9][a-z0-9.\\-]*")) {
+                    r.error = "绑定的域名 " + e.getKey()
+                            + " 没法安全写进 Nginx 配置，"
+                            + "已取消 Nginx 启动（自研引擎不受影响）。";
+                    return r;
+                }
+                vhosts.append("\n    # v6.6.1 domain binding -> site port ")
+                        .append(target).append("\n    server {\n");
+                if (g.localhostOnly) {
+                    vhosts.append("        listen 127.0.0.1:")
+                            .append(port).append(";\n");
+                } else {
+                    vhosts.append("        listen ").append(port)
+                            .append(";\n        listen [::]:")
+                            .append(port).append(";\n");
+                }
+                vhosts.append("        server_name ").append(domain)
+                        .append(";\n        location / {\n"
+                        + "            proxy_pass http://127.0.0.1:")
+                        .append(target).append(";\n"
+                        + "            proxy_set_header Host $host;\n"
+                        + "            proxy_set_header X-Forwarded-Host"
+                        + " $host;\n"
+                        + "            proxy_set_header X-Real-IP"
+                        + " $remote_addr;\n"
+                        + "            proxy_set_header X-Forwarded-For"
+                        + " $proxy_add_x_forwarded_for;\n"
+                        + "            proxy_set_header X-Forwarded-Proto"
+                        + " $scheme;\n"
+                        + "            proxy_set_header X-Veyr-Host-Route"
+                        + " 1;\n"
+                        + "            proxy_read_timeout 120s;\n"
+                        + "            proxy_send_timeout 120s;\n"
+                        + "        }\n    }\n");
+            }
+            int lastBrace = out.lastIndexOf('}');
+            if (lastBrace < 0) {
+                r.error = "Nginx 配置结构不对，没法加域名分流，"
+                        + "已取消 Nginx 启动。";
+                return r;
+            }
+            out = out.substring(0, lastBrace) + vhosts
+                    + out.substring(lastBrace);
         }
         r.config = out;
         return r;
