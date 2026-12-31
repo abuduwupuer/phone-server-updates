@@ -4675,10 +4675,14 @@ public class MainActivity extends Activity {
                     if (!alive()) return;
                     new AlertDialog.Builder(this)
                             .setTitle("搬家包导入不了")
+                            // v6.6.4 audit fix #10: no blanket
+                            // "数据没有动" here -- importPack
+                            // appends the truthful written-state
+                            // (partial writes named, or untouched
+                            // only when nothing landed yet).
                             .setMessage(info + "\n\n"
                                     + ErrorCore.plain("没成功", e)
-                                    + "\n\n现在的数据没有动。"
-                                    + "把这个弹窗截图发我，"
+                                    + "\n\n把这个弹窗截图发我，"
                                     + "我照着上面写的原因修。")
                             .setPositiveButton("知道了", null)
                             .show();
