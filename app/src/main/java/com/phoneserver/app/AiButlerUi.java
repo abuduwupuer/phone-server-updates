@@ -442,8 +442,9 @@ public final class AiButlerUi {
         List<String> history = HistoryLog.readLines(activity,
                 HistoryCore.MAX_LINES);
         long since = System.currentTimeMillis() - 24L * 3600_000L;
-        s.historyVisits24h = (int) HistoryCore.countSince(history,
-                HistoryCore.VISIT, since);
+        // External visitors only; local previews are not visits.
+        s.historyVisits24h = (int) HistoryCore.countVisitsSince(
+                history, since, true);
         s.historyChannel24h = (int) HistoryCore.countSince(history,
                 HistoryCore.CHANNEL, since);
         s.historyProbeFail24h = (int) HistoryCore.countSince(history,
