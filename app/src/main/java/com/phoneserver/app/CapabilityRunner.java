@@ -44,6 +44,12 @@ public final class CapabilityRunner {
     public static final String PREF_WEBDAV_URL = "cap_webdav_url";
     public static final String PREF_WEBDAV_USER = "cap_webdav_user";
     public static final String PREF_WEBDAV_LAST = "cap_webdav_last";
+    // v6.7.1 audit #17: auto upload + remote restore.
+    public static final String PREF_WEBDAV_AUTO = "cap_webdav_auto";
+    public static final String PREF_WEBDAV_UPLOADED =
+            "cap_webdav_uploaded_name";
+    public static final String PREF_WEBDAV_ATTEMPT =
+            "cap_webdav_auto_attempt";
     public static final String PREF_ALERT_ON = "cap_smtp_alert_on";
     public static final String PREF_ALERT_TO = "cap_smtp_alert_to";
     public static final String PREF_PLUGINS = "cap_plugins";
@@ -311,7 +317,9 @@ public final class CapabilityRunner {
             if (code == 200 || code == 201 || code == 204) {
                 AppState.prefs(ctx).edit().putLong(
                         PREF_WEBDAV_LAST,
-                        System.currentTimeMillis()).apply();
+                        System.currentTimeMillis())
+                        .putString(PREF_WEBDAV_UPLOADED,
+                                snap.getName()).apply();
                 HistoryLog.record(ctx, HistoryCore.BACKUP,
                         "整站备份已上传 WebDAV 异地保存");
             } else {
@@ -326,6 +334,197 @@ public final class CapabilityRunner {
                     + "本地备份还在，不受影响。";
         } finally {
             if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean
+            WEBDAV_BUSY = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    private static void webDavAuth(Context ctx,
+                                   HttpURLConnection conn) {
+        String user = AppState.safeString(ctx,
+                PREF_WEBDAV_USER, "").trim();
+        if (user.isEmpty()) return;
+        String pass = SecureStore.get(ctx,
+                SecureStore.WEBDAV_PASSWORD);
+        String auth = user + ":" + (pass == null ? "" : pass);
+        conn.setRequestProperty("Authorization", "Basic "
+                + Base64.encodeToString(auth.getBytes(
+                        StandardCharsets.UTF_8), Base64.NO_WRAP));
+    }
+
+    /**
+     * v6.7.1 audit #17: WebDAV was manual-upload only, so the
+     * off-site copy silently went stale. When the user turns
+     * auto upload on, a snapshot newer than the last uploaded
+     * one is sent in the background (server tick / app open),
+     * with a 30-minute retry gate after a failure. Off by
+     * default; never blocks or breaks serving.
+     */
+    public static void maybeAutoWebDav(Context ctx) {
+        try {
+            if (!AppState.safeBoolean(ctx, PREF_WEBDAV_AUTO, false)) {
+                return;
+            }
+            String base = AppState.safeString(ctx,
+                    PREF_WEBDAV_URL, "").trim();
+            if (!CapabilityCore.webDavUrlError(base).isEmpty()) return;
+            Context app = ctx.getApplicationContext();
+            SiteStore store = new SiteStore(app.getFilesDir(),
+                    AppState.phpRuntimeAvailable(app),
+                    AppState.javaRuntimeAvailable(app));
+            SiteStore.Site site = store.loadSite(
+                    AppState.currentSiteId(app));
+            if (site == null) return;
+            File snap = store.latestSnapshot(site.id);
+            if (snap == null || !snap.isFile()) return;
+            long now = System.currentTimeMillis();
+            if (!CapabilityCore.webDavAutoDue(true, snap.getName(),
+                    AppState.safeString(app, PREF_WEBDAV_UPLOADED, ""),
+                    AppState.safeLong(app, PREF_WEBDAV_ATTEMPT, 0),
+                    now)) {
+                return;
+            }
+            if (!WEBDAV_BUSY.compareAndSet(false, true)) return;
+            AppState.prefs(app).edit()
+                    .putLong(PREF_WEBDAV_ATTEMPT, now).apply();
+            new Thread(() -> {
+                try {
+                    String line = uploadLatestToWebDav(app);
+                    boolean ok = snap.getName().equals(
+                            AppState.safeString(app,
+                                    PREF_WEBDAV_UPLOADED, ""));
+                    Notify.system(app,
+                            ok ? "备份已自动上传 WebDAV"
+                                    : "WebDAV 自动上传没成功",
+                            ok ? "最新整站备份已异地保存。"
+                                    : line + "稍后会自动重试，"
+                                            + "本地备份不受影响。");
+                } catch (Throwable ignored) {
+                } finally {
+                    WEBDAV_BUSY.set(false);
+                }
+            }, "webdav-auto").start();
+        } catch (Throwable ignored) {
+            // Auto upload must never break serving.
+        }
+    }
+
+    /** Remote backup names, newest first. Blocking; off-UI. */
+    public static List<String> listWebDavBackups(Context ctx)
+            throws Exception {
+        String base = AppState.safeString(ctx,
+                PREF_WEBDAV_URL, "").trim();
+        String err = CapabilityCore.webDavUrlError(base);
+        if (!err.isEmpty()) throw new Exception(err);
+        String url = base.endsWith("/") ? base : base + "/";
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(30000);
+            conn.setRequestMethod("PROPFIND");
+            conn.setRequestProperty("Depth", "1");
+            conn.setInstanceFollowRedirects(false);
+            webDavAuth(ctx, conn);
+            int code = conn.getResponseCode();
+            if (code != 200 && code != 207) {
+                throw new Exception(
+                        CapabilityCore.webDavResultText(code));
+            }
+            StringBuilder sb = new StringBuilder();
+            try (InputStream in = conn.getInputStream()) {
+                byte[] buf = new byte[16 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0
+                        && sb.length() < 2_000_000) {
+                    sb.append(new String(buf, 0, n,
+                            StandardCharsets.UTF_8));
+                }
+            }
+            return CapabilityCore.parseWebDavBackups(sb.toString());
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /**
+     * v6.7.1 audit #17: restore a backup straight from WebDAV
+     * (previously the uploaded copy could not be brought back
+     * in-app at all). Downloads to cache, then goes through
+     * the same verified restore as a local backup file:
+     * inspect + space check + pre-restore rollback snapshot +
+     * start-and-verify. Blocking; call off-UI.
+     */
+    public static String downloadAndRestoreWebDav(Context ctx,
+                                                  String name) {
+        String base = AppState.safeString(ctx,
+                PREF_WEBDAV_URL, "").trim();
+        String err = CapabilityCore.webDavUrlError(base);
+        if (!err.isEmpty()) return err;
+        if (name == null || name.contains("/") || name.contains("..")
+                || !name.toLowerCase(java.util.Locale.ROOT)
+                        .endsWith(".zip")) {
+            return "这个远端文件名不对，没恢复。";
+        }
+        File tmp = new File(ctx.getCacheDir(),
+                "webdav-restore-" + System.nanoTime() + ".zip");
+        HttpURLConnection conn = null;
+        try {
+            String target = CapabilityCore.webDavTargetUrl(base, name);
+            conn = (HttpURLConnection) new URL(target)
+                    .openConnection();
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(180000);
+            conn.setRequestMethod("GET");
+            conn.setInstanceFollowRedirects(false);
+            webDavAuth(ctx, conn);
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                return CapabilityCore.webDavResultText(code)
+                        + "没下载，没恢复，网站没动。";
+            }
+            long usable = ctx.getCacheDir().getUsableSpace();
+            try (InputStream in = conn.getInputStream();
+                 OutputStream out = new java.io.FileOutputStream(tmp)) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                long total = 0;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (usable > 0 && total > usable) {
+                        return "手机空间不够装下这份备份，"
+                                + "没恢复，网站没动。";
+                    }
+                    out.write(buf, 0, n);
+                }
+            }
+            if (tmp.length() < 100) {
+                return "下载下来的文件是空的，没恢复，网站没动。";
+            }
+            SiteStore store = new SiteStore(ctx.getFilesDir(),
+                    AppState.phpRuntimeAvailable(ctx),
+                    AppState.javaRuntimeAvailable(ctx));
+            SiteStore.Site current = store.loadSite(
+                    AppState.currentSiteId(ctx));
+            BackupManager.RestoreOutcome o = BackupManager.restore(
+                    ctx, store, tmp, current);
+            HistoryLog.record(ctx, HistoryCore.BACKUP,
+                    "已从 WebDAV 恢复整站备份");
+            return "已从 WebDAV 恢复「" + o.site.name + "」。"
+                    + (o.rollbackSnapshot != null
+                            ? "恢复前的样子已自动备份，可回滚。" : "")
+                    + (o.mariaNote == null || o.mariaNote.isEmpty()
+                            ? "" : o.mariaNote)
+                    + o.verifyText;
+        } catch (Exception e) {
+            return "从 WebDAV 恢复没成功（已拦下）："
+                    + (e.getMessage() == null ? "连不上或文件不对"
+                            : e.getMessage())
+                    + "。恢复前自动备份还在，可在备份/恢复里回滚。";
+        } finally {
+            if (conn != null) conn.disconnect();
+            try { tmp.delete(); } catch (Exception ignored) { }
         }
     }
 
