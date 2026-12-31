@@ -24,6 +24,7 @@ import com.phoneserver.app.core.ErrorCore;
 import com.phoneserver.app.core.EditorCore;
 import com.phoneserver.app.core.EngineConfigCore;
 import com.phoneserver.app.core.MariaDbCore;
+import com.phoneserver.app.core.MultiSiteCore;
 import com.phoneserver.app.core.PhpVersionCore;
 import com.phoneserver.app.core.SiteConfig;
 import com.phoneserver.app.core.SiteStore;
@@ -56,6 +57,10 @@ public final class ToolsUi {
     private TextView ftpStatus;
     private TextView webAdminStatus;
     private TextView siteInfo;
+    private EditText multiPortInput;
+    private EditText multiDomainInput;
+    private TextView multiStatus;
+    private String multiSiteId = "";
     private TextView javaStatus;
     private final List<Button> javaMirrorChips = new ArrayList<>();
     private final List<Button> phpChips = new ArrayList<>();
@@ -514,27 +519,108 @@ public final class ToolsUi {
         LinearLayout multiCard = UiKit.card(activity, root, "多个网站同时开");
         UiKit.help(activity, multiCard, "tools-multi-site",
                 "给当前站点单独设一个端口（和域名），多个站点可以同时运行、各自 PHP 版本。"
-                + "主站点仍用服务器页的端口。");
-        EditText sitePort = input("当前站点独立端口（0 = 不启用，比如 8081）", "",
+                + "主站点仍用服务器页的端口。绑了域名后，用这个域名打开"
+                + "主端口或它自己的端口，都会进这个站点（按域名分流）；"
+                + "用局域网 IP 或临时网址打开不受影响。域名要先解析到"
+                + "这台手机（或在路由器/电脑 hosts 里指向手机 IP）。");
+        multiStatus = UiKit.hint(activity, "");
+        multiCard.addView(multiStatus);
+        // v6.6.1 audit fix #7: inputs are prefilled with the
+        // saved values (see refreshInner). Before this they were
+        // always blank, so tapping 保存 silently cleared the
+        // configured port/domain.
+        multiPortInput = input("当前站点独立端口（0 = 不启用，比如 8081）", "",
                 false);
-        sitePort.setInputType(InputType.TYPE_CLASS_NUMBER);
-        EditText siteDomain = input("绑定域名（可空，比如 test.local）", "", false);
-        multiCard.addView(sitePort);
-        multiCard.addView(siteDomain);
+        multiPortInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        multiDomainInput = input("绑定域名（可空，比如 test.local）", "", false);
+        multiCard.addView(multiPortInput);
+        multiCard.addView(multiDomainInput);
         LinearLayout multiRow = UiKit.row(activity);
         Button multiSave = UiKit.smallButton(activity, "保存并启动多站点");
-        multiSave.setOnClickListener(v -> bg("多站点", () -> {
-            SiteStore.Site site = currentSite();
-            if (site == null) return "还没有站点。";
-            SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
-            cfg.sitePort = parsePort(sitePort.getText().toString(), 0);
-            cfg.siteDomain = siteDomain.getText().toString().trim();
-            cfg.save(store.siteDirOf(site));
-            String err = V2Manager.startExtraSites(activity);
-            return err != null ? err
-                    : "已保存。正在运行的额外站点：" + V2Manager.extraSiteCount()
-                    + " 个。给其他站点设端口时，先切换到那个站点再来这里设置。";
-        }));
+        multiSave.setOnClickListener(v -> {
+            // Read the fields on the UI thread, validate BEFORE
+            // saving: a typo must never clear a working config.
+            String portText = multiPortInput.getText().toString().trim();
+            String domainText = multiDomainInput.getText().toString().trim();
+            bg("多站点", () -> {
+                SiteStore.Site site = currentSite();
+                if (site == null) return "还没有站点。";
+                int port;
+                if (portText.isEmpty()) {
+                    port = 0;
+                } else {
+                    try {
+                        port = Integer.parseInt(portText);
+                    } catch (NumberFormatException e) {
+                        return "端口填得不对：「" + portText
+                                + "」。填 1024–65535 的数字，"
+                                + "或者填 0 不启用。原来的配置没动。";
+                    }
+                    if (port != 0 && !MultiSiteCore.isUsablePort(port)) {
+                        return "端口 " + port + " 不能用。填 1024–65535，"
+                                + "或者填 0 不启用。原来的配置没动。";
+                    }
+                }
+                if (port > 0 && port == AppState.port(activity)) {
+                    return "端口 " + port + " 是主站正在用的端口，"
+                            + "换一个（比如 8081）。原来的配置没动。";
+                }
+                String domain = MultiSiteCore
+                        .normalizeDomainBinding(domainText);
+                if (!domain.isEmpty()) {
+                    MultiSiteCore.SiteBinding probe =
+                            new MultiSiteCore.SiteBinding(
+                                    site.id, site.name,
+                                    Math.max(port, 8080), domain);
+                    String err = MultiSiteCore.validateBinding(probe);
+                    if (err != null) {
+                        return err + "原来的配置没动。";
+                    }
+                    if (port == 0
+                            && !site.id.equals(
+                                    AppState.currentSiteId(activity))) {
+                        return "绑了域名还要给这个站点设一个独立端口"
+                                + "（比如 8081），不然域名分流没法转到它。"
+                                + "原来的配置没动。";
+                    }
+                }
+                // Conflict-check the whole set with the proposed
+                // values BEFORE writing anything.
+                List<MultiSiteCore.SiteBinding> all =
+                        new ArrayList<>();
+                for (SiteStore.Site other : store.listSites()) {
+                    SiteConfig oc = SiteConfig.load(
+                            store.siteDirOf(other));
+                    int p = other.id.equals(site.id) ? port : oc.sitePort;
+                    String d = other.id.equals(site.id)
+                            ? domain : oc.siteDomain;
+                    if (p <= 0 && d.isEmpty()) continue;
+                    all.add(new MultiSiteCore.SiteBinding(
+                            other.id, other.name, p,
+                            d.isEmpty() ? new String[0]
+                                    : new String[]{d}));
+                }
+                List<String> conflicts =
+                        MultiSiteCore.findConflicts(all);
+                if (!conflicts.isEmpty()) {
+                    return "没保存：" + String.join("；", conflicts)
+                            + "。原来的配置没动。";
+                }
+                SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
+                cfg.sitePort = port;
+                cfg.siteDomain = domain;
+                cfg.save(store.siteDirOf(site));
+                String err = V2Manager.startExtraSites(activity);
+                V2Manager.refreshHostBindings(activity);
+                return err != null ? err
+                        : "已保存。正在运行的额外站点："
+                        + V2Manager.extraSiteCount() + " 个。"
+                        + (domain.isEmpty() ? ""
+                                : "域名 " + domain
+                                        + " 已按域名分流到这个站点。")
+                        + "给其他站点设端口时，先切换到那个站点再来这里设置。";
+            });
+        });
         Button multiStop = UiKit.smallButton(activity,
                 "停止额外站点（MPay 除外）");
         multiStop.setOnClickListener(v -> {
@@ -616,6 +702,29 @@ public final class ToolsUi {
                     && i < mirrorIds.length; i++) {
                 UiKit.setChipSelected(activity, javaMirrorChips.get(i),
                         mirrorIds[i].equals(jcfg.javaMirror));
+            }
+        }
+        // v6.6.1: refill multi-site inputs when the current site
+        // changes (never clobber typing for the same site), and
+        // show the saved binding as a status line.
+        if (multiPortInput != null && site != null) {
+            SiteConfig mcfg = SiteConfig.load(store.siteDirOf(site));
+            if (!site.id.equals(multiSiteId)) {
+                multiSiteId = site.id;
+                multiPortInput.setText(mcfg.sitePort > 0
+                        ? String.valueOf(mcfg.sitePort) : "");
+                multiDomainInput.setText(mcfg.siteDomain);
+            }
+            if (multiStatus != null) {
+                UiKit.setTextIfChanged(multiStatus,
+                        "当前站点「" + site.name + "」："
+                        + (mcfg.sitePort > 0
+                                ? "独立端口 " + mcfg.sitePort
+                                : "没有独立端口（只用主端口）")
+                        + (mcfg.siteDomain.isEmpty()
+                                ? "，没绑域名。"
+                                : "，绑定域名 " + mcfg.siteDomain
+                                        + "（按域名分流到这个站点）。"));
             }
         }
         String[] ids = {EngineConfigCore.BUILTIN, EngineConfigCore.NGINX};
