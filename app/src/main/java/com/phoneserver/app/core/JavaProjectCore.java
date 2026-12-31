@@ -2507,6 +2507,14 @@ public final class JavaProjectCore {
         public String scheme = "http";
         /** true 时把 Host 改成 127.0.0.1:端口；默认保留原 Host，Spring 生成链接更准。 */
         public boolean rewriteHost;
+        /** v6.6.1: name shown on proxy error pages. Host routing
+            reuses this proxy for ordinary sites, whose error page
+            must not claim a Java service is down. */
+        public String backendLabel = "Java 服务";
+        /** v6.6.1: public host to write as X-Forwarded-Host when
+            the wire Host is loopback (tunnel) but the visitor
+            really used a bound/fixed domain. Empty = original. */
+        public String forwardedHost = "";
         public BackendConnector connector = socketConnector();
     }
 
@@ -2516,6 +2524,12 @@ public final class JavaProjectCore {
         public long responseBodyBytes;
         public boolean backendReached;
         public String error = "";
+    }
+
+    private static String label(ProxyOptions o) {
+        return o == null || o.backendLabel == null
+                || o.backendLabel.trim().isEmpty()
+                ? "Java 服务" : o.backendLabel.trim();
     }
 
     private static final Set<String> HOP_BY_HOP = new HashSet<>(Arrays.asList(
@@ -2541,8 +2555,8 @@ public final class JavaProjectCore {
             if (options.backendPort < 1 || options.backendPort > 65535) {
                 result.status = 502;
                 result.error = "backend port invalid";
-                writeProxyError(clientOut, 502, "Java 服务还没启动",
-                        "后端端口没配置好，请先启动 Java 服务再访问。");
+                writeProxyError(clientOut, 502, label(options) + "还没启动",
+                        "后端端口没配置好，请先启动" + label(options) + "再访问。");
                 return result;
             }
             // ---- 读请求头 ----
@@ -2612,8 +2626,8 @@ public final class JavaProjectCore {
             } catch (IOException e) {
                 result.status = 502;
                 result.error = "connect failed: " + e.getMessage();
-                writeProxyError(clientOut, 502, "Java 服务还没就绪",
-                        "连不上本机的 Java 服务，它可能还在启动或已经退出了，"
+                writeProxyError(clientOut, 502, label(options) + "还没就绪",
+                        "连不上本机的" + label(options) + "，它可能还在启动或已经退出了，"
                                 + "等几秒刷新，或看运行日志。");
                 return result;
             }
@@ -2634,8 +2648,8 @@ public final class JavaProjectCore {
             if (response == null) {
                 result.status = 502;
                 result.error = "backend closed without response";
-                writeProxyError(clientOut, 502, "Java 服务没有响应",
-                        "Java 服务接了连接但没回话，可能刚崩溃，看运行日志。");
+                writeProxyError(clientOut, 502, label(options) + "没有响应",
+                        label(options) + "接了连接但没回话，可能刚崩溃，看运行日志。");
                 return result;
             }
             int status = parseStatusCode(response.firstLine);
@@ -2681,8 +2695,8 @@ public final class JavaProjectCore {
                 result.status = timeout ? 504 : 502;
                 try {
                     writeProxyError(clientOut, result.status,
-                            timeout ? "Java 服务响应太慢" : "转发失败",
-                            timeout ? "Java 服务半天没回话，可能卡在数据库/Redis，"
+                            timeout ? label(options) + "响应太慢" : "转发失败",
+                            timeout ? label(options) + "半天没回话，可能卡在数据库/Redis，"
                                             + "或内存不足。看运行日志。"
                                     : "转发请求时出错了，刷新重试，或看运行日志。");
                 } catch (IOException ignored) { }
@@ -2722,7 +2736,10 @@ public final class JavaProjectCore {
         if (originalHost == null) {
             sb.append("Host: 127.0.0.1:").append(options.backendPort).append("\r\n");
         } else {
-            sb.append("X-Forwarded-Host: ").append(originalHost).append("\r\n");
+            String fh = options.forwardedHost == null
+                    || options.forwardedHost.trim().isEmpty()
+                    ? originalHost : options.forwardedHost.trim();
+            sb.append("X-Forwarded-Host: ").append(fh).append("\r\n");
         }
         String remote = options.remoteIp == null ? "" : options.remoteIp.trim();
         if (!remote.isEmpty()) {
