@@ -37,8 +37,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * v2.0 runtime manager: MariaDB server, external engines
- * (nginx/lighttpd/apache) with a resident PHP FastCGI pool, FTP,
+ * v2.0 runtime manager: MariaDB server, external engine (nginx)
+ * with a resident PHP FastCGI pool, FTP,
  * loopback Web admin, extra multi-site listeners, Composer and SMTP
  * plumbing. All blocking methods must be called off the main thread.
  * State is static so the foreground service and UI share one truth.
@@ -59,10 +59,21 @@ public final class V2Manager {
     }
 
     public static String engine(Context ctx) {
-        String e = EngineConfigCore.sanitizeEngine(
-                AppState.safeString(ctx, "engine", EngineConfigCore.BUILTIN));
-        // 3.3 ships only the built-in engine and Nginx.
-        return EngineConfigCore.NGINX.equals(e) ? e : EngineConfigCore.BUILTIN;
+        String stored = AppState.safeString(ctx, "engine",
+                EngineConfigCore.BUILTIN);
+        if (EngineConfigCore.isRemovedEngine(stored)) {
+            // v6.5.7 audit fix #3: Apache/Lighttpd binaries are not
+            // bundled, so claiming they are retained was false. Migrate
+            // the stored choice once, say so in the log, and serve
+            // with the builtin engine (site data untouched).
+            AppState.prefs(ctx).edit()
+                    .putString("engine", EngineConfigCore.BUILTIN).apply();
+            AppState.appendLog(ctx, "旧引擎 "
+                    + EngineConfigCore.label(stored)
+                    + "，已自动切换，网站照常启动。");
+            return EngineConfigCore.BUILTIN;
+        }
+        return EngineConfigCore.sanitizeEngine(stored);
     }
 
     public static void setEngine(Context ctx, String engine) {
@@ -409,7 +420,7 @@ public final class V2Manager {
     }
 
     /**
-     * Start nginx/lighttpd/apache for the current site on the main port,
+     * Start nginx for the current site on the main port,
      * with a resident PHP pool (site's PHP version) behind FastCGI.
      * Returns null on success, Chinese error otherwise (caller falls
      * back to the builtin engine).
@@ -420,6 +431,10 @@ public final class V2Manager {
                                                   int port) {
         try {
             stopEngine(ctx);
+            if (EngineConfigCore.isRemovedEngine(engine)) {
+                return EngineConfigCore.label(engine)
+                        + "。已改用自研引擎启动。";
+            }
             String eng = EngineConfigCore.sanitizeEngine(engine);
             File bin = nativeBin(ctx, EngineConfigCore.binaryName(eng));
             if (bin == null || !bin.isFile()) {
@@ -470,15 +485,12 @@ public final class V2Manager {
             }
             // mime.types assets
             String mimeAsset = eng.equals(EngineConfigCore.NGINX)
-                    ? "engines/nginx-mime.types"
-                    : eng.equals(EngineConfigCore.APACHE)
-                    ? "engines/apache-mime.types" : null;
+                    ? "engines/nginx-mime.types" : null;
             if (mimeAsset != null) {
                 writeFile(new File(engBase, "conf/mime.types"),
                         readAsset(ctx, mimeAsset));
             }
-            String tplName = eng.equals(EngineConfigCore.APACHE)
-                    ? "httpd.conf.tpl" : eng + ".conf.tpl";
+            String tplName = eng + ".conf.tpl";
             String custom = AppState.safeString(ctx, "engineConfig_" + eng, "");
             // v6.5.6 audit fix #2: nginx must not bypass the
             // protections the builtin engine enforces. Resolve the
@@ -643,19 +655,6 @@ public final class V2Manager {
                 cmd.add(conf.getAbsolutePath());
                 if (checkOnly) cmd.add("-t");
                 break;
-            case EngineConfigCore.LIGHTTPD:
-                cmd.add(checkOnly ? "-tt" : "-D");
-                cmd.add("-f");
-                cmd.add(conf.getAbsolutePath());
-                break;
-            case EngineConfigCore.APACHE:
-                if (!checkOnly) cmd.add("-DFOREGROUND");
-                if (checkOnly) cmd.add("-t");
-                cmd.add("-f");
-                cmd.add(conf.getAbsolutePath());
-                cmd.add("-d");
-                cmd.add(base.getAbsolutePath());
-                break;
             default:
                 break;
         }
@@ -686,8 +685,7 @@ public final class V2Manager {
     public static String defaultEngineConfig(Context ctx, String engine)
             throws IOException {
         String eng = EngineConfigCore.sanitizeEngine(engine);
-        String tplName = eng.equals(EngineConfigCore.APACHE)
-                ? "httpd.conf.tpl" : eng + ".conf.tpl";
+        String tplName = eng + ".conf.tpl";
         return readAsset(ctx, "engines/" + tplName);
     }
 
