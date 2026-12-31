@@ -44,8 +44,16 @@ public class TestV641 {
         check("thinkphp public docroot",
                 HttpServerCore.effectiveDocRoot(mpay, "")
                         .equals(new File(mpay, "public")));
+        // v6.4.3: only an existing custom index wins; a stale
+        // setting pointing at a missing file no longer blocks the
+        // public/ switch.
+        File withHome = site("think", "home.php", "public/index.php");
         check("custom index wins",
-                HttpServerCore.effectiveDocRoot(mpay, "home.php").equals(mpay));
+                HttpServerCore.effectiveDocRoot(withHome, "home.php")
+                        .equals(withHome));
+        check("stale custom index does not block public",
+                HttpServerCore.effectiveDocRoot(mpay, "home.php")
+                        .equals(new File(mpay, "public")));
 
         File laravel = site("artisan", "public/index.php");
         check("laravel public docroot",
@@ -91,9 +99,9 @@ public class TestV641 {
 
         String manifest = new String(Files.readAllBytes(
                 Paths.get("app/src/main/AndroidManifest.xml")), "UTF-8");
-        check("version 6.4.2/116",
-                manifest.contains("versionName=\"6.4.2\"")
-                        && manifest.contains("versionCode=\"116\""));
+        check("version 6.4.3/117",
+                manifest.contains("versionName=\"6.4.3\"")
+                        && manifest.contains("versionCode=\"117\""));
 
         System.out.println("TestV641: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
