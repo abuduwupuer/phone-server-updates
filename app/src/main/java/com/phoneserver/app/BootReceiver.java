@@ -15,6 +15,10 @@ public class BootReceiver extends BroadcastReceiver {
         // An in-app update kills the process; bring a running site back.
         boolean updated = Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction());
         if (!booted && !updated) return;
+        // v6.7.4 audit #20: alarms do not survive reboot or
+        // update; re-arm health checks even when the server
+        // itself is not auto-started.
+        CapabilityRunner.scheduleHealthAlarm(context);
         try {
             if (booted && !AppState.autostart(context)) return;
             if (!AppState.wasRunning(context)) return;
