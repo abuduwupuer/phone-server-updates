@@ -48,6 +48,28 @@ public final class MpayCore {
     // only with the same package and signing certificate.
 
     public static final String LISTENER_PACKAGE = "cn.mpay.listener";
+    // v6.6.5 audit fix #11: state of the kept local listener
+    // APK. READY means it was actually re-verified (package,
+    // signer, SHA-256); a corrupt copy is cleared and the UI
+    // falls back to one-tap re-download instead of trapping
+    // the user on a local install that can never succeed.
+    public static final int LISTENER_LOCAL_NONE = 0;
+    public static final int LISTENER_LOCAL_READY = 1;
+    public static final int LISTENER_LOCAL_CORRUPT = 2;
+
+    /** Truthful third-line status for the local listener copy. */
+    public static String listenerLocalStatusText(int localState) {
+        if (localState == LISTENER_LOCAL_READY) {
+            return "已下载并校验通过，点一键安装即可。";
+        }
+        if (localState == LISTENER_LOCAL_CORRUPT) {
+            return "本地安装包已损坏，已自动清除。"
+                    + "点一键下载安装重新下载。";
+        }
+        return "还没装。点下面一键下载安装，"
+                + "APP 内直接下载，不用选文件，"
+                + "校验通过自动打开安装。";
+    }
     public static final String LISTENER_VERSION_NAME = "1.0.1";
     public static final long LISTENER_VERSION_CODE = 8;
     public static final long LISTENER_APK_SIZE = 9113673L;
@@ -102,7 +124,7 @@ public final class MpayCore {
                         .equalsIgnoreCase(apkSha256.trim()))) {
             return "监听助手文件校验没通过（内容和官方 1.0.1 "
                     + "对不上，可能下载坏了或被改过），没有安装。"
-                    + "重新拿到官方包再导入。";
+                    + "点一键下载安装重新下载。";
         }
         return "";
     }
