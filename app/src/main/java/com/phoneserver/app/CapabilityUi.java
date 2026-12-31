@@ -599,14 +599,24 @@ public final class CapabilityUi {
             listenerQueryFailed = true;
             logOnly("监听助手查询", e);
         }
-        boolean listenerLocal = false;
+        // v6.6.5 audit fix #11: verify the kept copy before
+        // calling it ready; a corrupt copy is cleared inside
+        // localState and the button falls back to download.
+        int listenerState = com.phoneserver.app.core.MpayCore
+                .LISTENER_LOCAL_NONE;
         try {
-            listenerLocal =
-                    ListenerInstaller.localApk(activity) != null;
+            listenerState =
+                    ListenerInstaller.localState(activity);
         } catch (Throwable e) {
             listenerQueryFailed = true;
             logOnly("监听助手本地包查询", e);
         }
+        boolean listenerLocal = listenerState
+                == com.phoneserver.app.core.MpayCore
+                        .LISTENER_LOCAL_READY;
+        boolean listenerCorrupt = listenerState
+                == com.phoneserver.app.core.MpayCore
+                        .LISTENER_LOCAL_CORRUPT;
         String listenerVersion = "";
         if (listenerCode > 0) {
             try {
@@ -656,11 +666,12 @@ public final class CapabilityUi {
                                         : " v" + listenerVersion)
                                 + "，负责把微信/支付宝到账通知"
                                         + "转发给 MPay。"
-                        : listenerLocal
-                                ? "已下载校验存好，点一键安装即可。"
-                                : "还没装。点下面一键下载安装，"
-                                        + "APP 内直接下载，不用选文件，"
-                                        + "校验通过自动打开安装。"));
+                                + (listenerCorrupt
+                                        ? "本地损坏的安装包已清除，"
+                                                + "重装时会重新下载。"
+                                        : "")
+                        : MpayCore.listenerLocalStatusText(
+                                listenerState)));
         body(card, MpayCore.paymentNextStep(shopRunning,
                 mpay != null, mpayRunning, listenerCode,
                 listenerLocal));
@@ -731,7 +742,10 @@ public final class CapabilityUi {
      * open the system installer. No file picker.
      */
     private void listenerOneTap() {
-        if (ListenerInstaller.localApk(activity) != null) {
+        // v6.6.5: only a copy that passes verification right
+        // now goes to local install; none/corrupt re-downloads.
+        if (ListenerInstaller.localState(activity)
+                == MpayCore.LISTENER_LOCAL_READY) {
             showText("安装监听助手",
                     ListenerInstaller.installLocal(activity));
             rebuild();
