@@ -1,17 +1,17 @@
 {
-  "versionCode": 124,
-  "versionName": "6.5.6",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.6/phone-server-debug.apk",
+  "versionCode": 125,
+  "versionName": "6.5.7",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.6/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.6/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.6/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.6/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.6/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.6/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk"
   ],
-  "sha256": "c5a398e0528fbab7451a25fb0f575001c14e529261f0346c3cbcb0c07ddbdce8",
-  "size": 128275358,
-  "notes": "修复第2项：切到 Nginx 时以前会绕过访问密码、仅本机、站点设置、数据库环境变量、伪静态和 MPay 收银台，现在 Nginx 全部带上这些保护（密码用户名填 user 或 admin）；带不上的情况自动回退自研引擎并写明原因，不再裸奔。只修这一项。覆盖安装保留全部数据，不要卸载。",
+  "sha256": "70b44f4bc86252b91d452c8d1510b43ad12205415fe928b1f4e8916a6cb9b1c6",
+  "size": 128246207,
+  "notes": "修第3项：Apache/Lighttpd已移除不再假保留，旧配置自动改自研引擎，网站数据不动。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
