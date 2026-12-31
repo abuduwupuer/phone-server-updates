@@ -12,7 +12,7 @@ public class TestV656 {
     static String read(String p)throws Exception{return new String(Files.readAllBytes(new File(p).toPath()),StandardCharsets.UTF_8);}
     public static void main(String[] a)throws Exception{
         String manifest=read("app/src/main/AndroidManifest.xml");
-        check("version 6.5.9/127",manifest.contains("versionName=\"6.5.9\"")&&manifest.contains("versionCode=\"127\""));
+        check("version 6.6.0/128",manifest.contains("versionName=\"6.6.0\"")&&manifest.contains("versionCode=\"128\""));
         String tpl=read("app/src/main/assets/engines/nginx.conf.tpl");
         String base=EngineConfigCore.render("nginx",tpl,"/data/files","/data/site/public",18081,
                 Collections.singletonList(19001),64,"tok123");
