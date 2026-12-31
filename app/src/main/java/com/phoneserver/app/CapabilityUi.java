@@ -287,7 +287,7 @@ public final class CapabilityUi {
                         + "先手动跑通再挂。");
     }
 
-    /** v6.7.4 audit #20: which site a task is bound to. */
+    /** v6.8.0 audit #20: which site a task is bound to. */
     private String taskSiteLabel(CapabilityCore.CronTask t) {
         if (t.siteId == null || t.siteId.trim().isEmpty()) {
             return "未绑定网站（不会运行，管理任务里绑定）";
@@ -315,7 +315,7 @@ public final class CapabilityUi {
                     t.script = script.getText().toString().trim();
                     t.intervalMin = parseInt(
                             interval.getText().toString(), 0);
-                    // v6.7.4 audit #20: bind to the site that
+                    // v6.8.0 audit #20: bind to the site that
                     // is current now; the task only ever runs
                     // inside that site.
                     t.siteId = AppState.currentSiteId(activity);
@@ -443,7 +443,7 @@ public final class CapabilityUi {
                             .putBoolean(
                                     CapabilityRunner.PREF_HEALTH_ON,
                                     checked).apply();
-                    // v6.7.4 audit #20: arm/cancel the
+                    // v6.8.0 audit #20: arm/cancel the
                     // out-of-server health alarm with the switch.
                     CapabilityRunner.scheduleHealthAlarm(activity);
                 });
