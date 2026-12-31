@@ -17,10 +17,11 @@ import java.util.Set;
 /**
  * v6.5.0 MPay optional payment service integration.
  *
- * MPay itself is NOT bundled with VEYR: its licence in the package
- * the user supplied only covers the ThinkPHP framework, so the app
- * never ships MPay code, accounts or keys. The user deploys their
- * own MPay zip as a site (existing upload flow); this core then
+ * v6.8.1: at the user's explicit request the MPay v1.4.0 package
+ * they supplied is bundled as a template asset and
+ * default-deployed on first start (no accounts/keys bundled);
+ * its licence only covers ThinkPHP, so if the MPay author
+ * objects the template must be removed. This core then
  * runs it as an extra site on its own loopback port alongside the
  * shop, and the main server reverse-proxies /__mpay/ to it so the
  * cashier is reachable through the same public address / fixed
@@ -162,7 +163,7 @@ public final class MpayCore {
             boolean mpayDeployed, boolean mpayEnabled,
             long listenerInstalledCode, boolean listenerReadyLocal) {
         if (!mpayDeployed) {
-            return "下一步：回工作台上传你的 MPay 源码 zip 部署成网站。";
+            return "下一步：在 MPay 页点「启动 MPay」，APP 会自动部署好，不用再上传源码。";
         }
         if (!mpayEnabled) {
             return "下一步：在 MPay 页点「启动 MPay」，它单独启动，不跟商城一起。";
@@ -276,9 +277,9 @@ public final class MpayCore {
 
     public static String setupSteps() {
         return "MPay 支付服务（可选，不装不影响商城）：\n"
-                + "1. 还没部署 MPay 的，先回工作台上传你的 "
-                + "MPay 源码 zip 部署成网站（VEYR 不内置 MPay "
-                + "代码和账号）。\n"
+                + "1. 不用上传 MPay 源码：点「启动 MPay」时 "
+                + "APP 会自动部署好 MPay 网站、配好 PHP 和"
+                + "数据库（已有 MPay 网站则直接用，不覆盖）。\n"
                 + "2. 到底部「MPay」页点「启动 MPay」，它单独"
                 + "启动、单独停止，不跟商城一起启动；想用时"
                 + "再启动，不想用就停止。\n"
