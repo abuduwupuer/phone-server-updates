@@ -50,8 +50,8 @@ public class TestV671 {
         svc.contains("CapabilityRunner.maybeAutoWebDav(this)")
         && main.contains("CapabilityRunner.maybeAutoWebDav(this)"));
   String manifest=read("app/src/main/AndroidManifest.xml");
-  check("version 6.7.2/139",manifest.contains("versionName=\"6.7.2\"")
-        &&manifest.contains("versionCode=\"140\""));
+  check("version 6.7.2/139",manifest.contains("versionName=\"6.7.3\"")
+        &&manifest.contains("versionCode=\"141\""));
   System.out.println("TestV671: "+passed+" passed, "+failed+" failed");
   if(failed>0)System.exit(1);
  }
