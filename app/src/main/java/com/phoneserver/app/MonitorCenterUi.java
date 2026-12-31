@@ -233,15 +233,15 @@ public final class MonitorCenterUi {
         visitTitle.setSingleLine(false);
         visitTitle.setPadding(0, dp(12), 0, 0);
         chartBox.addView(visitTitle);
-        CapabilityCore.Traffic traffic = CapabilityCore.traffic(
-                HistoryLog.readLines(activity, HistoryCore.MAX_LINES),
-                nowMs);
+        CapabilityCore.Traffic traffic =
+                VisitStats.rollingTraffic(activity, nowMs);
         TextView visitText = UiKit.label(activity,
                 "近1小时 " + traffic.visits1h + " 次 · 近24小时 "
                         + traffic.visits24h + " 次 · 近7天 "
                         + traffic.visits7d + " 次"
-                        + "\n（外部访客打开页面计数，不含图片样式文件；"
-                        + "今日外部访问 "
+                        + "\n（外部访客打开页面计数，不含图片样式文件，"
+                        + "本机打开另计：近24小时 " + traffic.local24h
+                        + " 次；今日外部访问 "
                         + VisitStats.todayExternal(activity) + "）",
                 13.5f, false, UiKit.textMuted(activity));
         visitText.setSingleLine(false);
