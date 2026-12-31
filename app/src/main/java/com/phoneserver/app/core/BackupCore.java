@@ -251,6 +251,38 @@ public final class BackupCore {
                 .format(new Date(when));
     }
 
+    /**
+     * v6.6.3 audit fix #9: backup overview must report the real
+     * snapshots on disk, not a generic explanation. snapshots is
+     * newest-first as returned by listSnapshots; missing/deleted
+     * entries are ignored so the count and latest time never claim
+     * a backup that is not there.
+     */
+    public static String backupOverviewText(String siteName,
+                                            List<File> snapshots) {
+        String name = siteName == null || siteName.trim().isEmpty()
+                ? "当前网站" : siteName.trim();
+        List<File> real = new ArrayList<>();
+        if (snapshots != null) {
+            for (File f : snapshots) {
+                if (f != null && f.isFile()) real.add(f);
+            }
+        }
+        if (real.isEmpty()) {
+            return "当前网站「" + name + "」还没有自动备份。"
+                    + "启动网站后每天会自动留一份（保留最近 "
+                    + KEEP_SNAPSHOTS + " 份）；重要数据先点下面"
+                    + "去「网站」手动导出存好。";
+        }
+        File latest = real.get(0);
+        return "当前网站「" + name + "」\n最近自动备份："
+                + formatWhen(latest.lastModified())
+                + "（" + HttpServerCore.humanSize(latest.length())
+                + "）\nAPP 内共 " + real.size() + " 份，保留最近 "
+                + KEEP_SNAPSHOTS + " 份；导出一份存到「下载」"
+                + "或发给自己更保险。";
+    }
+
     // ---- manifest -----------------------------------------------------------
 
     public static Properties buildManifest(String siteId, String siteName,
