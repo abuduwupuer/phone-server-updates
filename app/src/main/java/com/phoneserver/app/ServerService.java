@@ -829,6 +829,10 @@ public class ServerService extends Service {
             // Auto health check + resource warnings (opt-in /
             // transition-only inside CapabilityRunner).
             CapabilityRunner.maybeHealthCheck(this);
+            // v6.7.0 audit #16: AI ops patrol/backup run in the
+            // background on this tick while the server is up,
+            // honouring their configured intervals (0 = off).
+            AiButler2Ui.maybeOpsCheck(this);
             if (now - lastResourceWarnMs >= 5 * 60_000L) {
                 lastResourceWarnMs = now;
                 CapabilityRunner.maybeResourceWarn(this);
