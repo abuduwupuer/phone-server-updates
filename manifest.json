@@ -1,17 +1,17 @@
 {
-  "versionCode": 133,
-  "versionName": "6.6.5",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
+  "versionCode": 134,
+  "versionName": "6.6.6",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.5/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.6/phone-server-debug.apk"
   ],
-  "sha256": "c8e019c7be6a5a3d8ed72e36a75d08beece3a6dbb33214942f07bb2b2abae9d4",
+  "sha256": "b41b093e15c2e7dfc82451b87471cf16f105df5a270647af65647f7ec57ef211",
   "size": 128258495,
-  "notes": "修复监听助手本地包卡死：本地安装包损坏时自动清除并恢复一键下载，状态显示前先真校验，不再假装已校验。",
+  "notes": "第12项：MPay重启后按上次状态自动恢复，用户手动停止的不会自己启动",
   "minVersionCode": 40
 }
