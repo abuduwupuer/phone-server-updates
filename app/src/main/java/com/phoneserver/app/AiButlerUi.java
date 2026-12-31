@@ -384,7 +384,7 @@ public final class AiButlerUi {
      * checks; no site name, domain, URL, amount or secret value
      * is ever put into the snapshot.
      */
-    static AiDiagCore.Snapshot collect(Activity activity) {
+    static AiDiagCore.Snapshot collect(android.content.Context activity) {
         AiDiagCore.Snapshot s = new AiDiagCore.Snapshot();
         try {
             s.appVersion = activity.getPackageManager()
