@@ -21,9 +21,9 @@ public class TestV651 {
     public static void main(String[] args) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
         check("version 6.6.3/130",
-                manifest.contains("android:versionName=\"6.7.4\"")
+                manifest.contains("android:versionName=\"6.8.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"142\""));
+                                "android:versionCode=\"143\""));
         check("listener package visibility query",
                 manifest.contains("<queries>")
                         && manifest.contains("cn.mpay.listener"));
