@@ -108,7 +108,7 @@ public final class MpayCore {
             long listenerInstalledCode, boolean listenerReadyLocal) {
         String shop = shopRunning ? "商城运行中" : "商城未启动";
         String mpay = !mpayDeployed ? "MPay 未部署"
-                : mpayEnabled ? "MPay 运行中" : "MPay 未启用";
+                : mpayEnabled ? "MPay 运行中" : "MPay 已停止";
         String listener = listenerInstalledCode > 0
                 ? "监听助手已安装"
                 : listenerReadyLocal ? "监听助手待安装"
@@ -124,7 +124,7 @@ public final class MpayCore {
             return "下一步：回工作台上传你的 MPay 源码 zip 部署成网站。";
         }
         if (!mpayEnabled) {
-            return "下一步：点「一键启用 MPay 服务」。";
+            return "下一步：在 MPay 页点「启动 MPay」，它单独启动，不跟商城一起。";
         }
         if (listenerInstalledCode <= 0 && !listenerReadyLocal) {
             return "下一步：点「一键下载安装监听助手」，"
@@ -237,8 +237,9 @@ public final class MpayCore {
                 + "1. 还没部署 MPay 的，先回工作台上传你的 "
                 + "MPay 源码 zip 部署成网站（VEYR 不内置 MPay "
                 + "代码和账号）。\n"
-                + "2. 回这里点「一键启用 MPay 服务」，它会在"
-                + "独立端口和商城同时运行，商城不用停。\n"
+                + "2. 到底部「MPay」页点「启动 MPay」，它单独"
+                + "启动、单独停止，不跟商城一起启动；想用时"
+                + "再启动，不想用就停止。\n"
                 + "3. 打开 MPay 安装页，按 APP 给的数据库信息"
                 + "填好、设管理员；装好后在 MPay 后台加收款通道。\n"
                 + "4. 点「复制商城支付参数」，粘贴到商城后台"
@@ -407,7 +408,7 @@ public final class MpayCore {
                 result.status = 502;
                 writeError(out, 502, "MPay 服务没有响应",
                         "MPay 可能还没启动或刚退出。回能力中心"
-                                + "点「一键启用 MPay 服务」再试。");
+                                + "点「启动 MPay」再试。");
                 return result;
             }
             result.status = parseStatus(statusLine);
@@ -472,7 +473,7 @@ public final class MpayCore {
             result.status = 502;
             writeError(out, 502, "MPay 服务还没启动",
                     "连不上本机 MPay 服务。回能力中心点"
-                            + "「一键启用 MPay 服务」，等它启动后再打开。");
+                            + "「启动 MPay」，等它启动后再打开。");
             return result;
         } finally {
             if (backend != null) backend.close();
