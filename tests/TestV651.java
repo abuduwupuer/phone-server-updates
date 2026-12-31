@@ -20,10 +20,10 @@ public class TestV651 {
 
     public static void main(String[] args) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
-        check("version 6.5.1/119",
-                manifest.contains("android:versionName=\"6.5.1\"")
+        check("version 6.5.2/120",
+                manifest.contains("android:versionName=\"6.5.2\"")
                         && manifest.contains(
-                                "android:versionCode=\"119\""));
+                                "android:versionCode=\"120\""));
         check("listener package visibility query",
                 manifest.contains("<queries>")
                         && manifest.contains("cn.mpay.listener"));
@@ -102,8 +102,11 @@ public class TestV651 {
         String ui = read("app/src/main/java/com/phoneserver/app/"
                 + "CapabilityUi.java");
         check("payment page is first card",
-                ui.indexOf("paymentSystemCard();")
-                        < ui.indexOf("cronCard();"));
+                ui.indexOf("safeCard(\"收款系统\", "
+                        + "this::paymentSystemCard)")
+                        >= 0
+                        && ui.indexOf("this::paymentSystemCard")
+                                < ui.indexOf("this::cronCard"));
         check("payment page title + one-tap labels",
                 ui.contains("\"收款系统\"")
                         && ui.contains("一键下载安装监听助手")
