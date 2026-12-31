@@ -1171,7 +1171,7 @@ public final class V2Manager {
             AppState.appendLog(ctx, "多站点已启动：" + started);
             refreshHostBindings(ctx);
             return null;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             stopExtraSitesExcept(mpayId);
             refreshHostBindings(ctx);
             return ErrorCore.plain("多站点启动失败", e);
@@ -1207,9 +1207,11 @@ public final class V2Manager {
                     + cfg.sitePort + "），不跟商城一起启停");
             refreshHostBindings(ctx);
             return null;
-        } catch (Exception e) {
-            stopExtraSite(mpayId);
-            return ErrorCore.plain("MPay 启动失败", e);
+        } catch (Throwable e) {
+            // v6.8.1: class-load Errors (VerifyError) must not
+            // flash-crash the app when MPay is started.
+            try { stopExtraSite(mpayId); } catch (Throwable ignored) { }
+            return "MPay 启动失败（已拦下）：" + e;
         }
     }
 
