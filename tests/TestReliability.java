@@ -187,9 +187,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"6.4.0\"")
-                && manifest.contains("android:versionCode=\"114\""),
-                "version 6.4.0/114");
+        check(manifest.contains("android:versionName=\"6.4.1\"")
+                && manifest.contains("android:versionCode=\"115\""),
+                "version 6.4.1/115");
         String server = read(
                 "app/src/main/java/com/phoneserver/app/ServerService.java");
         check(server.contains("TunnelCore.isProbeAlive")
