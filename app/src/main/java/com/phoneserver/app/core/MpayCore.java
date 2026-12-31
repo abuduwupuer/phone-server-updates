@@ -32,17 +32,20 @@ public final class MpayCore {
     public static final String PREFIX = "/__mpay";
     public static final int DEFAULT_PORT = 18081;
 
-    // ---- v6.5.1 listener assistant one-tap install -----------------
+    // ---- v6.5.4 listener assistant direct download ----------------
     //
     // The listener assistant is a closed-source third-party APK.
     // The package the user supplied contains no redistribution
-    // licence and no official download address, so VEYR neither
-    // bundles it nor re-hosts it publicly. Instead the user picks
-    // their own MPAY listener zip/APK once; VEYR verifies it
-    // against the pinned identity below, keeps the verified copy
-    // in private storage, and from then on installs/opens it in
-    // one tap from the 收款系统 page. A newer official build is
-    // accepted only with the same package and signing certificate.
+    // licence and no official download address. At the user's
+    // explicit request the unmodified 1.0.1 APK is hosted as a
+    // release asset next to VEYR so one tap downloads it in-app
+    // (no file picker); this carries a redistribution risk if
+    // the MPay author objects, in which case the asset must be
+    // taken down. Safety does not depend on the route: the
+    // download must match the pinned package, signing
+    // certificate, size and SHA-256 below before the system
+    // installer is opened. A newer official build is accepted
+    // only with the same package and signing certificate.
 
     public static final String LISTENER_PACKAGE = "cn.mpay.listener";
     public static final String LISTENER_VERSION_NAME = "1.0.1";
@@ -54,6 +57,23 @@ public final class MpayCore {
             "9a5b4bb07d0e52065e66ceebfa4cdee40edaa3810edcabca749af0f8c2097715";
     /** Refuse absurd imports before they fill the phone. */
     public static final long LISTENER_MAX_BYTES = 64L * 1024 * 1024;
+    /** Direct in-app download (v6.5.4): release asset + mirrors.
+        Routes are never shown in the UI; whichever route answers,
+        the pinned SHA-256/signer check decides. */
+    public static final String LISTENER_ASSET_NAME =
+            "mpay-listener-1.0.1.apk";
+    public static final String LISTENER_DOWNLOAD_URL =
+            "https://github.com/abuduwupuer/phone-server-updates"
+            + "/releases/download/v6.5.4/" + LISTENER_ASSET_NAME;
+
+    public static java.util.List<String> listenerDownloadUrls() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String prefix : UpdateCore.MIRROR_PREFIXES) {
+            out.add(prefix + LISTENER_DOWNLOAD_URL);
+        }
+        out.add(LISTENER_DOWNLOAD_URL);
+        return out;
+    }
 
     /**
      * Verify an imported listener APK identity. Returns "" when
@@ -65,8 +85,7 @@ public final class MpayCore {
             long versionCode, String apkSha256, String certSha256) {
         if (packageName == null
                 || !LISTENER_PACKAGE.equals(packageName)) {
-            return "这不是 MPay 监听助手（包名不对），没有安装。"
-                    + "请选择你拿到的 MPAY 监听助手 zip 或 APK。";
+            return "下载到的不是 MPay 监听助手（包名不对），没有安装。";
         }
         if (certSha256 == null || !LISTENER_CERT_SHA256
                 .equalsIgnoreCase(certSha256.trim())) {
@@ -112,7 +131,7 @@ public final class MpayCore {
         String listener = listenerInstalledCode > 0
                 ? "监听助手已安装"
                 : listenerReadyLocal ? "监听助手待安装"
-                : "监听助手未导入";
+                : "监听助手未安装";
         return shop + " · " + mpay + " · " + listener;
     }
 
@@ -128,7 +147,7 @@ public final class MpayCore {
         }
         if (listenerInstalledCode <= 0 && !listenerReadyLocal) {
             return "下一步：点「一键下载安装监听助手」，"
-                    + "选你拿到的 MPAY 监听助手 zip，校验通过自动安装。";
+                    + "APP 内直接下载，校验通过自动打开安装。";
         }
         if (listenerInstalledCode <= 0) {
             return "下一步：点「一键安装监听助手」，在系统页面点安装。";
@@ -141,13 +160,14 @@ public final class MpayCore {
     }
 
     public static String listenerSourceNote() {
-        return "监听助手是 MPay 官方的单独 APP，闭源、没有给"
-                + "再分发授权，所以 VEYR 不把它打包进软件、"
-                + "也不公开转发下载。你第一次点一键安装时，"
-                + "选你自己拿到的 MPAY 监听助手 zip/APK，"
-                + "VEYR 会校验包名、签名和文件指纹，"
-                + "校验不过不安装；校验通过后存一份在手机里，"
-                + "以后重装/升级一键就能装。";
+        return "监听助手是 MPay 官方的单独 APP。点一键下载"
+                + "安装后，VEYR 直接在 APP 内下载原版 1.0.1"
+                + "（不用选文件），下载完校验包名、官方签名"
+                + "和文件指纹，校验不过不安装；通过后自动"
+                + "打开系统安装页，你点一次「安装」即可。"
+                + "说明：原包没有附再分发授权，这个下载"
+                + "是应你的要求提供的原版文件转发，若 MPay"
+                + "作者要求下架就需要停掉这个下载。";
     }
 
     private MpayCore() { }
