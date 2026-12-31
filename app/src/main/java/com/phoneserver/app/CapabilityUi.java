@@ -15,7 +15,9 @@ import android.widget.TextView;
 import com.phoneserver.app.core.AiDiagCore;
 import com.phoneserver.app.core.CapabilityCore;
 import com.phoneserver.app.core.HistoryCore;
+import com.phoneserver.app.core.DomainCore;
 import com.phoneserver.app.core.MonitorCore;
+import com.phoneserver.app.core.MpayCore;
 import com.phoneserver.app.core.SiteConfig;
 import com.phoneserver.app.core.SiteStore;
 import com.phoneserver.app.core.SmtpCore;
@@ -86,6 +88,7 @@ public final class CapabilityUi {
         webDavCard();
         remoteCard();
         templateCard();
+        mpayCard();
         trafficCard();
         resourceCard();
         smtpAlertCard();
@@ -472,6 +475,99 @@ public final class CapabilityUi {
     private String deployTemplate(String id) {
         return CapabilityRunner.deployBlankTemplate(activity,
                 "php-blank".equals(id));
+    }
+
+    // ---- MPay optional payment service (v6.5.0) ---------------------
+
+    private void mpayCard() {
+        LinearLayout card = UiKit.card(activity, rootBox,
+                "MPay 支付服务（可选）");
+        SiteStore.Site mpay = CapabilityRunner.findMpaySite(activity);
+        int port = CapabilityRunner.mpayPort(activity);
+        String status;
+        if (mpay == null) {
+            status = "还没部署 MPay。回工作台上传你的 MPay 源码 zip"
+                    + "部署成网站，再回来一键启用。VEYR 不内置"
+                    + " MPay 代码、账号和密钥。";
+        } else if (port <= 0) {
+            status = "已找到 MPay 网站「" + mpay.name
+                    + "」，还没启用。点一键启用后它和商城"
+                    + "同时运行，商城不用停。";
+        } else {
+            status = "运行中：「" + mpay.name + "」本机端口 " + port
+                    + "，外网收银台在商城网址后面加 __mpay/。"
+                    + "到账监听用单独的 MPay 监听助手。";
+        }
+        body(card, status);
+        action(card, "一键启用 MPay 服务", () ->
+                bg("启用 MPay 服务",
+                        () -> CapabilityRunner.enableMpay(activity)));
+        action(card, "复制商城支付参数", this::copyMpayParams);
+        action(card, "打开 MPay 后台（本机）", () -> {
+            int p = CapabilityRunner.mpayPort(activity);
+            if (p <= 0) {
+                UiKit.toast(activity,
+                        "先点一键启用 MPay 服务。");
+                return;
+            }
+            openUrl(MpayCore.localBase(p) + "admin/login");
+        });
+        action(card, "监听助手配合说明", () ->
+                showText("监听助手配合说明",
+                        MpayCore.listenerSteps()));
+        action(card, "使用方法", () ->
+                showText("MPay 使用方法", MpayCore.setupSteps()));
+        if (port > 0) {
+            action(card, "关闭 MPay 服务", () ->
+                    bg("关闭 MPay 服务",
+                            () -> CapabilityRunner
+                                    .disableMpay(activity)));
+        }
+    }
+
+    private void copyMpayParams() {
+        String main = ServerService.tunnelUrl();
+        if (main == null || main.isEmpty()) {
+            String domain = AppState.customDomain(activity);
+            if (domain != null && !domain.isEmpty()) {
+                main = DomainCore.httpsUrl(domain);
+            }
+        }
+        String base = MpayCore.publicBase(main);
+        boolean localOnly = base.isEmpty();
+        if (localOnly) {
+            int p = CapabilityRunner.mpayPort(activity);
+            base = p > 0 ? MpayCore.localBase(p) : "";
+        }
+        String text = MpayCore.mallParamsText(base)
+                + (localOnly
+                        ? "\n注意：这是本机地址，只能这台手机用。"
+                                + "先开启外网或配好固定域名，"
+                                + "再复制一次给商城填。"
+                        : "");
+        if (UiKit.copyText(activity, "商城支付参数", text)) {
+            showText("已复制，粘贴到商城支付通道", text);
+        } else {
+            showText("商城支付参数（长按复制）", text);
+        }
+    }
+
+    private void showText(String title, String text) {
+        new AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setMessage(text)
+                .setPositiveButton("知道了", null)
+                .show();
+    }
+
+    private void openUrl(String url) {
+        try {
+            activity.startActivity(new android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(url)));
+        } catch (Exception e) {
+            UiKit.toast(activity, "打不开浏览器，地址是：" + url);
+        }
     }
 
     // ---- 6. traffic --------------------------------------------------------
