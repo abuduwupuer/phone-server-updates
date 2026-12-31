@@ -451,6 +451,12 @@ public class ServerService extends Service {
         starting = true;
         try { startServerInner(); }
         finally { starting = false; }
+        // v6.6.6 audit fix #12: service (re)start after boot /
+        // update / process kill restores MPay only when the
+        // user left it on; a stopped MPay stays stopped.
+        if (isRunning()) {
+            CapabilityRunner.restoreMpayIfWanted(this);
+        }
     }
 
     private void startServerInner() {
