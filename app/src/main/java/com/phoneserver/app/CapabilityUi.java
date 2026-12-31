@@ -43,8 +43,6 @@ public final class CapabilityUi {
         void monitorFiles();
         void sitesBackup();
         void ai();
-        /** Pick the user's MPay listener zip/APK for import. */
-        void pickListenerPackage();
     }
 
     private final Activity activity;
@@ -557,11 +555,10 @@ public final class CapabilityUi {
     //
     // One page for the whole chain: shop -> MPay service ->
     // listener assistant. Status first, the single next step,
-    // then one-tap actions. The listener assistant is a
-    // closed-source third-party APK with no redistribution
-    // licence, so it is imported from the user's own package,
-    // verified (package/signer/SHA-256), kept privately, and
-    // installed/opened in one tap from here.
+    // then one-tap actions. v6.5.4: the listener assistant
+    // downloads directly in-app (no file picker), is verified
+    // (package/signer/SHA-256), kept privately, and handed to
+    // the system installer in one tap from here.
 
     private void paymentSystemCard() {
         LinearLayout card = UiKit.card(activity, rootBox, "收款系统");
@@ -658,10 +655,10 @@ public final class CapabilityUi {
                                 + "，负责把微信/支付宝到账通知"
                                         + "转发给 MPay。"
                         : listenerLocal
-                                ? "已校验存好，点一键安装即可。"
+                                ? "已下载校验存好，点一键安装即可。"
                                 : "还没装。点下面一键下载安装，"
-                                        + "选你拿到的 MPAY 监听助手"
-                                        + " zip，校验通过自动安装。"));
+                                        + "APP 内直接下载，不用选文件，"
+                                        + "校验通过自动打开安装。"));
         body(card, MpayCore.paymentNextStep(shopRunning,
                 mpay != null, mpayRunning, listenerCode,
                 listenerLocal));
@@ -726,9 +723,10 @@ public final class CapabilityUi {
     }
 
     /**
-     * One tap: install the verified local copy when present,
-     * otherwise pick the user's own listener package once
-     * (import verifies and installs right after).
+     * One tap (v6.5.4): install the verified local copy when
+     * present; otherwise download the pinned listener APK
+     * directly in-app over the built-in routes, verify it, and
+     * open the system installer. No file picker.
      */
     private void listenerOneTap() {
         if (ListenerInstaller.localApk(activity) != null) {
@@ -737,17 +735,8 @@ public final class CapabilityUi {
             rebuild();
             return;
         }
-        new AlertDialog.Builder(activity)
-                .setTitle("一键下载安装监听助手")
-                .setMessage("监听助手是 MPay 官方单独 APP，"
-                        + "VEYR 不打包、不公开转发。"
-                        + "选你拿到的 MPAY 监听助手 zip/APK，"
-                        + "校验包名、官方签名和文件指纹通过后"
-                        + "自动打开安装；以后一键就能重装/升级。")
-                .setPositiveButton("选监听助手包",
-                        (d, w) -> nav.pickListenerPackage())
-                .setNegativeButton("取消", null)
-                .show();
+        bg("一键下载安装监听助手",
+                () -> ListenerInstaller.downloadAndInstall(activity));
     }
 
     private void copyMpayParams() {
