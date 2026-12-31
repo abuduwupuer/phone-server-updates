@@ -3019,7 +3019,7 @@ public class TestMain {
                             && easyBlock4.contains("导入数据")
                             && EasyCore.bannedTermIn(easyBlock4) == null
                             && manifest4.contains(
-                                    "android:versionName=\"6.3.0\"")
+                                    "android:versionName=\"6.4.0\"")
                             && manifest4.contains("BackupFileProvider")
                             && easyBlock4.contains("测速换最快的网址")
                             && mainSrc4.contains("测速换最快（网址会变）")
@@ -3621,9 +3621,9 @@ public class TestMain {
                             && easyBlockU.contains("buildUpdateCard(root)")
                             && EasyCore.bannedTermIn(easyBlockU) == null
                             && manifestU.contains(
-                                    "android:versionName=\"6.3.0\"")
+                                    "android:versionName=\"6.4.0\"")
                             && manifestU.contains(
-                                    "android:versionCode=\"113\"")
+                                    "android:versionCode=\"114\"")
                             && manifestU.contains(
                                     "REQUEST_INSTALL_PACKAGES")
                             && manifestU.contains(
@@ -4143,9 +4143,9 @@ public class TestMain {
                     main29.contains("AccountManager.needsUnlock(this)")
                             && !main29.contains("isLoggedIn(this)) {\n            postLoginInit")
                             && easy29.contains("buildAccountCard(root)")
-                            && easy29.contains("应用锁（可选）")
-                            && easy29.contains("开启应用锁")
-                            && easy29.contains("删除本地账号")
+                            && easy29.contains("安全中心")
+                            && easy29.contains("启用应用锁")
+                            && easy29.contains("删除旧账号")
                             && easy29.contains("buildPhoneMoveCard(root)")
                             && easy29.contains("换手机搬家")
                             && easy29.contains("从旧手机导入")
@@ -4613,9 +4613,9 @@ public class TestMain {
 
             check("v2.10.3 crash logger at Application level",
                     manifest2103.contains(
-                            "android:versionName=\"6.3.0\"")
+                            "android:versionName=\"6.4.0\"")
                             && manifest2103.contains(
-                                    "android:versionCode=\"113\"")
+                                    "android:versionCode=\"114\"")
                             && manifest2103.contains(
                                     ".PhoneServerApplication")
                             && app2103.contains(
