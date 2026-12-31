@@ -92,8 +92,8 @@ public class TestV640 {
 
         String manifest = read("app/src/main/AndroidManifest.xml");
         check("version 6.6.3/130 package unchanged",
-                manifest.contains("versionName=\"6.6.8\"")
-                && manifest.contains("versionCode=\"136\"")
+                manifest.contains("versionName=\"6.6.9\"")
+                && manifest.contains("versionCode=\"137\"")
                 && manifest.contains("package=\"com.phoneserver.app\""));
         check("biometric permission + optional face/fingerprint",
                 manifest.contains("USE_BIOMETRIC")
