@@ -785,7 +785,7 @@ public final class ToolsUi {
         Runnable apply = () -> {
             try {
                 SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
-                cfg.phpVersion = versionId;
+                cfg.phpVersion = versionId; cfg.adaptMode="manual";
                 cfg.save(store.siteDirOf(site));
                 toast("当前站点 PHP 已切到 " + versionId + "，重启服务器生效。");
                 refresh();
