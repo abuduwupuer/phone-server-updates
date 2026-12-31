@@ -2,7 +2,7 @@ import com.phoneserver.app.core.CapabilityCore;
 import java.nio.file.*;
 import java.util.List;
 
-/** v6.7.4 audit fix #20: health check alerted nothing when
+/** v6.8.0 audit fix #20: health check alerted nothing when
  * the server was stopped (its only caller died with the
  * server), capability cron tasks ran in whichever site was
  * current, the home widget repeated a stale 运行中 snapshot,
@@ -135,8 +135,8 @@ public class TestV674 {
       && notify.contains("R.mipmap.ic_launcher")
       && notify.contains(".setColor(0xFF335C7D)"));
 
-  check("version 6.7.4/142", manifest.contains("versionName=\"6.7.4\"")
-      && manifest.contains("versionCode=\"142\""));
+  check("version 6.8.0/142", manifest.contains("versionName=\"6.8.0\"")
+      && manifest.contains("versionCode=\"143\""));
   System.out.println("TestV674: " + passed + " passed, " + failed + " failed");
   if (failed > 0) System.exit(1);
  }
