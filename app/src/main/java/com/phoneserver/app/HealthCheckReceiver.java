@@ -5,7 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 
 /**
- * v6.7.4 audit #20: health-check alarm entry point. Runs even
+ * v6.8.0 audit #20: health-check alarm entry point. Runs even
  * when the server (and its in-process tick) is dead, which is
  * exactly when the 网站打不开 alert matters. Re-arms the next
  * alarm after every check; a user-stopped server stays silent
