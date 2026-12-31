@@ -1,17 +1,17 @@
 {
-  "versionCode": 136,
-  "versionName": "6.6.8",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.8/phone-server-debug.apk",
+  "versionCode": 137,
+  "versionName": "6.6.9",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.8/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.8/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.8/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.8/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.8/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.8/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.9/phone-server-debug.apk"
   ],
-  "sha256": "14198cef8bfd4aea51889567a19c1fc8312a7c003b6397dc0c0cc8dc01c1d107",
-  "size": 128266687,
-  "notes": "第14项：四语言词库大幅扩充，弹窗状态通知跟随语言，语言页标注覆盖范围",
+  "sha256": "6066c6325caef0dabb78b2dfeec320b8cc1e3ee6c31a4215d1fe5dcd79d2ddfb",
+  "size": 128270783,
+  "notes": "第15项：AI对话说清本地诊断范围，收款问题改走MPay页指引，不再答已移除",
   "minVersionCode": 40
 }
