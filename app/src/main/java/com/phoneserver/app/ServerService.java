@@ -958,11 +958,11 @@ public class ServerService extends Service {
         // v3.4.10: fixed domain configured -> warning channels off.
         AppState.appendLog(this, FreeDomainSync.configured(this)
                 ? "正在开启外网访问（已配置固定域名，只用无提示页的"
-                        + "localhost.run、Cloudflare、tunnelmole、bore，"
+                        + "localhost.run、Cloudflare、Cloudflare 备用、tunnelmole、bore，"
                         + "不用 Pinggy/Serveo；都连不上会自动重试，"
                         + "固定域名保持上次可用通道）…"
                 : "正在开启外网访问（先试无提示页的 localhost.run、"
-                        + "Cloudflare、tunnelmole、bore，都连不上才用有提示页的"
+                        + "Cloudflare、Cloudflare 备用、tunnelmole、bore，都连不上才用有提示页的"
                         + "Serveo、Pinggy）…");
         updateNotification();
         Thread t = new Thread(() -> runFreeTunnelChain(gen, startAfterId), "tunnel-chain");
@@ -997,15 +997,39 @@ public class ServerService extends Service {
         }
         AppState.appendLog(this, raceLog.toString());
         java.util.List<String> reasons = new java.util.ArrayList<>();
+        // v6.4.2 two rounds: round 1 caps each attempt at 15s so a
+        // hanging channel cannot stall the chain for half a minute;
+        // if every channel fails, wait 15s and run round 2 with
+        // full timeouts (transient blips / VPN settling recover
+        // here instead of waiting out the backoff). tunnelmole's
+        // quota gate still applies in both rounds.
+        for (int round = 1; round <= 2; round++) {
+        reasons.clear();
+        if (round == 2) {
+            tunnelProgress = "第一轮通道都没连上，15 秒后自动再试一轮…";
+            AppState.appendLog(this, tunnelProgress);
+            updateNotification();
+            try { Thread.sleep(15000); }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt(); return;
+            }
+            if (!tunnelGenCurrent(gen)) return;
+            latency = probeProviders(noScreenOnly);
+            providers = TunnelCore.raceOrder(latency,
+                    AppState.preferredTunnel(this), startAfterId,
+                    noScreenOnly);
+        }
         for (int i = 0; i < providers.size(); i++) {
             if (!tunnelGenCurrent(gen)) return;
             TunnelCore.Provider provider = providers.get(i);
-            tunnelProgress = TunnelCore.attemptProgress(i, providers.size(), provider);
+            tunnelProgress = (round == 2 ? "第二轮：" : "")
+                    + TunnelCore.attemptProgress(i, providers.size(), provider);
             AppState.appendLog(this, tunnelProgress);
             updateNotification();
             String reason;
             try {
-                reason = attemptProvider(gen, provider);
+                reason = attemptProvider(gen, provider,
+                        round == 1 ? 15000L : provider.timeoutMs);
             } catch (Exception e) {
                 reason = TunnelCore.friendlySshError(
                         e.getMessage() != null ? e.getMessage() : String.valueOf(e))
@@ -1018,6 +1042,7 @@ public class ServerService extends Service {
             AppState.appendLog(this, provider.label + " 没连上：" + reason
                     + "，换下一个通道…");
         }
+        } // round
         if (!tunnelGenCurrent(gen)) return;
         String summary = TunnelCore.failureSummary(reasons);
         scheduleTunnelRetry(gen, summary,
@@ -1431,22 +1456,28 @@ public class ServerService extends Service {
     }
 
     /** Returns null on success, otherwise the plain-Chinese reason. */
-    private String attemptProvider(int gen, TunnelCore.Provider provider) {
+    private String attemptProvider(int gen, TunnelCore.Provider provider,
+                                   long timeoutCapMs) {
+        long timeoutMs = Math.min(provider.timeoutMs, timeoutCapMs);
         int port = AppState.port(this);
         switch (provider.id) {
             case "pinggy":
-                return attemptSsh(gen, provider, SshTunnel.pinggy(), port);
+                return attemptSsh(gen, provider, SshTunnel.pinggy(), port,
+                        timeoutMs);
             case "localhostrun":
-                return attemptSsh(gen, provider, SshTunnel.localhostRun(), port);
+                return attemptSsh(gen, provider, SshTunnel.localhostRun(),
+                        port, timeoutMs);
             case "serveo":
-                return attemptSsh(gen, provider, SshTunnel.serveo(), port);
-            case "cloudflare": {
+                return attemptSsh(gen, provider, SshTunnel.serveo(), port,
+                        timeoutMs);
+            case "cloudflare":
+            case "cloudflare-quic": {
                 File bin = tunnelBinary();
                 if (bin == null || !bin.isFile()) {
                     return "这台手机没有 Cloudflare 通道组件（只支持 64 位 ARM）";
                 }
                 return runCloudflareAttempt(gen, false, "", "",
-                        provider.timeoutMs);
+                        timeoutMs, provider.id);
             }
             case "tunnelmole": {
                 // Free quota is 10 tunnels/hour; the retry chain
@@ -1485,7 +1516,7 @@ public class ServerService extends Service {
                         });
                 synchronized (this) { tunnelmoleTunnel = mole; }
                 try {
-                    mole.connect(provider.timeoutMs);
+                    mole.connect(timeoutMs);
                 } catch (Exception e) {
                     synchronized (this) {
                         if (tunnelmoleTunnel == mole) tunnelmoleTunnel = null;
@@ -1516,7 +1547,7 @@ public class ServerService extends Service {
                         reason -> onTunnelClosed(gen, reason));
                 synchronized (this) { boreTunnel = bore; }
                 try {
-                    bore.connect(provider.timeoutMs);
+                    bore.connect(timeoutMs);
                 } catch (Exception e) {
                     synchronized (this) { if (boreTunnel == bore) boreTunnel = null; }
                     return TunnelCore.friendlySshError(e.getMessage())
@@ -1533,7 +1564,8 @@ public class ServerService extends Service {
     }
 
     private String attemptSsh(int gen, TunnelCore.Provider provider,
-                              SshTunnel.Spec spec, int port) {
+                              SshTunnel.Spec spec, int port,
+                              long timeoutMs) {
         SshTunnel ssh = new SshTunnel(spec, port, new SshTunnel.Listener() {
             public void onLine(String line) {
                 String clean = line.length() > 200
@@ -1565,7 +1597,7 @@ public class ServerService extends Service {
         });
         synchronized (this) { sshTunnel = ssh; }
         try {
-            ssh.connect(provider.timeoutMs);
+            ssh.connect(timeoutMs);
         } catch (Exception e) {
             synchronized (this) { if (sshTunnel == ssh) sshTunnel = null; }
             ssh.close();
@@ -1728,6 +1760,14 @@ public class ServerService extends Service {
     private String runCloudflareAttempt(int gen, boolean customMode,
                                         String customDomain, String token,
                                         long timeoutMs) {
+        return runCloudflareAttempt(gen, customMode, customDomain,
+                token, timeoutMs, "cloudflare");
+    }
+
+    private String runCloudflareAttempt(int gen, boolean customMode,
+                                        String customDomain, String token,
+                                        long timeoutMs,
+                                        String providerId) {
         File bin = tunnelBinary();
         if (bin == null || !bin.isFile()) {
             String reason = "这台手机里没有外网通道组件（目前只支持 64 位 ARM 手机）";
@@ -1738,6 +1778,9 @@ public class ServerService extends Service {
         try {
             ProcessBuilder pb = new ProcessBuilder(customMode
                     ? TunnelCore.buildNamedCommand(bin.getAbsolutePath())
+                    : "cloudflare-quic".equals(providerId)
+                    ? TunnelCore.buildCommandQuic(bin.getAbsolutePath(),
+                            AppState.port(this))
                     : TunnelCore.buildCommand(bin.getAbsolutePath(),
                             AppState.port(this)));
             if (customMode) {
@@ -1785,7 +1828,7 @@ public class ServerService extends Service {
                         gotUrl[0] = true;
                         TunnelCore.Provider cf = null;
                         for (TunnelCore.Provider pr : TunnelCore.freeProviders()) {
-                            if (pr.id.equals("cloudflare")) cf = pr;
+                            if (pr.id.equals(providerId)) cf = pr;
                         }
                         onTunnelOn(gen, cf, cfUrl[0]);
                     }
