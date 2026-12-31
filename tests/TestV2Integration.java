@@ -134,6 +134,8 @@ public class TestV2Integration {
                 EngineConfigCore.validateRendered("nginx", tpl, 8080) != null);
         check("engine sanitize", EngineConfigCore.sanitizeEngine("NGINX")
                 .equals("nginx")
+                && EngineConfigCore.sanitizeEngine("apache").equals("builtin")
+                && EngineConfigCore.sanitizeEngine("lighttpd").equals("builtin")
                 && EngineConfigCore.sanitizeEngine("bogus").equals("builtin"));
         check("engine error port busy",
                 EngineConfigCore.explainEngineError("nginx",
@@ -144,11 +146,10 @@ public class TestV2Integration {
                         "Syntax error on line 3: Invalid command 'Foo'")
                         .contains("不认识"));
 
-        // Real bundled templates render cleanly for all engines
-        List<String[]> templates = Arrays.asList(
-                new String[]{"nginx", "nginx.conf.tpl"},
-                new String[]{"lighttpd", "lighttpd.conf.tpl"},
-                new String[]{"apache", "httpd.conf.tpl"});
+        // Real bundled template renders cleanly (only nginx ships;
+        // Apache/Lighttpd removed in v6.5.7).
+        List<String[]> templates = Arrays.<String[]>asList(
+                new String[]{"nginx", "nginx.conf.tpl"});
         for (String[] t : templates) {
             File tplFile = new File(
                     "app/src/main/assets/engines/" + t[1]);
