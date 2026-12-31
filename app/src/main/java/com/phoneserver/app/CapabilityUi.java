@@ -790,8 +790,8 @@ public final class CapabilityUi {
                         ? "未检测到（查询出错，已记运行记录，"
                                 + "其它按钮照常能点）。"
                         : mpay == null
-                        ? "还没部署。回工作台上传你的 MPay 源码 zip"
-                                + "部署成网站，再回来一键启用。"
+                        ? "还没部署。点下面「启动 MPay」就会自动"
+                                + "部署好，不用再上传源码。"
                         : mpayRunning
                                 ? "「" + mpay.name + "」运行中，本机端口 "
                                         + port + "，外网收银台在商城"
