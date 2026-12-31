@@ -368,24 +368,43 @@ public final class CapabilityCore {
     // ---- 6. traffic analysis (real history events) ----------------
 
     public static final class Traffic {
+        /** External visitors only (never local previews). */
         public long visits1h;
         public long visits24h;
         public long visits7d;
+        /** Owner's own local opens, shown separately. */
+        public long local1h;
+        public long local24h;
+        public long local7d;
         public long channel24h;
         public long anomaly24h;
     }
 
-    /** Counts from persisted history lines; no invented data. */
+    /**
+     * Counts from persisted history lines; no invented data.
+     * v6.7.3 (audit #19): visits are external-only and local
+     * opens are split out. Note the history file itself is
+     * capped, so the UI reads rolling windows from the
+     * persisted minute buckets in VisitStatsCore.Counter;
+     * this history count remains for channel/anomaly events
+     * and as the migration source for those buckets.
+     */
     public static Traffic traffic(List<String> historyLines,
                                   long nowMs) {
         Traffic t = new Traffic();
         if (historyLines == null) return t;
-        t.visits1h = HistoryCore.countSince(historyLines,
-                HistoryCore.VISIT, nowMs - 3600_000L);
-        t.visits24h = HistoryCore.countSince(historyLines,
-                HistoryCore.VISIT, nowMs - 24L * 3600_000L);
-        t.visits7d = HistoryCore.countSince(historyLines,
-                HistoryCore.VISIT, nowMs - 7L * 24 * 3600_000L);
+        t.visits1h = HistoryCore.countVisitsSince(historyLines,
+                nowMs - 3600_000L, true);
+        t.visits24h = HistoryCore.countVisitsSince(historyLines,
+                nowMs - 24L * 3600_000L, true);
+        t.visits7d = HistoryCore.countVisitsSince(historyLines,
+                nowMs - 7L * 24 * 3600_000L, true);
+        t.local1h = HistoryCore.countVisitsSince(historyLines,
+                nowMs - 3600_000L, false);
+        t.local24h = HistoryCore.countVisitsSince(historyLines,
+                nowMs - 24L * 3600_000L, false);
+        t.local7d = HistoryCore.countVisitsSince(historyLines,
+                nowMs - 7L * 24 * 3600_000L, false);
         t.channel24h = HistoryCore.countSince(historyLines,
                 HistoryCore.CHANNEL, nowMs - 24L * 3600_000L);
         t.anomaly24h = HistoryCore.countSince(historyLines,
