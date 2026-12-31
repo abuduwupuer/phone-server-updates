@@ -1,17 +1,17 @@
 {
-  "versionCode": 118,
-  "versionName": "6.5.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.0/phone-server-debug.apk",
+  "versionCode": 119,
+  "versionName": "6.5.1",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk"
   ],
-  "sha256": "46ed5bdd22495f211585551bb22fc9bac243af64a2f963d01e44a46af36002b4",
-  "size": 128263070,
-  "notes": "MPay可选支付服务一体化：能力中心一键启用MPay与商城同时运行、收银台挂到商城网址__mpay/、一键复制商城支付参数、监听助手配合说明。MPay代码不内置，用你自己的源码部署。",
+  "sha256": "5b92a8a2bee1a6a47477909cb2ee9d8f0e12b44268f8c2b51a43762e28e66c45",
+  "size": 128267166,
+  "notes": "收款系统专门页：工作台直达，商城/MPay/监听助手三件套状态和下一步一眼看清；监听助手一键下载安装入口，选你自己的MPAY监听助手包校验包名/官方签名/文件指纹后自动安装，校验不过不装，以后一键重装升级、已装一键打开。监听助手闭源无再分发授权，不打包不公开转发。",
   "minVersionCode": 40
 }
