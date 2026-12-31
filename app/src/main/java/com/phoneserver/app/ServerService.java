@@ -478,7 +478,7 @@ public class ServerService extends Service {
                                     + "打开 APP 看运行记录，或重启服务器再试。");
                 }
             }
-            // External engine (nginx/lighttpd/apache) when selected;
+            // External engine (nginx) when selected;
             // any failure falls back to the builtin engine below.
             String selectedEngine = V2Manager.engine(this);
             if (!"JAVA".equals(site.type)
