@@ -44,7 +44,7 @@ public class TestV641 {
         check("thinkphp public docroot",
                 HttpServerCore.effectiveDocRoot(mpay, "")
                         .equals(new File(mpay, "public")));
-        // v6.4.3: only an existing custom index wins; a stale
+        // v6.5.0: only an existing custom index wins; a stale
         // setting pointing at a missing file no longer blocks the
         // public/ switch.
         File withHome = site("think", "home.php", "public/index.php");
@@ -99,9 +99,9 @@ public class TestV641 {
 
         String manifest = new String(Files.readAllBytes(
                 Paths.get("app/src/main/AndroidManifest.xml")), "UTF-8");
-        check("version 6.4.3/117",
-                manifest.contains("versionName=\"6.4.3\"")
-                        && manifest.contains("versionCode=\"117\""));
+        check("version 6.5.0/118",
+                manifest.contains("versionName=\"6.5.0\"")
+                        && manifest.contains("versionCode=\"118\""));
 
         System.out.println("TestV641: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
