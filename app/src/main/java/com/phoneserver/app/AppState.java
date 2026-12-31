@@ -293,6 +293,42 @@ public final class AppState {
                 .apply();
     }
 
+    // ---- v6.5.2 crash pending (workbench banner) ----------------------
+
+    public static void markCrashPending(Context ctx, String summary) {
+        try {
+            prefs(ctx).edit()
+                    .putLong("crash_pending_at",
+                            System.currentTimeMillis())
+                    .putString("crash_pending_summary",
+                            summary == null ? "" : summary)
+                    .commit();
+        } catch (Throwable ignored) { }
+    }
+
+    public static long crashPendingAt(Context ctx) {
+        return safeLong(ctx, "crash_pending_at", 0);
+    }
+
+    public static String crashPendingSummary(Context ctx) {
+        return safeString(ctx, "crash_pending_summary", "");
+    }
+
+    public static long crashAckAt(Context ctx) {
+        return safeLong(ctx, "crash_ack_at", 0);
+    }
+
+    public static void ackCrash(Context ctx) {
+        try {
+            prefs(ctx).edit()
+                    .putLong("crash_ack_at",
+                            System.currentTimeMillis())
+                    .remove("crash_pending_at")
+                    .remove("crash_pending_summary")
+                    .apply();
+        } catch (Throwable ignored) { }
+    }
+
     // ---- logs ------------------------------------------------------------
 
     private static File logFile(Context ctx) {
