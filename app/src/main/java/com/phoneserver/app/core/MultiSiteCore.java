@@ -264,6 +264,46 @@ public final class MultiSiteCore {
         return null;
     }
 
+    /**
+     * v6.6.1 audit fix #7: domain-only routing used by every live
+     * listener (main + extra sites). A request whose Host (or the
+     * tunnel-forwarded public host) exactly/wildcard matches a bound
+     * domain belongs to that site, whichever port it arrived on.
+     * Unknown hosts, IPs, localhost and random tunnel hosts return
+     * null so the listener that received the request serves it as
+     * before -- binding a domain never breaks LAN-IP / tunnel access
+     * to the other sites.
+     */
+    public static SiteBinding routeByDomain(List<SiteBinding> sites,
+                                            String hostHeader) {
+        if (sites == null || sites.isEmpty()) return null;
+        String host = normalizeHost(hostHeader);
+        if (host.isEmpty()) return null;
+        SiteBinding wild = null;
+        for (SiteBinding b : sites) {
+            if (!b.enabled || b.port <= 0) continue;
+            for (String d : b.domains) {
+                if (!isWildcard(d) && d.equals(host)) return b;
+                if (wild == null && isWildcard(d)
+                        && wildcardMatches(d, host)) {
+                    wild = b;
+                }
+            }
+        }
+        return wild;
+    }
+
+    /** True when this binding owns the host (exact or wildcard). */
+    public static boolean ownsHost(SiteBinding b, String hostHeader) {
+        if (b == null) return false;
+        String host = normalizeHost(hostHeader);
+        for (String d : b.domains) {
+            if (!isWildcard(d) && d.equals(host)) return true;
+            if (isWildcard(d) && wildcardMatches(d, host)) return true;
+        }
+        return false;
+    }
+
     public static boolean wildcardMatches(String wildcardDomain, String host) {
         if (!isWildcard(wildcardDomain) || host == null) return false;
         String suffix = wildcardDomain.substring(1); // ".example.com"
