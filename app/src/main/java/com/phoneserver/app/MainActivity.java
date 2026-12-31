@@ -2329,8 +2329,9 @@ public class MainActivity extends Activity {
         String pub = ServerService.tunnelUrl();
         if (ServerService.tunnelState() == ServerService.TunnelState.ON
                 && pub != null && !pub.isEmpty()) {
-            // v3.4.3: free domain configured -> show/share that instead
-            if (FreeDomainSync.configured(this))
+            // v6.6.2: only share fixed domain when sync really
+            // succeeded for this tunnel; else share tunnel URL.
+            if (FreeDomainSync.syncedForCurrent(this, pub))
                 return "https://" + FreeDomainSync.domain(this);
             return pub;
         }
@@ -2569,7 +2570,8 @@ public class MainActivity extends Activity {
         boolean publicOn = ServerService.tunnelState()
                 == ServerService.TunnelState.ON
                 && (addr.equals(ServerService.tunnelUrl())
-                    || (FreeDomainSync.configured(this)
+                    || (FreeDomainSync.syncedForCurrent(this,
+                            ServerService.tunnelUrl())
                         && addr.equals("https://"
                             + FreeDomainSync.domain(this))));
         if (publicOn) {
@@ -9442,16 +9444,30 @@ showTab(EasyCore.TAB_HOME);
                 AppState.domainMode(this), AppState.customDomain(this));
         switch (st) {
             case ON:
-                UiKit.setTextIfChanged(publicStatusText, custom
+                boolean fixedOk = FreeDomainSync.syncedForCurrent(
+                        this, ServerService.tunnelUrl());
+                boolean fixedBad = FreeDomainSync.configured(this)
+                        && !fixedOk;
+                UiKit.setTextIfChanged(publicStatusText, fixedBad
+                        ? "已开启 · 固定域名还没同步成功"
+                        : custom
                         ? "已开启 · 固定网址 · 没有提示页"
                         : "已开启 · " + ServerService.tunnelSpeedNote());
                 UiKit.setTextColorIfChanged(publicStatusText, UiKit.textPrimary(this));
-                publicDot.setState(UiKit.success(this), true);
+                publicDot.setState(fixedBad ? UiKit.warning(this)
+                        : UiKit.success(this), true);
                 UiKit.setTextIfChanged(publicUrlText,
-                        (FreeDomainSync.configured(this)
+                        (fixedOk
                             ? "https://" + FreeDomainSync.domain(this)
                                 + "\n（打开自动跳到商城，通道网址："
                                 + ServerService.tunnelUrl() + "）"
+                            : fixedBad
+                            ? ServerService.tunnelUrl()
+                                + "\n固定域名 https://"
+                                + FreeDomainSync.domain(this)
+                                + " 还没同步成功，现在别发这个，"
+                                + "先发上面通道网址。\n同步状态："
+                                + FreeDomainSync.status(this)
                             : ServerService.tunnelUrl())
                         + (ServerService.tunnelLimitNote().isEmpty() ? ""
                             : "\n" + ServerService.tunnelLimitNote()));
