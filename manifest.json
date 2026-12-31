@@ -1,17 +1,17 @@
 {
-  "versionCode": 125,
-  "versionName": "6.5.7",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
+  "versionCode": 126,
+  "versionName": "6.5.8",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.7/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.8/phone-server-debug.apk"
   ],
-  "sha256": "70b44f4bc86252b91d452c8d1510b43ad12205415fe928b1f4e8916a6cb9b1c6",
-  "size": 128246207,
-  "notes": "修第3项：Apache/Lighttpd已移除不再假保留，旧配置自动改自研引擎，网站数据不动。覆盖安装不要卸载。",
+  "sha256": "a01722cf8e646487b6244452b00b07f811cfce82c6349d704b313daf92f20c0c",
+  "size": 128250303,
+  "notes": "修第4项：插件不再半假。模板可部署新站、主题真改外观、工具链接真打开；无内容旧插件自动停用明说。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
