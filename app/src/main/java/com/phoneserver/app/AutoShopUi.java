@@ -103,7 +103,7 @@ public final class AutoShopUi {
         activity = a;
         fail(AutoShopCore.Step.DEPLOY, "还没选源码",
                 "点「一键全自动开店」重新开始，这次选好源码 zip；"
-                        + "没有源码可以选现成的网站模板。");
+                        + "没有源码可以选空白 PHP 网站模板。");
         return true;
     }
 
@@ -136,7 +136,7 @@ public final class AutoShopUi {
         waitingDeploy = true;
         set(AutoShopCore.Step.DEPLOY, AutoShopCore.State.NEED_USER,
                 "还没有网站。选你的源码 zip，剩下的管家自己做；"
-                        + "没有源码就用现成的网站模板。");
+                        + "没有源码就用空白 PHP 网站模板。");
         render();
     }
 
@@ -454,7 +454,7 @@ public final class AutoShopUi {
             });
             box.addView(pick);
             Button template = UiKit.secondaryBigButton(activity,
-                    "没有源码，用现成的网站模板");
+                    "没有源码，用空白 PHP 模板");
             template.setOnClickListener(v -> {
                 if (dialog != null) dialog.dismiss();
                 activity.autoShopInstallTemplate();
