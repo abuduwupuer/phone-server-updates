@@ -187,9 +187,9 @@ public final class TestReliability {
         String manifest = Files.readString(
                 Path.of("app/src/main/AndroidManifest.xml"),
                 StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionName=\"6.4.1\"")
-                && manifest.contains("android:versionCode=\"115\""),
-                "version 6.4.1/115");
+        check(manifest.contains("android:versionName=\"6.4.2\"")
+                && manifest.contains("android:versionCode=\"116\""),
+                "version 6.4.2/116");
         String server = read(
                 "app/src/main/java/com/phoneserver/app/ServerService.java");
         check(server.contains("TunnelCore.isProbeAlive")
@@ -299,7 +299,7 @@ public final class TestReliability {
         check(TunnelCore.namedRetryable("连接 Cloudflare 超时")
                 && !TunnelCore.namedRetryable(
                         "域名隧道的 Token 不对或已失效")
-                && TunnelCore.namedRetryDelayMs(1) == 60_000L
+                && TunnelCore.namedRetryDelayMs(1) == 30_000L
                 && TunnelCore.namedRetryDelayMs(9) == 600_000L,
                 "named retry ladder, config errors terminal");
     }
