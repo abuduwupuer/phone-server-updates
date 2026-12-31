@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 
-/** v6.4.1 ThinkPHP/Laravel public/index.php entry auto-detection. */
+/** v6.4.2 ThinkPHP/Laravel public/index.php entry auto-detection. */
 public class TestV641 {
     static int passed, failed;
 
@@ -91,9 +91,9 @@ public class TestV641 {
 
         String manifest = new String(Files.readAllBytes(
                 Paths.get("app/src/main/AndroidManifest.xml")), "UTF-8");
-        check("version 6.4.1/115",
-                manifest.contains("versionName=\"6.4.1\"")
-                        && manifest.contains("versionCode=\"115\""));
+        check("version 6.4.2/116",
+                manifest.contains("versionName=\"6.4.2\"")
+                        && manifest.contains("versionCode=\"116\""));
 
         System.out.println("TestV641: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
