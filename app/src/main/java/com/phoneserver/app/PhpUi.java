@@ -14,6 +14,7 @@ import android.widget.TextView;
 import com.phoneserver.app.core.CronCore;
 import com.phoneserver.app.core.ErrorCore;
 import com.phoneserver.app.core.PhpCgiCore;
+import com.phoneserver.app.core.PhpVersionCore;
 import com.phoneserver.app.core.RewriteCore;
 import com.phoneserver.app.core.SiteConfig;
 import com.phoneserver.app.core.SiteDiagCore;
@@ -343,19 +344,30 @@ public final class PhpUi {
                 .show();
     }
 
+    /** PHP version + binary for the current site (audit fix #6:
+        phpinfo/extensions must follow the site, not always 8.3). */
+    private PhpVersionCore.Version sitePhpVersion(SiteStore.Site site) {
+        if (site == null) return PhpVersionCore.byId(PhpVersionCore.DEFAULT_ID);
+        SiteConfig cfg = SiteConfig.load(store.siteDirOf(site));
+        return PhpVersionCore.byId(cfg.phpVersion);
+    }
+
     private void showPhpInfo() {
         SiteStore.Site site = store.loadSite(AppState.currentSiteId(activity));
-        String dir = activity.getApplicationInfo().nativeLibraryDir;
-        File bin = dir == null ? null : new File(dir, "libphp.so");
+        PhpVersionCore.Version ver = sitePhpVersion(site);
+        File bin = V2Manager.phpBinary(activity, ver.id);
         if (bin == null || !bin.isFile()) {
-            UiKit.toast(activity, "这台手机没有 PHP 运行组件");
+            UiKit.toast(activity, "这台手机没有 PHP " + ver.full + " 运行组件");
             return;
         }
         UiKit.toast(activity, "正在生成 phpinfo…");
         Thread t = new Thread(() -> {
             File ini = site == null ? null
                     : new File(store.siteDirOf(site), "php.ini");
-            String text = PhpCgiCore.phpInfoText(bin, ini);
+            String head = "当前站点 PHP " + ver.full
+                    + (site == null ? "（默认版）" : "（" + site.name + "）")
+                    + "\n\n";
+            String text = head + PhpCgiCore.phpInfoText(bin, ini);
             activity.runOnUiThread(() -> {
                 if (activity.isDestroyed() || activity.isFinishing()) return;
                 TextView tv = new TextView(activity);
@@ -366,7 +378,8 @@ public final class PhpUi {
                 ScrollView sv = new ScrollView(activity);
                 sv.addView(tv);
                 new AlertDialog.Builder(activity)
-                        .setTitle("phpinfo（只在 APP 内显示，不对外）")
+                        .setTitle("phpinfo · PHP " + ver.full
+                                + "（只在 APP 内显示）")
                         .setView(sv)
                         .setPositiveButton("知道了", null)
                         .show();
@@ -377,23 +390,39 @@ public final class PhpUi {
     }
 
     private void showExtensions() {
-        String text = "PHP " + PhpCgiCore.PHP_VERSION + "\n\n已内置扩展：\n"
-                + PhpCgiCore.EXTENSIONS.replace(", ", "\n")
-                + "\n\n核心自带：Core、date、hash、pcre、random、"
-                + "reflection、spl、standard\n\n未内置："
-                + PhpCgiCore.MISSING_EXTENSIONS;
-        TextView tv = new TextView(activity);
-        tv.setText(text);
-        tv.setTextSize(13f);
-        tv.setPadding(dp(20), dp(12), dp(20), dp(12));
-        tv.setTextIsSelectable(true);
-        ScrollView sv = new ScrollView(activity);
-        sv.addView(tv);
-        new AlertDialog.Builder(activity)
-                .setTitle("PHP 扩展清单")
-                .setView(sv)
-                .setPositiveButton("知道了", null)
-                .show();
+        SiteStore.Site site = store.loadSite(AppState.currentSiteId(activity));
+        PhpVersionCore.Version ver = sitePhpVersion(site);
+        File bin = V2Manager.phpBinary(activity, ver.id);
+        if (bin == null || !bin.isFile()) {
+            UiKit.toast(activity, "这台手机没有 PHP " + ver.full + " 运行组件");
+            return;
+        }
+        UiKit.toast(activity, "正在读取扩展清单…");
+        Thread t = new Thread(() -> {
+            File ini = site == null ? null
+                    : new File(store.siteDirOf(site), "php.ini");
+            String text = "当前站点 PHP " + ver.full
+                    + (site == null ? "（默认版）" : "（" + site.name + "）")
+                    + "\n以下为该版本实际运行 -m 的结果：\n\n"
+                    + PhpCgiCore.phpModulesText(bin, ini);
+            activity.runOnUiThread(() -> {
+                if (activity.isDestroyed() || activity.isFinishing()) return;
+                TextView tv = new TextView(activity);
+                tv.setText(text);
+                tv.setTextSize(13f);
+                tv.setPadding(dp(20), dp(12), dp(20), dp(12));
+                tv.setTextIsSelectable(true);
+                ScrollView sv = new ScrollView(activity);
+                sv.addView(tv);
+                new AlertDialog.Builder(activity)
+                        .setTitle("PHP " + ver.full + " 扩展清单")
+                        .setView(sv)
+                        .setPositiveButton("知道了", null)
+                        .show();
+            });
+        }, "php-extensions");
+        t.setDaemon(true);
+        t.start();
     }
 
     /** Tiny local size formatter (avoids exposing core internals). */
