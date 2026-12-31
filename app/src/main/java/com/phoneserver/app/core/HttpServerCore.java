@@ -141,6 +141,15 @@ public final class HttpServerCore {
         public volatile int mpayProxyPort = 0;
         /** Test hook: MPay backend connector override. */
         public JavaProjectCore.BackendConnector mpayProxyConnector;
+        /** v6.6.1 audit fix #7: live multi-site domain bindings
+            shared by the main listener and every extra-site
+            listener. A request whose effective Host matches a
+            binding on ANOTHER port is reverse-proxied to that
+            site; unmatched hosts are served locally as before. */
+        public volatile java.util.List<MultiSiteCore.SiteBinding>
+                hostBindings = java.util.Collections.emptyList();
+        /** Test hook: host-route backend connector override. */
+        public JavaProjectCore.BackendConnector hostRouteConnector;
     }
 
     private final Config config;
@@ -177,6 +186,19 @@ public final class HttpServerCore {
     }
 
     public int mpayProxyPort() { return config.mpayProxyPort; }
+
+    /** v6.6.1: domain bindings change when sites are saved /
+        started / stopped; push the new table live instead of
+        restarting every listener. */
+    public void setHostBindings(
+            java.util.List<MultiSiteCore.SiteBinding> bindings) {
+        config.hostBindings = bindings == null
+                ? java.util.Collections.emptyList() : bindings;
+    }
+
+    public java.util.List<MultiSiteCore.SiteBinding> hostBindings() {
+        return config.hostBindings;
+    }
 
     public HttpServerCore(Config config, Logger logger) {
         this.config = config;
@@ -419,6 +441,7 @@ public final class HttpServerCore {
         String userAgentForCount = null;
         VisitorCore.Visitor visitor = null;
         int[] bodyBudgetHeld = {0};
+        boolean[] hostRouted = {false};
         long[] responseBytes = {0};
         try {
             // Total deadline for request line + headers: a trickle of
@@ -546,6 +569,85 @@ public final class HttpServerCore {
                     || !"0".equals(headers.getOrDefault("content-length", "0"));
             boolean keepWanted = keepAliveTl.get();
             if (hasBody) keepAliveTl.set(Boolean.FALSE);
+
+            // v6.6.1 audit fix #7: multi-site domain binding now
+            // really routes by Host. Before this, siteDomain was
+            // only conflict-checked: the bound domain arriving on
+            // the main port served the main site, and any Host on
+            // an extra port served that extra site. Now every
+            // listener shares one binding table; a bound domain
+            // is proxied to its own site's port whichever listener
+            // received it (main, extra, tunnel-forwarded fixed
+            // domain via X-Forwarded-Host). Routing happens
+            // BEFORE this listener's access password so the
+            // target site's own protection applies, not the
+            // receiving site's. Unmatched hosts (LAN IP,
+            // localhost, random tunnel host) serve locally.
+            if (!headers.containsKey("x-veyr-host-route")) {
+                String effHost = headers.getOrDefault("host", "");
+                String xfHost = headers.getOrDefault(
+                        "x-forwarded-host", "").trim();
+                if (VisitorCore.isLoopback(remote)
+                        && xfHost.matches(
+                                "[A-Za-z0-9.\\-]{1,253}(:[0-9]{1,5})?")
+                        && !VisitorCore.loopbackHost(xfHost)) {
+                    effHost = xfHost;
+                }
+                MultiSiteCore.SiteBinding target =
+                        MultiSiteCore.routeByDomain(
+                                config.hostBindings, effHost);
+                if (target != null && target.port > 0
+                        && target.port != config.port) {
+                    hostRouted[0] = true;
+                    StringBuilder head = new StringBuilder();
+                    head.append(method).append(' ').append(rawTarget)
+                            .append(" HTTP/1.1\r\n");
+                    for (Map.Entry<String, String> h
+                            : headers.entrySet()) {
+                        if (VisitorCore.isSpoofableHeader(h.getKey())
+                                || h.getKey().equals(
+                                        "x-veyr-host-route")) {
+                            continue;
+                        }
+                        head.append(h.getKey()).append(": ")
+                                .append(h.getValue()).append("\r\n");
+                    }
+                    head.append("x-veyr-host-route: 1\r\n\r\n");
+                    java.io.InputStream proxyIn =
+                            new java.io.SequenceInputStream(
+                                    new java.io.ByteArrayInputStream(
+                                            head.toString().getBytes(
+                                                    StandardCharsets
+                                                            .UTF_8)),
+                                    in);
+                    JavaProjectCore.ProxyOptions po =
+                            new JavaProjectCore.ProxyOptions();
+                    po.backendPort = target.port;
+                    po.backendLabel = "网站「" + target.name + "」";
+                    po.forwardedHost = effHost;
+                    po.remoteIp = visitor != null
+                            ? visitor.remoteAddr(remote) : remote;
+                    String xfProto = headers.get("x-forwarded-proto");
+                    po.scheme = xfProto != null && !xfProto.isEmpty()
+                            ? xfProto : "http";
+                    if (config.hostRouteConnector != null) {
+                        po.connector = config.hostRouteConnector;
+                    }
+                    JavaProjectCore.ProxyResult pr =
+                            JavaProjectCore.proxyOnce(proxyIn, out, po);
+                    if (!pr.error.isEmpty()) {
+                        logger.log("域名 " + effHost + " 转到网站「"
+                                + target.name + "」失败：" + pr.error);
+                    }
+                    status = pr.status > 0 ? pr.status : 502;
+                    responseBytes[0] = pr.responseBodyBytes;
+                    bytesServed.addAndGet(pr.responseBodyBytes);
+                    pathForLog = sanitizeForLog(rawTarget);
+                    out.flush();
+                    keepAliveTl.set(Boolean.FALSE);
+                    return false;
+                }
+            }
 
             if (method.equals("OPTIONS") && config.cors) {
                 status = 204;
@@ -999,7 +1101,7 @@ public final class HttpServerCore {
         } finally {
             // v3.7.0: count after the response, with final
             // status + visitor source (probe path excluded).
-            if (config.visitObserver != null
+            if (config.visitObserver != null && !hostRouted[0]
                     && !method.equals("-")
                     && !TunnelCore.isProbePath(rawTargetForCount)) {
                 try {
