@@ -21,8 +21,8 @@ public class TestV664 {
     public static void main(String[] a) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
         check("version 6.6.4/132",
-                manifest.contains("versionName=\"6.6.5\"")
-                && manifest.contains("versionCode=\"133\""));
+                manifest.contains("versionName=\"6.6.6\"")
+                && manifest.contains("versionCode=\"134\""));
 
         String none = PhoneMoveCore.importWrittenText(
                 0, false, Collections.emptyList(), "");
