@@ -206,6 +206,13 @@ public final class PhoneMoveManager {
                 "phone-move-import-" + System.nanoTime() + ".zip");
         List<File> temps = new ArrayList<>();
         String[] stage = {"打开搬家包"};
+        // v6.6.4 audit fix #10: track what actually landed so a
+        // mid-restore failure/cancel reports partial writes
+        // truthfully instead of "现在的数据没有动".
+        int[] secretsWritten = {0};
+        boolean[] settingsAttempted = {false};
+        List<String> restoredSoFar = new ArrayList<>();
+        String[] restoringName = {""};
         try {
             PhoneMoveCore.openToZip(packFile, password, zip, progress);
             stage[0] = "校验搬家包";
@@ -284,13 +291,17 @@ public final class PhoneMoveManager {
                 }
                 result.secretsRestored =
                         SecureStore.importAll(ctx, secrets);
+                secretsWritten[0] = result.secretsRestored;
             }
+            settingsAttempted[0] = true;
             applySettings(ctx, c.settings, idRemap);
 
             StringBuilder maria = new StringBuilder();
             SiteStore.Site first = null;
             Map<String, SiteStore.Site> restored = new HashMap<>();
             for (int i = 0; i < c.siteIds.size(); i++) {
+                restoringName[0] = i < c.siteNames.size()
+                        ? c.siteNames.get(i) : c.siteIds.get(i);
                 BackupManager.RestoreOutcome r = keepIds[i] != null
                         ? BackupManager.restoreKeepingId(ctx, store,
                                 temps.get(i), keepIds[i], progress,
@@ -303,6 +314,8 @@ public final class PhoneMoveManager {
                 }
                 restored.put(c.siteIds.get(i), r.site);
                 result.restoredNames.add(r.site.name);
+                restoredSoFar.add(r.site.name);
+                restoringName[0] = "";
                 if (first == null) first = r.site;
                 if (r.mariaNote != null && !r.mariaNote.isEmpty()) {
                     if (maria.length() > 0) maria.append('\n');
@@ -322,8 +335,10 @@ public final class PhoneMoveManager {
                                     c.secrets.getProperty(name));
                         }
                     }
-                    SecureStore.importAll(ctx, moved);
+                    secretsWritten[0] +=
+                            SecureStore.importAll(ctx, moved);
                 }
+                settingsAttempted[0] = true;
                 applySettings(ctx, c.settings, idRemap);
             }
             // Legacy packs may carry payqr/ + appdata/ entries of
@@ -355,12 +370,33 @@ public final class PhoneMoveManager {
         } catch (Exception e) {
             // Name the step that failed so one screenshot of the
             // dialog locates it (校验/检查/恢复), keeping the
-            // original plain-language reason.
+            // original plain-language reason. v6.6.4: append the
+            // truthful written-state; strip any blanket
+            // "没有动" claim once something actually landed
+            // (secrets/settings go in before sites restore).
             String msg = e.getMessage();
-            if (msg != null && msg.startsWith("已取消")) throw e;
+            boolean wrote = PhoneMoveCore.importWroteAnything(
+                    secretsWritten[0], settingsAttempted[0],
+                    restoredSoFar, restoringName[0]);
+            if (msg != null && msg.startsWith("已取消") && !wrote) {
+                throw e;
+            }
+            String reason = (msg == null || msg.isEmpty())
+                    ? e.getClass().getSimpleName() : msg;
+            if (wrote) {
+                reason = reason
+                        .replace("现在的数据没有动。", "")
+                        .replace("原网站没有动。", "")
+                        .replace("想继续的话重新点一次就行。", "")
+                        .trim();
+            }
+            String written = PhoneMoveCore.importWrittenText(
+                    secretsWritten[0], settingsAttempted[0],
+                    restoredSoFar, restoringName[0]);
             throw new IOException("卡在「" + stage[0] + "」这一步："
-                    + (msg == null || msg.isEmpty()
-                            ? e.getClass().getSimpleName() : msg), e);
+                    + reason
+                    + (!wrote && reason.contains("没有动")
+                            ? "" : "\n\n" + written), e);
         } finally {
             zip.delete();
             for (File t : temps) t.delete();
