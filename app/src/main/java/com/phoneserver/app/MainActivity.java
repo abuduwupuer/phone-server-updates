@@ -387,6 +387,16 @@ public class MainActivity extends Activity {
     }
 
     private void postLoginInit() {
+        // v6.6.6 audit fix #12: MPay left on before a restart
+        // comes back on its own when the app opens; MPay the
+        // user stopped stays stopped.
+        new Thread(() -> {
+            String restored =
+                    CapabilityRunner.restoreMpayIfWanted(this);
+            if (restored != null) {
+                handler.post(() -> { if (alive()) refreshAll(); });
+            }
+        }, "mpay-restore").start();
         if (!AppState.onboardingSeen(this)) {
             handler.postDelayed(() -> {
                 if (alive() && accountOverlay == null) showOnboarding();
