@@ -1,17 +1,17 @@
 {
-  "versionCode": 127,
-  "versionName": "6.5.9",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
+  "versionCode": 128,
+  "versionName": "6.6.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.9/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.6.0/phone-server-debug.apk"
   ],
-  "sha256": "07e06b469b13d9111fa3286b182f6a9d60a9793ddf2d99b5f00f081ac4e27c05",
+  "sha256": "009a52e359372bd716161a6fc0e218871e6f71ebb341fd34027392afcfdf2c96",
   "size": 128250303,
-  "notes": "修第5项：Web管理退出登录修好。点退出真撤销会话并清Cookie回登录页，旧Cookie不能再用。公网远程管理仍规划中，本机管理不暴露公网。覆盖安装不要卸载。",
+  "notes": "修第6项：phpinfo不再假。phpinfo和扩展清单按当前站点选的PHP版本真实运行显示，标题标明版本。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
