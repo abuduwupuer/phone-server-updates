@@ -43,6 +43,8 @@ public final class CapabilityUi {
         void monitorFiles();
         void sitesBackup();
         void ai();
+        /** Pick the user's MPay listener zip/APK for import. */
+        void pickListenerPackage();
     }
 
     private final Activity activity;
@@ -83,12 +85,12 @@ public final class CapabilityUi {
         back.setOnClickListener(v -> nav.back());
         head.addView(back);
 
+        paymentSystemCard();
         cronCard();
         healthCard();
         webDavCard();
         remoteCard();
         templateCard();
-        mpayCard();
         trafficCard();
         resourceCard();
         smtpAlertCard();
@@ -477,28 +479,86 @@ public final class CapabilityUi {
                 "php-blank".equals(id));
     }
 
-    // ---- MPay optional payment service (v6.5.0) ---------------------
+    // ---- 收款系统 (v6.5.1 dedicated payment page) -------------------
+    //
+    // One page for the whole chain: shop -> MPay service ->
+    // listener assistant. Status first, the single next step,
+    // then one-tap actions. The listener assistant is a
+    // closed-source third-party APK with no redistribution
+    // licence, so it is imported from the user's own package,
+    // verified (package/signer/SHA-256), kept privately, and
+    // installed/opened in one tap from here.
 
-    private void mpayCard() {
-        LinearLayout card = UiKit.card(activity, rootBox,
-                "MPay 支付服务（可选）");
+    private void paymentSystemCard() {
+        LinearLayout card = UiKit.card(activity, rootBox, "收款系统");
         SiteStore.Site mpay = CapabilityRunner.findMpaySite(activity);
         int port = CapabilityRunner.mpayPort(activity);
-        String status;
-        if (mpay == null) {
-            status = "还没部署 MPay。回工作台上传你的 MPay 源码 zip"
-                    + "部署成网站，再回来一键启用。VEYR 不内置"
-                    + " MPay 代码、账号和密钥。";
-        } else if (port <= 0) {
-            status = "已找到 MPay 网站「" + mpay.name
-                    + "」，还没启用。点一键启用后它和商城"
-                    + "同时运行，商城不用停。";
+        boolean shopRunning = ServerService.isRunning();
+        long listenerCode =
+                ListenerInstaller.installedVersionCode(activity);
+        boolean listenerLocal =
+                ListenerInstaller.localApk(activity) != null;
+        body(card, MpayCore.paymentChainLine(shopRunning,
+                mpay != null, port > 0, listenerCode, listenerLocal));
+        String shopName = "";
+        try {
+            SiteStore.Site current = store().loadSite(
+                    AppState.currentSiteId(activity));
+            if (current != null) shopName = current.name;
+        } catch (Throwable ignored) { }
+        body(card, "1. 商城网站："
+                + (shopName.isEmpty() ? "还没选当前网站" : shopName)
+                + (shopRunning ? "，运行中" : "，未启动")
+                + "\n2. MPay 支付服务："
+                + (mpay == null
+                        ? "还没部署。回工作台上传你的 MPay 源码 zip"
+                                + "部署成网站，再回来一键启用。"
+                        : port > 0
+                                ? "「" + mpay.name + "」运行中，本机端口 "
+                                        + port + "，外网收银台在商城"
+                                        + "网址后面加 __mpay/。"
+                                : "已找到「" + mpay.name
+                                        + "」，还没启用。点一键启用后"
+                                        + "和商城同时运行，商城不用停。")
+                + "\n3. 监听助手："
+                + (listenerCode > 0
+                        ? "已安装"
+                                + (ListenerInstaller
+                                        .installedVersionName(activity)
+                                        .isEmpty() ? ""
+                                        : " v" + ListenerInstaller
+                                                .installedVersionName(
+                                                        activity))
+                                + "，负责把微信/支付宝到账通知"
+                                        + "转发给 MPay。"
+                        : listenerLocal
+                                ? "已校验存好，点一键安装即可。"
+                                : "还没装。点下面一键下载安装，"
+                                        + "选你拿到的 MPAY 监听助手"
+                                        + " zip，校验通过自动安装。"));
+        body(card, MpayCore.paymentNextStep(shopRunning,
+                mpay != null, port > 0, listenerCode, listenerLocal));
+        // Listener one-tap entry first: it is what the user asked
+        // to reach without hunting.
+        if (listenerCode > 0) {
+            action(card, "打开监听助手", () -> {
+                if (!ListenerInstaller.openListener(activity)) {
+                    UiKit.toast(activity,
+                            "打不开监听助手，可能刚被卸载，"
+                                    + "点一键安装重新装。");
+                    rebuild();
+                }
+            });
+            action(card, listenerLocal
+                    ? "一键重装/升级监听助手"
+                    : "一键下载安装监听助手（升级用）",
+                    this::listenerOneTap);
         } else {
-            status = "运行中：「" + mpay.name + "」本机端口 " + port
-                    + "，外网收银台在商城网址后面加 __mpay/。"
-                    + "到账监听用单独的 MPay 监听助手。";
+            action(card, listenerLocal
+                    ? "一键安装监听助手"
+                    : "一键下载安装监听助手",
+                    this::listenerOneTap);
         }
-        body(card, status);
         action(card, "一键启用 MPay 服务", () ->
                 bg("启用 MPay 服务",
                         () -> CapabilityRunner.enableMpay(activity)));
@@ -514,15 +574,43 @@ public final class CapabilityUi {
         });
         action(card, "监听助手配合说明", () ->
                 showText("监听助手配合说明",
-                        MpayCore.listenerSteps()));
+                        MpayCore.listenerSteps() + "\n\n"
+                                + MpayCore.listenerSourceNote()));
         action(card, "使用方法", () ->
-                showText("MPay 使用方法", MpayCore.setupSteps()));
+                showText("收款系统使用方法", MpayCore.setupSteps()));
         if (port > 0) {
             action(card, "关闭 MPay 服务", () ->
                     bg("关闭 MPay 服务",
                             () -> CapabilityRunner
                                     .disableMpay(activity)));
         }
+        UiKit.help(activity, card, "cap-mpay",
+                MpayCore.listenerSourceNote());
+    }
+
+    /**
+     * One tap: install the verified local copy when present,
+     * otherwise pick the user's own listener package once
+     * (import verifies and installs right after).
+     */
+    private void listenerOneTap() {
+        if (ListenerInstaller.localApk(activity) != null) {
+            showText("安装监听助手",
+                    ListenerInstaller.installLocal(activity));
+            rebuild();
+            return;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("一键下载安装监听助手")
+                .setMessage("监听助手是 MPay 官方单独 APP，"
+                        + "VEYR 不打包、不公开转发。"
+                        + "选你拿到的 MPAY 监听助手 zip/APK，"
+                        + "校验包名、官方签名和文件指纹通过后"
+                        + "自动打开安装；以后一键就能重装/升级。")
+                .setPositiveButton("选监听助手包",
+                        (d, w) -> nav.pickListenerPackage())
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void copyMpayParams() {
