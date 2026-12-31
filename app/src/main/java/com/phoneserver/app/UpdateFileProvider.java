@@ -44,14 +44,19 @@ public final class UpdateFileProvider extends ContentProvider {
                         .endsWith(".apk")) {
             throw new FileNotFoundException("bad name");
         }
-        File root = updateDir(getContext());
-        File f = new File(root, name);
-        try {
-            if (f.isFile() && f.getCanonicalPath().startsWith(
-                    root.getCanonicalPath() + File.separator)) {
-                return f;
-            }
-        } catch (Exception ignored) { }
+        // v6.5.1: also serve the verified MPay listener APK
+        // kept under files/mpay-listener/ to the installer.
+        File[] roots = {updateDir(getContext()),
+                ListenerInstaller.listenerDir(getContext())};
+        for (File root : roots) {
+            File f = new File(root, name);
+            try {
+                if (f.isFile() && f.getCanonicalPath().startsWith(
+                        root.getCanonicalPath() + File.separator)) {
+                    return f;
+                }
+            } catch (Exception ignored) { }
+        }
         throw new FileNotFoundException(name);
     }
 
