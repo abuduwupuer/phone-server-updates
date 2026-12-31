@@ -193,11 +193,27 @@ public final class HttpServerCore {
         // even though deploy detected ThinkPHP. Switch the document
         // root to public/ at start, so already-deployed sites heal on
         // restart after updating -- no re-upload needed.
+        File projectRoot = config.rootDir;
         File docRoot = effectiveDocRoot(config.rootDir, config.indexFile);
         if (!docRoot.equals(config.rootDir)) {
             config.rootDir = docRoot;
             if (config.phpBinary != null) config.phpFallback = true;
             logger.log("已自动把网站根目录切到 public（入口 public/index.php）");
+        }
+        // v6.4.3: framework sites (ThinkPHP/Laravel, e.g. Mpay) need
+        // writable runtime/ + public/storage before the first page;
+        // heal missing/unwritable dirs instead of an empty 500.
+        if (!isFrameworkRoot(projectRoot)
+                && "public".equals(projectRoot.getName())
+                && isFrameworkRoot(projectRoot.getParentFile())) {
+            projectRoot = projectRoot.getParentFile();
+        }
+        if (isFrameworkRoot(projectRoot)) {
+            List<String> bad = ensureFrameworkRuntimeDirs(projectRoot);
+            if (!bad.isEmpty()) {
+                logger.log("框架运行目录仍不可写：" + String.join("、", bad)
+                        + "，页面可能打不开，请重新上传源码或检查存储空间");
+            }
         }
         rewriteRules = RewriteCore.loadForSite(config.rootDir,
                 config.rewriteTemplate, config.customRewrites);
@@ -236,17 +252,64 @@ public final class HttpServerCore {
      */
     public static File effectiveDocRoot(File root, String indexFile) {
         if (root == null) return root;
-        if (indexFile != null && !indexFile.trim().isEmpty()) return root;
         File pub = new File(root, "public");
-        if (!new File(pub, "index.php").isFile()) return root;
+        boolean pubEntry = new File(pub, "index.php").isFile();
+        if (indexFile != null && !indexFile.trim().isEmpty()) {
+            String idx = indexFile.trim().replace('\\', '/');
+            // v6.4.3: a saved index setting only wins when that file
+            // really exists at the project root. Sites deployed before
+            // the public/ switch (e.g. Mpay) can carry indexFile=
+            // "index.php" while the only entry is public/index.php;
+            // honouring the stale setting served the project root and
+            // "/" answered 这个目录没有首页 / a blank error.
+            if (idx.equals("public/index.php") && pubEntry) return pub;
+            if (new File(root, idx).isFile()) return root;
+            if (!pubEntry) return root;
+            // Stale index setting, fall through to framework check.
+        }
+        if (!pubEntry) return root;
         if (new File(root, "index.php").isFile()
                 || new File(root, "index.html").isFile()
                 || new File(root, "index.htm").isFile()) return root;
-        boolean framework = new File(root, "think").isFile()
+        return isFrameworkRoot(root) ? pub : root;
+    }
+
+    /** ThinkPHP (think file, or app/ + config/app.php) / Laravel. */
+    public static boolean isFrameworkRoot(File root) {
+        return root != null && (new File(root, "think").isFile()
                 || new File(root, "artisan").isFile()
                 || (new File(root, "app").isDirectory()
-                        && new File(root, "config/app.php").isFile());
-        return framework ? pub : root;
+                        && new File(root, "config/app.php").isFile()));
+    }
+
+    /**
+     * v6.4.3: ThinkPHP/Laravel write cache, compiled views, sessions
+     * and logs under runtime/ (Mpay also public/storage for receipt
+     * images, and .env in the project root at install time). Zip
+     * extraction, backup restore or a previous read-only copy can
+     * leave those directories missing or unwritable, and the first
+     * page then dies with an empty 500 while other sites open fine.
+     * Recreate them and make them writable at every start; returns
+     * the paths that are still not writable (empty = all good).
+     */
+    public static List<String> ensureFrameworkRuntimeDirs(File projectRoot) {
+        List<String> bad = new ArrayList<>();
+        if (projectRoot == null) return bad;
+        String[] dirs = {"runtime", "runtime/cache", "runtime/log",
+                "runtime/session", "runtime/temp", "public/storage"};
+        for (String d : dirs) {
+            File dir = new File(projectRoot, d);
+            if (!dir.isDirectory()) dir.mkdirs();
+            if (dir.isDirectory() && !dir.canWrite()) {
+                dir.setWritable(true, false);
+            }
+            if (!dir.isDirectory() || !dir.canWrite()) bad.add(d);
+        }
+        if (!projectRoot.canWrite()) {
+            projectRoot.setWritable(true, false);
+            if (!projectRoot.canWrite()) bad.add("项目根目录");
+        }
+        return bad;
     }
 
     public synchronized void stop() {
@@ -1231,7 +1294,10 @@ public final class HttpServerCore {
             case 206: return "Partial Content";
             case 301: return "Moved Permanently";
             case 302: return "Found";
+            case 303: return "See Other";
             case 304: return "Not Modified";
+            case 307: return "Temporary Redirect";
+            case 308: return "Permanent Redirect";
             case 400: return "Bad Request";
             case 401: return "Unauthorized";
             case 403: return "Forbidden";
@@ -1401,6 +1467,12 @@ public final class HttpServerCore {
             env.put("SCRIPT_NAME", route.scriptName);
             env.put("SCRIPT_FILENAME", route.script.getAbsolutePath());
             env.put("PATH_INFO", route.pathInfo == null ? "" : route.pathInfo);
+            // v6.4.3: ThinkPHP derives pathinfo from PHP_SELF when
+            // PATH_INFO is empty; set it explicitly so /install,
+            // /admin etc. route the same under CGI and the FastCGI
+            // pool instead of depending on SAPI defaults.
+            env.put("PHP_SELF", route.scriptName
+                    + (route.pathInfo == null ? "" : route.pathInfo));
             if (route.pathInfo != null && !route.pathInfo.isEmpty()) {
                 env.put("PATH_TRANSLATED",
                         config.rootDir.getAbsolutePath() + route.pathInfo);
@@ -1517,6 +1589,39 @@ public final class HttpServerCore {
             for (String[] h : r.headers) {
                 if (h[0].equalsIgnoreCase("Location")) hasLocation = true;
             }
+            // v6.4.3: a framework fatal (missing runtime dir, bad
+            // .env, DB down) often returns 500 with an empty body;
+            // browsers and the fixed-domain proxy then show only a
+            // generic error. For browser page loads, answer a Chinese
+            // diagnostic page carrying the last PHP error line so one
+            // screenshot locates the cause. API calls keep the
+            // original empty response.
+            if (phpStatus >= 500 && r.body.length == 0 && !hasLocation
+                    && ("GET".equals(method) || "HEAD".equals(method))) {
+                String accept = headers.getOrDefault("accept", "")
+                        .toLowerCase(Locale.ROOT);
+                if (accept.isEmpty() || accept.contains("text/html")
+                        || accept.contains("*/*")) {
+                    String last = lastPhpErrorLine();
+                    logger.log("PHP 返回空 " + phpStatus + " " + method
+                            + " " + route.scriptName
+                            + (last.isEmpty() ? "" : "：" + last));
+                    sendHtml(out, phpStatus, "这个网站出错了",
+                            "网站程序运行出错（状态 " + phpStatus
+                            + "），所以页面打不开。其他网站能打开时，"
+                            + "一般是这个网站自己的问题：还没完成安装、"
+                            + "数据库没启动或没配好、运行目录不可写。"
+                            + (last.isEmpty() ? ""
+                                    : "</p><p>最近一条 PHP 错误："
+                                            + escapeHtml(last))
+                            + "</p><p>可以到 APP「服务器」页点「本机自检」，"
+                            + "或打开 PHP 调试模式看详细报错；"
+                            + "把这一页截图发给开发者也能定位。",
+                            headOnly);
+                    responseBytes[0] = -1;
+                    return phpStatus;
+                }
+            }
             // A PHP page that outputs nothing leaves the browser blank
             // ("该站点暂无有效内容") with no clue why. For browser page
             // loads, explain in Chinese instead; API/form calls keep
@@ -1587,6 +1692,49 @@ public final class HttpServerCore {
         } finally {
             phpSlots.release();
         }
+    }
+
+    /**
+     * Last line of this site's php-error.log, with the site's own
+     * absolute paths stripped so the diagnostic page shows the error
+     * itself, not phone directory layout. Empty when unavailable.
+     */
+    private String lastPhpErrorLine() {
+        try {
+            if (config.phpDataDir == null) return "";
+            File log = new File(new File(config.phpDataDir, "php"),
+                    "php-error.log");
+            if (!log.isFile() || log.length() == 0) return "";
+            long len = log.length();
+            int want = (int) Math.min(len, 8192);
+            byte[] buf = new byte[want];
+            try (java.io.RandomAccessFile raf =
+                    new java.io.RandomAccessFile(log, "r")) {
+                raf.seek(len - want);
+                raf.readFully(buf);
+            }
+            String text = new String(buf, StandardCharsets.UTF_8);
+            String[] lines = text.split("\n");
+            for (int i = lines.length - 1; i >= 0; i--) {
+                String line = lines[i].trim();
+                if (line.isEmpty()) continue;
+                if (config.rootDir != null) {
+                    line = line.replace(
+                            config.rootDir.getAbsolutePath(), "");
+                    File parent = config.rootDir.getParentFile();
+                    if (parent != null) {
+                        line = line.replace(parent.getAbsolutePath(), "");
+                    }
+                }
+                if (config.phpDataDir != null) {
+                    line = line.replace(
+                            config.phpDataDir.getAbsolutePath(), "");
+                }
+                return line.length() > 300
+                        ? line.substring(0, 300) : line;
+            }
+        } catch (Exception ignored) { }
+        return "";
     }
 
     private static final class HeaderTooLongException extends IOException { }
