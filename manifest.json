@@ -1,17 +1,17 @@
 {
-  "versionCode": 119,
-  "versionName": "6.5.1",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
+  "versionCode": 120,
+  "versionName": "6.5.2",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.2/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.1/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.2/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.2/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.2/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.2/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.2/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.5.2/phone-server-debug.apk"
   ],
-  "sha256": "5b92a8a2bee1a6a47477909cb2ee9d8f0e12b44268f8c2b51a43762e28e66c45",
-  "size": 128267166,
-  "notes": "收款系统专门页：工作台直达，商城/MPay/监听助手三件套状态和下一步一眼看清；监听助手一键下载安装入口，选你自己的MPAY监听助手包校验包名/官方签名/文件指纹后自动安装，校验不过不装，以后一键重装升级、已装一键打开。监听助手闭源无再分发授权，不打包不公开转发。",
+  "sha256": "345257ff156713eedc015aa01cab9b656b8807e0045d16b28acbd3cdda5eb2ac",
+  "size": 128271262,
+  "notes": "修「我的」页：软件更新放到常用页最顶部第一眼可见；安全中心、换手机搬家不再重复出现、按钮能正常打开；常用/检查/外观/帮助/关于五个 tab 真正切换各自内容。能力中心/收款系统打开和刷新加崩溃保护，MPay/端口/监听助手查不到显示未检测到不崩；崩溃后下次打开工作台顶部提示并可直达运行记录。覆盖安装保留全部数据，不要卸载。",
   "minVersionCode": 40
 }
