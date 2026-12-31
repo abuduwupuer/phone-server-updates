@@ -1,17 +1,17 @@
 {
-  "versionCode": 113,
-  "versionName": "6.3.0",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
+  "versionCode": 114,
+  "versionName": "6.4.0",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.0/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.3.0/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.0/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.0/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.0/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.0/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.0/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.4.0/phone-server-debug.apk"
   ],
-  "sha256": "64b9eac8d5276fc8e4bc9d037bbb662ea712aacc1b71a62e3fc9d320de5b3e79",
-  "size": 128246686,
-  "notes": "VEYR 品牌升级：新图标、启动页、品牌名",
+  "sha256": "b306154ada70b7248800e82d692cb078f9a1fe89bb29dbe5d7bcf87b3423b50d",
+  "size": 128250782,
+  "notes": "安全中心：指纹/人脸/手机锁屏密码系统验证，自动锁定",
   "minVersionCode": 40
 }
