@@ -17,6 +17,10 @@ public class PhoneServerApplication extends Application {
     public void onCreate() {
         super.onCreate();
         installCrashLogger(this);
+        // v6.7.4 audit #20: re-arm the health-check alarm on
+        // every process start (update / kill / reboot paths
+        // that never open the UI included).
+        CapabilityRunner.scheduleHealthAlarm(this);
     }
 
     static void installCrashLogger(Context ctx) {
