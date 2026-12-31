@@ -1,7 +1,7 @@
 import com.phoneserver.app.core.FingerprintCore;
 import com.phoneserver.app.core.SecurityCore;
 import java.nio.file.*;
-/** v6.6.7 audit fix #13: aggregate biometric state was shown as
+/** v6.6.8 audit fix #13: aggregate biometric state was shown as
  * both fingerprint and face enrolled/available. */
 public class TestV667 {
  static int passed, failed;
@@ -30,7 +30,7 @@ public class TestV667 {
     FingerprintCore.capabilityText(FingerprintCore.CAP_OK).contains("不单独区分")
     &&FingerprintCore.statusText(true,true,FingerprintCore.CAP_OK).contains("系统选择"));
   String manifest=read("app/src/main/AndroidManifest.xml");
-  check("version 6.6.7/135",manifest.contains("versionName=\"6.6.7\"")&&manifest.contains("versionCode=\"135\""));
+  check("version 6.6.8/135",manifest.contains("versionName=\"6.6.8\"")&&manifest.contains("versionCode=\"136\""));
   String main=read("app/src/main/java/com/phoneserver/app/MainActivity.java");
   check("security center passes both hardware flags",
     main.contains("fingerprintLine(hasFingerprint, hasFace, cap)")
