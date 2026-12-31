@@ -4,7 +4,9 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.TimeZone;
 
 /**
@@ -127,8 +129,9 @@ public final class VisitStatsCore {
      * apache combined, lighttpd default all share this shape):
      *   ip - user [date] "METHOD path HTTP/x" status bytes
      *   "referer" "user-agent"
-     * Returns {method, path, userAgent, status, ip} (status/ip
-     * "" when absent) or null when the line is not a request
+     * Returns {method, path, userAgent, status, ip, date}
+     * (status/ip/date "" when absent) or null when the line
+     * is not a request
      * line we understand (never throws). v3.7.0: status feeds
      * the same 2xx/3xx rule as the builtin engine.
      */
@@ -156,13 +159,38 @@ public final class VisitStatsCore {
                 && tailParts[0].matches("\\d{3}")) {
             status = tailParts[0];
         }
+        String date = "";
+        int lb = line.indexOf('[');
+        int rb = lb < 0 ? -1 : line.indexOf(']', lb + 1);
+        if (lb >= 0 && rb > lb) {
+            date = line.substring(lb + 1, rb).trim();
+        }
         String ip = "";
         int sp = line.indexOf(' ');
         if (sp > 0) {
             String first = line.substring(0, sp).trim();
             if (VisitorCore.isIpLiteral(first)) ip = first;
         }
-        return new String[]{parts[0], parts[1], ua, status, ip};
+        return new String[]{parts[0], parts[1], ua, status, ip, date};
+    }
+
+    /**
+     * Epoch ms for an access-log date
+     * ("29/Dec/2026:10:00:00 +0800"), or -1 when unparsable.
+     * v6.7.3: engine-log visits enter the rolling traffic
+     * windows at their real time, not at poll time, so a
+     * backlog read after restart does not fake a fresh surge.
+     */
+    public static long parseAccessLogTimeMs(String date) {
+        if (date == null || date.trim().isEmpty()) return -1;
+        try {
+            SimpleDateFormat f = new SimpleDateFormat(
+                    "dd/MMM/yyyy:HH:mm:ss Z", Locale.US);
+            f.setLenient(false);
+            return f.parse(date.trim()).getTime();
+        } catch (Exception e) {
+            return -1;
+        }
     }
 
     /** Local calendar day "yyyy-MM-dd" for a timestamp. */
@@ -189,6 +217,18 @@ public final class VisitStatsCore {
         private long todayLocal = 0;
         private long totalLocal = 0;
         private final Map<String, Long> logOffsets = new HashMap<>();
+        // v6.7.3 (audit #19): rolling traffic windows live in
+        // persisted per-minute buckets {external, local}, NOT
+        // in the capped history file. The history keeps only
+        // the newest 2000 mixed events, so a busy site lost
+        // its 7-day visit count to truncation; buckets keep
+        // 7 days of aggregates regardless of visit volume
+        // (at most 10080 small entries, usually far fewer).
+        public static final long BUCKET_MS = 60_000L;
+        public static final long WINDOW_7D_MS = 7L * 24 * 3600_000L;
+        private final TreeMap<Long, long[]> buckets =
+                new TreeMap<>();
+        private boolean bucketsSeeded = false;
 
         public synchronized void add(long n, String todayStr) {
             add(n, todayStr, true);
@@ -196,17 +236,121 @@ public final class VisitStatsCore {
 
         public synchronized void add(long n, String todayStr,
                                      boolean external) {
+            addAt(n, todayStr, todayStr, external,
+                    System.currentTimeMillis());
+        }
+
+        /**
+         * Count n visits that happened at atMs. eventDayStr is
+         * the local day of atMs, currentDayStr is today: the
+         * today counters only move for today's events, so a
+         * backlog of yesterday's engine-log lines read after
+         * midnight cannot inflate today. Total and the rolling
+         * buckets always take the event at its real time.
+         */
+        public synchronized void addAt(long n, String eventDayStr,
+                                       String currentDayStr,
+                                       boolean external,
+                                       long atMs) {
             if (n <= 0) return;
-            rolloverLocked(todayStr);
-            today += n;
+            rolloverLocked(currentDayStr);
+            boolean isToday = eventDayStr != null
+                    && eventDayStr.equals(date);
             total += n;
+            if (isToday) today += n;
             if (external) {
-                todayExternal += n;
                 totalExternal += n;
+                if (isToday) todayExternal += n;
             } else {
-                todayLocal += n;
                 totalLocal += n;
+                if (isToday) todayLocal += n;
             }
+            if (atMs > 0) {
+                bucketLocked(atMs)[external ? 0 : 1] += n;
+                pruneBucketsLocked(atMs);
+            }
+        }
+
+        private long[] bucketLocked(long atMs) {
+            long key = Math.floorDiv(atMs, BUCKET_MS);
+            long[] v = buckets.get(key);
+            if (v == null) {
+                v = new long[2];
+                buckets.put(key, v);
+            }
+            return v;
+        }
+
+        private void pruneBucketsLocked(long nowMs) {
+            long oldest = Math.floorDiv(
+                    nowMs - WINDOW_7D_MS - BUCKET_MS, BUCKET_MS);
+            while (!buckets.isEmpty()
+                    && buckets.firstKey() < oldest) {
+                buckets.pollFirstEntry();
+            }
+        }
+
+        public synchronized boolean bucketsSeeded() {
+            return bucketsSeeded;
+        }
+
+        /**
+         * One-time migration: seed the buckets from the visit
+         * lines still in the capped history file, so upgrading
+         * does not zero the 1h/24h/7d numbers. Totals are not
+         * touched (they were already counted when the visits
+         * happened). Returns how many visits were seeded;
+         * a second call seeds nothing.
+         */
+        public synchronized int seedBucketsFromHistory(
+                List<String> historyLines, long nowMs) {
+            if (bucketsSeeded) return 0;
+            bucketsSeeded = true;
+            int seeded = 0;
+            if (historyLines != null) {
+                for (String line : historyLines) {
+                    String[] p = HistoryCore.parse(line);
+                    if (p == null
+                            || !HistoryCore.VISIT.equals(p[1])) {
+                        continue;
+                    }
+                    long at = Long.parseLong(p[0]);
+                    if (at < nowMs - WINDOW_7D_MS || at > nowMs) {
+                        continue;
+                    }
+                    boolean external = !HistoryCore
+                            .isLocalVisitDetail(p[2]);
+                    bucketLocked(at)[external ? 0 : 1]++;
+                    seeded++;
+                }
+            }
+            pruneBucketsLocked(nowMs);
+            return seeded;
+        }
+
+        /**
+         * Rolling windows from the buckets:
+         * {external1h, external24h, external7d,
+         *  local1h, local24h, local7d}. Minute granularity:
+         * the bucket overlapping a window edge counts whole,
+         * so an edge can be off by under a minute of visits.
+         */
+        public synchronized long[] rollingWindows(long nowMs) {
+            pruneBucketsLocked(nowMs);
+            long[] out = new long[6];
+            long[] spans = {3600_000L, 24L * 3600_000L,
+                    WINDOW_7D_MS};
+            for (Map.Entry<Long, long[]> e : buckets.entrySet()) {
+                long start = e.getKey() * BUCKET_MS;
+                if (start > nowMs) continue;
+                for (int i = 0; i < spans.length; i++) {
+                    if (start + BUCKET_MS > nowMs - spans[i]) {
+                        out[i] += e.getValue()[0];
+                        out[3 + i] += e.getValue()[1];
+                    }
+                }
+            }
+            return out;
         }
 
         public synchronized long todayExternalOn(String todayStr) {
@@ -298,6 +442,13 @@ public final class VisitStatsCore {
                     .append('\n');
             sb.append("todayLocal=").append(todayLocal).append('\n');
             sb.append("totalLocal=").append(totalLocal).append('\n');
+            sb.append("bucketsSeeded=")
+                    .append(bucketsSeeded ? 1 : 0).append('\n');
+            for (Map.Entry<Long, long[]> e : buckets.entrySet()) {
+                sb.append("bucket.").append(e.getKey()).append('=')
+                        .append(e.getValue()[0]).append(',')
+                        .append(e.getValue()[1]).append('\n');
+            }
             for (Map.Entry<String, Long> e : logOffsets.entrySet()) {
                 sb.append("offset.").append(e.getKey()).append('=')
                         .append(e.getValue()).append('\n');
@@ -345,8 +496,32 @@ public final class VisitStatsCore {
                             c.totalLocal = Math.max(0,
                                     Long.parseLong(value));
                             break;
+                        case "bucketsSeeded":
+                            c.bucketsSeeded = "1".equals(value);
+                            break;
                         default:
-                            if (key.startsWith("offset.")
+                            if (key.startsWith("bucket.")
+                                    && key.length() > 7) {
+                                long minute = Long.parseLong(
+                                        key.substring(7));
+                                String[] pair = value.split(",");
+                                if (pair.length == 2) {
+                                    long ext = Math.max(0,
+                                            Long.parseLong(
+                                                    pair[0].trim()));
+                                    long loc = Math.max(0,
+                                            Long.parseLong(
+                                                    pair[1].trim()));
+                                    if (ext > 0 || loc > 0) {
+                                        c.buckets.put(minute,
+                                                new long[]{ext, loc});
+                                        // Buckets on disk mean the
+                                        // migration already ran;
+                                        // never seed twice.
+                                        c.bucketsSeeded = true;
+                                    }
+                                }
+                            } else if (key.startsWith("offset.")
                                     && key.length() > 7) {
                                 long off = Long.parseLong(value);
                                 if (off >= 0) {
