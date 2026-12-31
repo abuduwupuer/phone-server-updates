@@ -40,16 +40,18 @@ public final class EasyCore {
     /** Panel indices kept stable for saved state: 0 server-advanced,
         1 site-settings, 2 database, 3 domain, 4 logs, 5 server,
         6 home, 7 my sites, 8 mine, 10 server overview,
-        11 AI butler, 12 capability centre. v6.0.0 pure server
-        navigation: 工作台 / 网站 / 服务器 / AI管家 / 我的
-        (the old payment tab 9 is gone; saved state landing on it
-        migrates to the workbench). */
+        11 AI butler, 12 capability centre, 13 MPay.
+        v6.5.3 navigation: 工作台 / 网站 / 服务器 / MPay /
+        AI管家 / 我的. MPay is its own bottom tab with its own
+        start/stop; it never starts or stops with the shop
+        (the old payment tab 9 stays gone). */
     public static final int TAB_HOME = 6;
     public static final int TAB_MY_SITES = 7;
     public static final int TAB_SERVER = 5;
     /** Legacy aliases: the monitor/tools panel is the 服务器 tab. */
     public static final int TAB_MONITOR = TAB_SERVER;
     public static final int TAB_TOOLS = TAB_SERVER;
+    public static final int TAB_MPAY = 13;
     public static final int TAB_AI = 11;
     public static final int TAB_MINE = 8;
     public static final int TAB_HELP = TAB_MINE;
@@ -59,9 +61,10 @@ public final class EasyCore {
     public static final int PANEL_CAPABILITY = 12;
 
     public static final int[] NAV_TABS =
-            {TAB_HOME, TAB_MY_SITES, TAB_SERVER, TAB_AI, TAB_MINE};
+            {TAB_HOME, TAB_MY_SITES, TAB_SERVER, TAB_MPAY,
+             TAB_AI, TAB_MINE};
     public static final String[] NAV_LABELS =
-            {"工作台", "网站", "服务器", "AI管家", "我的"};
+            {"工作台", "网站", "服务器", "MPay", "AI管家", "我的"};
 
     /** One navigation for everyone; the old mode flag no longer
         changes tabs (kept in prefs for migration only). */
@@ -83,8 +86,8 @@ public final class EasyCore {
             case 0: case 9: return TAB_HOME;
             case 1: case 2: case 3: return TAB_MY_SITES;
             case 4: case 5: case 10: return TAB_SERVER;
-            case TAB_HOME: case TAB_MY_SITES: case TAB_AI:
-            case TAB_MINE: return old;
+            case TAB_HOME: case TAB_MY_SITES: case TAB_MPAY:
+            case TAB_AI: case TAB_MINE: return old;
             default: return TAB_HOME;
         }
     }
@@ -94,6 +97,7 @@ public final class EasyCore {
         switch (tab) {
             case TAB_MY_SITES: return new int[]{7, 1, 2, 3};
             case TAB_SERVER: return new int[]{10, 5, 4};
+            case TAB_MPAY: return new int[]{TAB_MPAY};
             case TAB_AI: return new int[]{11};
             case TAB_MINE: return new int[]{8};
             case TAB_HOME: default: return new int[]{6};
