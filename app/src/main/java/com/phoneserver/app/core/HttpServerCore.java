@@ -139,6 +139,16 @@ public final class HttpServerCore {
             server reverse-proxy to it so the cashier shares the
             shop's public address / fixed domain. 0 = off. */
         public volatile int mpayProxyPort = 0;
+        /** v6.8.3: MPay project root when this listener serves MPay
+            itself. While runtime/install.lock is missing, GET /,
+            /index.php and /admin are answered by the APP with a 303
+            to /install instead of letting PHP decide: on the real
+            device the home controller answered an empty 500 (stale
+            .env DB name + unwritable runtime template compile), so
+            the installer was never reached. Checked per request, so
+            finishing the installer restores the home page with no
+            restart. */
+        public File installGateRoot;
         /** Test hook: MPay backend connector override. */
         public JavaProjectCore.BackendConnector mpayProxyConnector;
         /** v6.6.1 audit fix #7: live multi-site domain bindings
@@ -333,21 +343,84 @@ public final class HttpServerCore {
     public static List<String> ensureFrameworkRuntimeDirs(File projectRoot) {
         List<String> bad = new ArrayList<>();
         if (projectRoot == null) return bad;
+        // v6.8.3: canWrite() lied on the real device. Reproduced
+        // locally: MPay with a stale .env DB name and an unwritable
+        // runtime/ answers an EMPTY 500 with no PHP/framework log
+        // (exception render needs runtime/temp template compile,
+        // SafeLogger needs runtime/log; both fail silently). So
+        // probe with a real write, chmod wide, and recreate any
+        // directory that still cannot be written (renamed aside,
+        // never deleted). install.lock / install-pending.json live
+        // in runtime/ itself and are preserved.
         String[] dirs = {"runtime", "runtime/cache", "runtime/log",
-                "runtime/session", "runtime/temp", "public/storage"};
+                "runtime/session", "runtime/session/mpay",
+                "runtime/temp", "runtime/access", "runtime/status",
+                "runtime/receipt", "public/storage"};
         for (String d : dirs) {
             File dir = new File(projectRoot, d);
-            if (!dir.isDirectory()) dir.mkdirs();
-            if (dir.isDirectory() && !dir.canWrite()) {
-                dir.setWritable(true, false);
+            if (!probeWritable(dir)) {
+                chmodWide(dir);
+                if (!probeWritable(dir) && !"runtime".equals(d)) {
+                    File aside = new File(projectRoot,
+                            d + ".unwritable-" + System.currentTimeMillis());
+                    try {
+                        java.nio.file.Files.move(dir.toPath(),
+                                aside.toPath());
+                    } catch (Throwable ignored) { }
+                    dir.mkdirs();
+                    chmodWide(dir);
+                }
             }
-            if (!dir.isDirectory() || !dir.canWrite()) bad.add(d);
+            if (!probeWritable(dir)) bad.add(d);
         }
         if (!projectRoot.canWrite()) {
-            projectRoot.setWritable(true, false);
+            chmodWide(projectRoot);
             if (!projectRoot.canWrite()) bad.add("项目根目录");
         }
+        // Stale compiled views / cached config from a previous
+        // half-install can pin the old DB name and old templates;
+        // both are rebuildable caches, clear them at start.
+        File temp = new File(projectRoot, "runtime/temp");
+        File[] compiled = temp.listFiles();
+        if (compiled != null) {
+            for (File f : compiled) {
+                if (f.isFile() && f.getName().endsWith(".php")) {
+                    try { java.nio.file.Files.deleteIfExists(f.toPath()); }
+                    catch (Throwable ignored) { }
+                }
+            }
+        }
+        try {
+            java.nio.file.Files.deleteIfExists(
+                    new File(projectRoot, "runtime/config.php").toPath());
+        } catch (Throwable ignored) { }
         return bad;
+    }
+
+    /** Real write probe (canWrite is not proof on Android). */
+    public static boolean probeWritable(File dir) {
+        try {
+            if (dir == null) return false;
+            if (!dir.isDirectory()) dir.mkdirs();
+            if (!dir.isDirectory()) return false;
+            File probe = new File(dir, ".veyr-write-probe");
+            java.nio.file.Files.write(probe.toPath(),
+                    new byte[]{1});
+            java.nio.file.Files.deleteIfExists(probe.toPath());
+            return true;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    private static void chmodWide(File f) {
+        try {
+            if (f == null) return;
+            if (!f.exists()) f.mkdirs();
+            f.setReadable(true, false);
+            f.setWritable(true, false);
+            f.setExecutable(true, false);
+        } catch (Throwable ignored) { }
     }
 
     public synchronized void stop() {
@@ -827,6 +900,27 @@ public final class HttpServerCore {
         return new ServeResult(status, pathForLog, keepAliveTl.get());
     }
 
+    /** v6.8.3 install gate (see Config.installGateRoot). */
+    boolean tryInstallGate(String method, String rawTarget,
+            OutputStream out, boolean headOnly) throws IOException {
+        File root = config.installGateRoot;
+        if (root == null || !("GET".equals(method)
+                || "HEAD".equals(method))) return false;
+        String path = rawTarget == null ? "" : rawTarget;
+        int q = path.indexOf('?');
+        if (q >= 0) path = path.substring(0, q);
+        if (!("/".equals(path) || "/index.php".equals(path)
+                || "/admin".equals(path) || "/admin/".equals(path))) {
+            return false;
+        }
+        if (new File(root, "runtime/install.lock").isFile()) {
+            return false;
+        }
+        writeHead(out, 303, "text/html; charset=utf-8", 0, true,
+                "Location: /install\r\nCache-Control: no-store");
+        return true;
+    }
+
     private boolean handleOne(InputStream in, OutputStream out, String remote) {
         long t0 = System.currentTimeMillis();
         int status = 500;
@@ -1131,6 +1225,13 @@ public final class HttpServerCore {
                 return false;
             }
 
+            if (tryInstallGate(method, rawTarget, out, headOnly)) {
+                status = 303;
+                pathForLog = sanitizeForLog(rawTarget);
+                responseBytes[0] = 0;
+                out.flush();
+                return keepAliveTl.get();
+            }
             ServeResult served = serveSite(in, out, remote, method,
                     rawTarget, headers, headOnly, keepWanted,
                     responseBytes, bodyBudgetHeld, visitor);
