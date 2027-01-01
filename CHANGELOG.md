@@ -1,3 +1,8 @@
+## v6.8.2
+
+- MPay 未装完打开 500 修复：未完成安装前不注入 DB_NAME，首页自动进 /install；已有站启动补建数据库并给填写信息；残留 .env 自动移开保留。
+- 500 诊断页带真实 PHP 错误（本次 stderr / PHP 错误日志 / 框架 runtime 日志）。
+
 ## v6.8.1
 - 修启动 MPay 闪退（HttpServerCore 超 255 寄存器 VerifyError，拆分方法+Error 兜底）；MPay 默认部署：点启动自动建站配 PHP8.3/数据库/public 入口，不用再上传，已有站直接用不覆盖。监听助手不动。
 
