@@ -8,7 +8,7 @@ public class TestV687 {
  static String read(String p)throws Exception{return new String(Files.readAllBytes(Paths.get(p)),StandardCharsets.UTF_8);}
  public static void main(String[] a)throws Exception{
   String man=read("app/src/main/AndroidManifest.xml");
-  c("version",man.contains("versionName=\"6.8.8\"")&&man.contains("versionCode=\"151\"")&&man.contains("package=\"com.phoneserver.app\""));
+  c("version",man.contains("versionName=\"6.9.0\"")&&man.contains("versionCode=\"152\"")&&man.contains("package=\"com.phoneserver.app\""));
   String poly=PhpDiagCore.globPolyfillPhp();
   c("polyfill conditional",poly.contains("if (!function_exists('glob'))")&&poly.contains("function glob($pattern, $flags = 0)"));
   c("polyfill constants",poly.contains("'GLOB_ONLYDIR'=>8192")&&poly.contains("'GLOB_BRACE'=>1024")&&poly.contains("'GLOB_NOCHECK'=>16"));
