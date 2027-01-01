@@ -1115,7 +1115,7 @@ public final class HttpServerCore {
         }
         if (config.phpDataDir != null) {
             File guard = new File(new File(config.phpDataDir, "php"),
-                    "guard.php");
+                    "guard-v688.php");
             sb.append(" guard=").append(guard.isFile()
                     ? guard.length() + "字节" : "不存在");
             File log = PhpDiagCore.diagLog(config.phpDataDir);
