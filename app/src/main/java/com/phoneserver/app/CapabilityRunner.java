@@ -724,6 +724,12 @@ public final class CapabilityRunner {
             // user's own upload) 500'd on "/" because a stale
             // .env / injected DB_NAME made it look installed.
             MpayCore.healStaleInstallEnv(existing.filesDir);
+            // v6.8.6: an incomplete/corrupt upload dies inside
+            // ThinkPHP as an empty 500 with no log. Verify
+            // critical code files against the bundled template
+            // and repair (data/.env/runtime untouched; installed
+            // sites only get missing files back).
+            repairMpaySite(ctx, existing);
             return existing;
         }
         try {
@@ -760,6 +766,30 @@ public final class CapabilityRunner {
                         + e.getMessage();
             }
             return null;
+        }
+    }
+
+    /** v6.8.6 critical-file repair from the bundled template.
+        Returns a plain-words summary (also logged when it
+        actually repaired something). Never touches data. */
+    public static String repairMpaySite(Context ctx,
+            SiteStore.Site site) {
+        try {
+            boolean installed = MpayCore.isInstalled(site.filesDir);
+            MpayCore.RepairReport rep;
+            try (InputStream in = ctx.getAssets()
+                    .open(MPAY_TEMPLATE_ASSET)) {
+                rep = MpayCore.repairFromTemplate(in, site.filesDir,
+                        !installed);
+            }
+            String s = rep.summary();
+            if (rep.restoredMissing + rep.replacedDiffering > 0) {
+                AppState.appendLog(ctx, s
+                        + "，原文件已备份到 runtime/veyr-repair-backup");
+            }
+            return s;
+        } catch (Throwable e) {
+            return "MPay关键文件检查没能完成：" + e.getMessage();
         }
     }
 
