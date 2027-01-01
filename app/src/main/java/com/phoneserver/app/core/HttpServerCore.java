@@ -1796,18 +1796,25 @@ public final class HttpServerCore {
                         .toLowerCase(Locale.ROOT);
                 if (accept.isEmpty() || accept.contains("text/html")
                         || accept.contains("*/*")) {
-                    String last = lastPhpErrorLine();
+                    String diag = phpDiagnosticText(r.stderr);
                     logger.log("PHP 返回空 " + phpStatus + " " + method
                             + " " + route.scriptName
-                            + (last.isEmpty() ? "" : "：" + last));
+                            + (diag.isEmpty() ? "（没读到 PHP 错误）"
+                                    : "：" + diag.replace('\n', ' ')));
                     sendHtml(out, phpStatus, "这个网站出错了",
                             "网站程序运行出错（状态 " + phpStatus
                             + "），所以页面打不开。其他网站能打开时，"
                             + "一般是这个网站自己的问题：还没完成安装、"
                             + "数据库没启动或没配好、运行目录不可写。"
-                            + (last.isEmpty() ? ""
-                                    : "</p><p>最近一条 PHP 错误："
-                                            + escapeHtml(last))
+                            + (diag.isEmpty()
+                                    ? "</p><p>真实 PHP 错误：这次没读到"
+                                            + "（PHP 错误日志和框架日志"
+                                            + "都没有新记录，程序是空"
+                                            + "返回 " + phpStatus + "）。"
+                                    : "</p><p>真实 PHP 错误（最近记录）："
+                                            + "<br>"
+                                            + escapeHtml(diag)
+                                                    .replace("\n", "<br>"))
                             + "</p><p>可以到 APP「服务器」页点「本机自检」，"
                             + "或打开 PHP 调试模式看详细报错；"
                             + "把这一页截图发给开发者也能定位。",
@@ -1886,6 +1893,110 @@ public final class HttpServerCore {
         } finally {
             phpSlots.release();
         }
+    }
+
+    /**
+     * v6.8.2: real error text for the 500 diagnostic page.
+     * Sources, newest evidence first: this request's PHP stderr,
+     * the site php-error.log tail, and the framework runtime/log
+     * tail (ThinkPHP/Laravel log exceptions there, not in
+     * php-error.log -- that is why the old page showed no error
+     * line for MPay). Paths are stripped, length capped.
+     */
+    String phpDiagnosticText(String stderr) {
+        StringBuilder sb = new StringBuilder();
+        appendDiag(sb, "本次运行", tailLines(stderr, 4));
+        if (config.phpDataDir != null) {
+            appendDiag(sb, "PHP 错误日志", tailLines(readTail(
+                    new File(new File(config.phpDataDir, "php"),
+                            "php-error.log"), 16384), 6));
+        }
+        File fw = frameworkLogTail();
+        if (fw != null) {
+            appendDiag(sb, "框架日志", tailLines(
+                    readTail(fw, 16384), 6));
+        }
+        String out = stripSitePaths(sb.toString()).trim();
+        return out.length() > 1800 ? out.substring(0, 1800) : out;
+    }
+
+    private static void appendDiag(StringBuilder sb, String label,
+            String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        if (sb.length() > 0) sb.append('\n');
+        sb.append(label).append("：").append(text.trim());
+    }
+
+    public static String tailLines(String text, int maxLines) {
+        if (text == null) return "";
+        String[] lines = text.split("\n");
+        StringBuilder sb = new StringBuilder();
+        int kept = 0;
+        for (int i = lines.length - 1; i >= 0 && kept < maxLines; i--) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+            if (sb.length() > 0) sb.insert(0, "\n");
+            sb.insert(0, line.length() > 400
+                    ? line.substring(0, 400) : line);
+            kept++;
+        }
+        return sb.toString();
+    }
+
+    private static String readTail(File f, int maxBytes) {
+        try {
+            if (f == null || !f.isFile() || f.length() == 0) return "";
+            long len = f.length();
+            int want = (int) Math.min(len, maxBytes);
+            byte[] buf = new byte[want];
+            try (java.io.RandomAccessFile raf =
+                    new java.io.RandomAccessFile(f, "r")) {
+                raf.seek(len - want);
+                raf.readFully(buf);
+            }
+            return new String(buf, StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    /** Newest file under <project>/runtime/log, or null. */
+    private File frameworkLogTail() {
+        try {
+            File root = config.rootDir;
+            if (root == null) return null;
+            File project = "public".equals(root.getName())
+                    && root.getParentFile() != null
+                    ? root.getParentFile() : root;
+            File dir = new File(project, "runtime/log");
+            File[] files = dir.listFiles();
+            if (files == null) return null;
+            File newest = null;
+            for (File f : files) {
+                if (f.isFile() && (newest == null
+                        || f.lastModified() > newest.lastModified())) {
+                    newest = f;
+                }
+            }
+            return newest;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private String stripSitePaths(String s) {
+        String out = s;
+        if (config.rootDir != null) {
+            out = out.replace(config.rootDir.getAbsolutePath(), "");
+            File parent = config.rootDir.getParentFile();
+            if (parent != null) {
+                out = out.replace(parent.getAbsolutePath(), "");
+            }
+        }
+        if (config.phpDataDir != null) {
+            out = out.replace(config.phpDataDir.getAbsolutePath(), "");
+        }
+        return out;
     }
 
     /**
