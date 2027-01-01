@@ -1844,6 +1844,12 @@ public final class HttpServerCore {
             if (config.phpToken != null && !config.phpToken.isEmpty()) {
                 env.put("PHONE_SERVER_TOKEN", config.phpToken);
             }
+            // v6.8.4: diag switch (sanitizeEnv strips PHONE_SERVER_*
+            // from site env, so set it here, after sanitizing).
+            if (config.installGateRoot != null
+                    && !MpayCore.isInstalled(config.installGateRoot)) {
+                env.put("PHONE_SERVER_DIAG", "1");
+            }
 
             PhpCgiCore.Result r = null;
             PhpFastCgi.Pool pool = phpPool;
@@ -2007,6 +2013,11 @@ public final class HttpServerCore {
     String phpDiagnosticText(String stderr) {
         StringBuilder sb = new StringBuilder();
         appendDiag(sb, "本次运行", tailLines(stderr, 4));
+        // v6.8.4: independent diagnostic log (pre-framework).
+        if (config.phpDataDir != null) {
+            appendDiag(sb, "独立诊断", tailLines(readTail(
+                    PhpDiagCore.diagLog(config.phpDataDir), 16384), 8));
+        }
         if (config.phpDataDir != null) {
             appendDiag(sb, "PHP 错误日志", tailLines(readTail(
                     new File(new File(config.phpDataDir, "php"),
