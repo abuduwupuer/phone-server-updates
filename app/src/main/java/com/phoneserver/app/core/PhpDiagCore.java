@@ -3,18 +3,16 @@ package com.phoneserver.app.core;
 import java.io.File;
 
 /**
- * v6.8.4 independent PHP diagnostic prepend (MPay install 500 task).
- *
- * Registered via auto_prepend_file BEFORE any framework code runs, so
- * it does not depend on ThinkPHP's logger, runtime/ writability, or
- * the exception template (which itself needs runtime/temp and can
- * turn a real error into an empty 500 with no log anywhere).
- *
- * Switch: active only while the MPay site is not installed yet
- * (runtime/install.lock missing) or PHONE_SERVER_DIAG=1 is in the
- * request env. After install it is inert except the pool-token guard.
- * Detailed errors go to private log files only, never to HTTP output
- * and never with passwords/cookies/query strings.
+ * Independent PHP diagnostic system (v6.8.4, extended v6.8.5).
+ * v6.8.5: real device /install still empty-500 with no diag record.
+ * Checked flaw: diag switch read getenv('PHONE_SERVER_DIAG'), but
+ * FastCGI params land in $_SERVER (variables_order=GPCS, no E), so
+ * the env switch never fired on the pool path. Now $_SERVER too.
+ * Adds BOOT_01..10 markers (01/02 written by prepend itself = proof
+ * it executed; later stages inferred at shutdown from included
+ * files/classes), a standalone token-gated diagnostic entry (no
+ * ThinkPHP/Composer/DB) self-probed over loopback at start, and a
+ * full environment snapshot. Errors to private logs only.
  */
 public final class PhpDiagCore {
 
@@ -28,20 +26,69 @@ public final class PhpDiagCore {
         return new File(diagDir(dataDir), "mpay-diagnostic.log");
     }
 
+    public static File lastBootFile(File dataDir) {
+        return new File(diagDir(dataDir), "last-boot.txt");
+    }
+
+    public static File diagEntryFile(File dataDir) {
+        return new File(new File(dataDir, "php"), "veyr-diag.php");
+    }
+
     private static String phpStr(String s) {
         return "'" + (s == null ? "" : s.replace("\\", "\\\\")
                 .replace("'", "\\'")) + "'";
     }
 
-    /**
-     * Build the auto_prepend file: pool-token guard (when a token is
-     * set) + diagnostic handlers. siteRoot may be null (non-MPay site:
-     * diagnostic stays off unless env flag is set).
-     */
+    private static final String[] REQUIRED_EXT = {
+        "pdo", "pdo_mysql", "mysqli", "mbstring", "openssl", "curl",
+        "fileinfo", "json", "xml", "dom", "gd", "zip", "session",
+        "tokenizer", "bcmath", "ctype", "iconv", "redis"};
+
+    private static String extListPhp() {
+        StringBuilder sb = new StringBuilder("[");
+        for (String e : REQUIRED_EXT) {
+            if (sb.length() > 1) sb.append(",");
+            sb.append('\'').append(e).append('\'');
+        }
+        return sb.append(']').toString();
+    }
+
+    private static String writeClosures(String log, String alt,
+                                        String bootFile, String altBoot) {
+        return " $__ps_log = " + phpStr(log) + ";\n"
+            + " $__ps_alt = " + phpStr(alt) + ";\n"
+            + " $__ps_bootf = " + phpStr(bootFile) + ";\n"
+            + " $__ps_altboot = " + phpStr(altBoot) + ";\n"
+            + " $__ps_write = static function ($line) use ($__ps_log, $__ps_alt) {\n"
+            + "  $line = '[' . date('Y-m-d H:i:s') . '] ' . $line . \"\\n\";\n"
+            + "  foreach ([$__ps_log, $__ps_alt] as $f) {\n"
+            + "   if ($f === '') continue;\n"
+            + "   try { $d = dirname($f); if (!is_dir($d)) @mkdir($d, 0777, true);\n"
+            + "    if (@file_put_contents($f, $line, FILE_APPEND | LOCK_EX) !== false) return;\n"
+            + "   } catch (Throwable $e) { }\n"
+            + "  }\n"
+            + "  try { @error_log('[veyr-diag] ' . trim($line)); } catch (Throwable $e) { }\n"
+            + "  try { @file_put_contents('php://stderr', '[veyr-diag] ' . $line); } catch (Throwable $e) { }\n"
+            + " };\n"
+            + " $__ps_clean = static function ($s) {\n"
+            + "  $s = preg_replace('#(password|passwd|pwd|token|secret|key)\\s*[=:]\\s*\\S+#i', '$1=***', (string)$s);\n"
+            + "  return substr(str_replace([\"\\r\", \"\\n\"], ' ', $s), 0, 600);\n"
+            + " };\n"
+            + " $__ps_boot = static function ($stage) use ($__ps_write, $__ps_bootf, $__ps_altboot) {\n"
+            + "  $__ps_write($stage);\n"
+            + "  foreach ([$__ps_bootf, $__ps_altboot] as $f) {\n"
+            + "   if ($f === '') continue;\n"
+            + "   try { $d = dirname($f); if (!is_dir($d)) @mkdir($d, 0777, true);\n"
+            + "    if (@file_put_contents($f, $stage . ' ' . date('Y-m-d H:i:s') . \"\\n\", LOCK_EX) !== false) return;\n"
+            + "   } catch (Throwable $e) { }\n"
+            + "  }\n"
+            + " };\n";
+    }
+
     public static String prependPhp(String poolToken, File dataDir,
                                     String siteRoot) {
         StringBuilder sb = new StringBuilder();
-        sb.append("<?php\n// Generated by VEYR: pool guard + v6.8.4 diag.\n");
+        sb.append("<?php\n// Generated by VEYR: pool guard + v6.8.5 diag.\n");
         if (poolToken != null && !poolToken.isEmpty()) {
             sb.append("$__ps_t = $_SERVER['PHONE_SERVER_TOKEN'] ?? '';\n")
               .append("if (!is_string($__ps_t) || !hash_equals('")
@@ -54,70 +101,173 @@ public final class PhpDiagCore {
         String alt = siteRoot == null ? ""
                 : new File(siteRoot, "runtime/mpay-diagnostic.log")
                         .getAbsolutePath();
+        String boot = lastBootFile(dataDir).getAbsolutePath();
+        String altBoot = siteRoot == null ? ""
+                : new File(siteRoot, "runtime/last-boot.txt")
+                        .getAbsolutePath();
         String lock = siteRoot == null ? ""
                 : new File(siteRoot, "runtime/install.lock")
                         .getAbsolutePath();
-        sb.append("$__ps_diag_on = (getenv('PHONE_SERVER_DIAG') === '1')");
+        String runtime = siteRoot == null ? ""
+                : new File(siteRoot, "runtime").getAbsolutePath();
+        sb.append("$__ps_diag_on = (getenv('PHONE_SERVER_DIAG') === '1')"
+                + " || (($_SERVER['PHONE_SERVER_DIAG'] ?? '') === '1')");
         if (!lock.isEmpty()) {
             sb.append(" || !file_exists(").append(phpStr(lock)).append(")");
         }
         sb.append(";\n");
         sb.append("if ($__ps_diag_on) {\n");
-        sb.append(" $__ps_log = ").append(phpStr(log)).append(";\n");
-        sb.append(" $__ps_alt = ").append(phpStr(alt)).append(";\n");
-        sb.append(" $__ps_write = static function ($line) use ($__ps_log, $__ps_alt) {\n"
-                + "  $line = '[' . date('Y-m-d H:i:s') . '] ' . $line . \"\\n\";\n"
-                + "  foreach ([$__ps_log, $__ps_alt] as $f) {\n"
-                + "   if ($f === '') continue;\n"
-                + "   try { $d = dirname($f); if (!is_dir($d)) @mkdir($d, 0777, true);\n"
-                + "    if (@file_put_contents($f, $line, FILE_APPEND | LOCK_EX) !== false) return;\n"
-                + "   } catch (Throwable $e) { }\n"
-                + "  }\n"
-                + "  try { @error_log('[veyr-diag] ' . trim($line)); } catch (Throwable $e) { }\n"
-                + "  try { @file_put_contents('php://stderr', '[veyr-diag] ' . $line); } catch (Throwable $e) { }\n"
-                + " };\n");
-        sb.append(" $__ps_clean = static function ($s) {\n"
-                + "  $s = preg_replace('#(password|passwd|pwd|token|secret|key)\\s*[=:]\\s*\\S+#i', '$1=***', (string)$s);\n"
-                + "  return substr(str_replace([\"\\r\", \"\\n\"], ' ', $s), 0, 600);\n"
-                + " };\n");
-        // Stage 0: environment snapshot (no secrets, path only).
+        sb.append(writeClosures(log, alt, boot, altBoot));
+        sb.append(" $__ps_runtime = ").append(phpStr(runtime)).append(";\n");
+        sb.append(" $__ps_boot('BOOT_01 php-request-entered');\n");
         sb.append(" try {\n"
                 + "  $__ps_uri = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);\n"
-                + "  $__ps_ext = [];\n"
-                + "  foreach (['pdo','pdo_mysql','mysqli','mbstring','openssl','curl','fileinfo','json','xml','dom','gd','zip','session','tokenizer','bcmath','ctype','iconv','redis'] as $e) { if (extension_loaded($e)) $__ps_ext[] = $e; }\n"
-                + "  $__ps_write('start php=' . PHP_VERSION . ' sapi=' . PHP_SAPI"
+                + "  $__ps_ext = []; $__ps_missing = [];\n"
+                + "  foreach (" + extListPhp() + " as $e) { if (extension_loaded($e)) $__ps_ext[] = $e; else $__ps_missing[] = $e; }\n"
+                + "  $__ps_uid = function_exists('posix_getuid') ? posix_getuid() : (function_exists('getmyuid') ? getmyuid() : -1);\n"
+                + "  $__ps_rp = ($__ps_runtime !== '' && file_exists($__ps_runtime)) ? substr(sprintf('%o', fileperms($__ps_runtime)), -4) : 'missing';\n"
+                + "  $__ps_write('env php=' . PHP_VERSION . ' sapi=' . PHP_SAPI"
+                + " . ' binary=' . (defined('PHP_BINARY') ? PHP_BINARY : '')"
+                + " . ' ini=' . (php_ini_loaded_file() ?: 'none')"
+                + " . ' ext_dir=' . ini_get('extension_dir')"
+                + " . ' uid=' . $__ps_uid . ' cwd=' . getcwd()"
                 + " . ' method=' . ($_SERVER['REQUEST_METHOD'] ?? '')"
                 + " . ' uri=' . $__ps_uri"
+                + " . ' docroot=' . ($_SERVER['DOCUMENT_ROOT'] ?? '')"
+                + " . ' script=' . ($_SERVER['SCRIPT_FILENAME'] ?? '')"
+                + " . ' path_info=' . ($_SERVER['PATH_INFO'] ?? '')"
                 + " . ' ext=' . implode(',', $__ps_ext)"
+                + " . ' missing_ext=' . implode(',', $__ps_missing)"
                 + " . ' session_path=' . ini_get('session.save_path')"
                 + " . ' session_writable=' . (is_writable((string)ini_get('session.save_path')) ? '1' : '0')"
+                + " . ' runtime_perms=' . $__ps_rp"
+                + " . ' runtime_writable=' . ($__ps_runtime !== '' && is_writable($__ps_runtime) ? '1' : '0')"
                 + " . ' open_basedir=' . ini_get('open_basedir')"
                 + " . ' disable=' . ini_get('disable_functions')"
+                + " . ' upload_tmp=' . ini_get('upload_tmp_dir')"
                 + " . ' mem=' . ini_get('memory_limit')"
+                + " . ' max_exec=' . ini_get('max_execution_time')"
                 + " . ' tz=' . date_default_timezone_get());\n"
-                + " } catch (Throwable $e) { }\n");
+                + " } catch (Throwable $e) { $__ps_write('env-snapshot-failed ' . $__ps_clean($e->getMessage())); }\n");
         sb.append(" set_error_handler(static function ($no, $str, $file, $line) use ($__ps_write, $__ps_clean) {\n"
                 + "  $__ps_write('php-error no=' . $no . ' ' . $__ps_clean($str) . ' at ' . $file . ':' . $line);\n"
                 + "  return false;\n"
                 + " });\n");
         sb.append(" set_exception_handler(static function ($e) use ($__ps_write, $__ps_clean) {\n"
                 + "  $__ps_write('exception ' . get_class($e) . ' ' . $__ps_clean($e->getMessage()) . ' at ' . $e->getFile() . ':' . $e->getLine());\n"
+                + "  try { $n = 0; foreach ($e->getTrace() as $fr) { if (++$n > 8) break;"
+                + " $__ps_write('trace ' . ($fr['class'] ?? '') . ($fr['type'] ?? '') . ($fr['function'] ?? '')"
+                + " . ' at ' . ($fr['file'] ?? '?') . ':' . ($fr['line'] ?? 0)); } } catch (Throwable $x) { }\n"
                 + "  if (!headers_sent()) { http_response_code(500); header('Content-Type: text/plain; charset=utf-8'); }\n"
                 + "  echo '服务暂时出现问题，请稍后重试 (diag)';\n"
                 + " });\n");
-        sb.append(" register_shutdown_function(static function () use ($__ps_write, $__ps_clean) {\n"
+        sb.append(" $__ps_seen = [];\n"
+                + " try { spl_autoload_register(static function ($cls) use ($__ps_write, &$__ps_seen) {\n"
+                + "  $l = strtolower($cls);\n"
+                + "  if (!isset($__ps_seen['tp']) && strpos($l, 'think\\\\') === 0) { $__ps_seen['tp'] = 1; $__ps_write('BOOT_04 thinkphp-core-loading ' . $cls); }\n"
+                + "  if (!isset($__ps_seen['ctl']) && preg_match('#(^|\\\\\\\\)controller\\\\\\\\#', $l)) { $__ps_seen['ctl'] = 1; $__ps_write('BOOT_09 controller-loading ' . $cls); }\n"
+                + " }, true, true); } catch (Throwable $e) { }\n");
+        sb.append(" $__ps_boot('BOOT_02 diag-initialized');\n");
+        sb.append(" register_shutdown_function(static function () use ($__ps_write, $__ps_clean, $__ps_boot) {\n"
                 + "  $err = error_get_last();\n"
                 + "  $fatal = $err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true);\n"
+                + "  $stages = ['BOOT_01', 'BOOT_02']; $lastInc = [];\n"
+                + "  try {\n"
+                + "   foreach (get_included_files() as $f) {\n"
+                + "    $n = str_replace('\\\\', '/', $f); $lastInc[] = basename($n);\n"
+                + "    if (substr($n, -19) === 'vendor/autoload.php') $stages[] = 'BOOT_03';\n"
+                + "    if (strpos($n, 'topthink/framework') !== false || substr($n, -16) === 'thinkphp/base.php') $stages[] = 'BOOT_04';\n"
+                + "    if (substr($n, -14) === 'config/app.php') $stages[] = 'BOOT_05';\n"
+                + "    if (preg_match('#/route/[^/]+\\.php$#', $n)) $stages[] = 'BOOT_08';\n"
+                + "    if (preg_match('#/controller/[^/]+\\.php$#i', $n)) $stages[] = 'BOOT_09';\n"
+                + "    if (strpos($n, '/runtime/temp/') !== false) $stages[] = 'BOOT_10';\n"
+                + "   }\n"
+                + "   if (class_exists('think\\\\facade\\\\Env', false) || class_exists('think\\\\Env', false)) $stages[] = 'BOOT_06';\n"
+                + "   if (session_status() === PHP_SESSION_ACTIVE || class_exists('think\\\\Session', false)) $stages[] = 'BOOT_07';\n"
+                + "   if (class_exists('think\\\\Route', false)) $stages[] = 'BOOT_08';\n"
+                + "  } catch (Throwable $e) { }\n"
+                + "  $stages = array_values(array_unique($stages)); sort($stages);\n"
+                + "  $last = $stages ? end($stages) : 'BOOT_00';\n"
                 + "  $__ps_write('shutdown status=' . http_response_code()"
                 + " . ' out_bytes=' . (ob_get_level() > 0 ? ob_get_length() : -1)"
+                + " . ' stages=' . implode(',', $stages)"
+                + " . ' included=' . count($lastInc)"
+                + " . ' last_included=' . implode(',', array_slice($lastInc, -6))"
                 + " . ($fatal ? ' FATAL no=' . $err['type'] . ' ' . $__ps_clean($err['message']) . ' at ' . $err['file'] . ':' . $err['line'] : ''));\n"
+                + "  $__ps_boot('BOOT_LAST ' . $last . ' status=' . http_response_code()"
+                + " . ($fatal ? ' FATAL ' . $__ps_clean($err['message']) . ' at ' . $err['file'] . ':' . $err['line'] : ''));\n"
                 + " });\n");
         sb.append("}\nunset($__ps_diag_on);\n");
         return sb.toString();
     }
 
-    /** Delete OPcache file-cache contents (stale compiled files from
-        an earlier PHP version/state can pin an empty 500). Bounded. */
+    /** Standalone diagnostic entry: no ThinkPHP/Composer/DB/secrets.
+        Served only behind a per-start random token (Java gate). */
+    public static String diagEntryPhp(File dataDir, String siteRoot) {
+        String log = diagLog(dataDir).getAbsolutePath();
+        String alt = siteRoot == null ? ""
+                : new File(siteRoot, "runtime/mpay-diagnostic.log")
+                        .getAbsolutePath();
+        String boot = lastBootFile(dataDir).getAbsolutePath();
+        String altBoot = siteRoot == null ? ""
+                : new File(siteRoot, "runtime/last-boot.txt")
+                        .getAbsolutePath();
+        String runtime = siteRoot == null ? ""
+                : new File(siteRoot, "runtime").getAbsolutePath();
+        StringBuilder sb = new StringBuilder();
+        sb.append("<?php\n// VEYR standalone diag entry (v6.8.5).\n");
+        sb.append("header('Content-Type: text/plain; charset=utf-8');\n");
+        sb.append("header('Cache-Control: no-store');\n");
+        sb.append(writeClosures(log, alt, boot, altBoot));
+        sb.append(" $__ps_runtime = ").append(phpStr(runtime)).append(";\n");
+        sb.append(" $__ps_boot('BOOT_DIAG standalone-entry-executed');\n");
+        sb.append(" echo \"VEYR-DIAG-OK\\n\";\n");
+        sb.append(" try {\n"
+                + "  $__ps_ext = []; $__ps_missing = [];\n"
+                + "  foreach (" + extListPhp() + " as $e) { if (extension_loaded($e)) $__ps_ext[] = $e; else $__ps_missing[] = $e; }\n"
+                + "  $__ps_uid = function_exists('posix_getuid') ? posix_getuid() : (function_exists('getmyuid') ? getmyuid() : -1);\n"
+                + "  echo 'php=' . PHP_VERSION . \"\\n\";\n"
+                + "  echo 'sapi=' . PHP_SAPI . \"\\n\";\n"
+                + "  echo 'binary=' . (defined('PHP_BINARY') ? PHP_BINARY : '') . \"\\n\";\n"
+                + "  echo 'ini=' . (php_ini_loaded_file() ?: 'none') . \"\\n\";\n"
+                + "  echo 'extension_dir=' . ini_get('extension_dir') . \"\\n\";\n"
+                + "  echo 'uid=' . $__ps_uid . \"\\n\";\n"
+                + "  echo 'cwd=' . getcwd() . \"\\n\";\n"
+                + "  echo 'document_root=' . ($_SERVER['DOCUMENT_ROOT'] ?? '') . \"\\n\";\n"
+                + "  echo 'script_filename=' . ($_SERVER['SCRIPT_FILENAME'] ?? '') . \"\\n\";\n"
+                + "  echo 'path_info=' . ($_SERVER['PATH_INFO'] ?? '') . \"\\n\";\n"
+                + "  echo 'request_uri_path=' . parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) . \"\\n\";\n"
+                + "  echo 'open_basedir=' . ini_get('open_basedir') . \"\\n\";\n"
+                + "  echo 'disable_functions=' . ini_get('disable_functions') . \"\\n\";\n"
+                + "  echo 'session_save_path=' . ini_get('session.save_path') . \"\\n\";\n"
+                + "  echo 'upload_tmp_dir=' . ini_get('upload_tmp_dir') . \"\\n\";\n"
+                + "  echo 'memory_limit=' . ini_get('memory_limit') . \"\\n\";\n"
+                + "  echo 'max_execution_time=' . ini_get('max_execution_time') . \"\\n\";\n"
+                + "  echo 'timezone=' . date_default_timezone_get() . \"\\n\";\n"
+                + "  echo 'ext_loaded=' . implode(',', $__ps_ext) . \"\\n\";\n"
+                + "  echo 'ext_missing=' . implode(',', $__ps_missing) . \"\\n\";\n"
+                + " } catch (Throwable $e) { echo 'env_failed=' . $__ps_clean($e->getMessage()) . \"\\n\"; }\n");
+        sb.append(" try {\n"
+                + "  $r = $__ps_runtime;\n"
+                + "  echo 'runtime=' . $r . \"\\n\";\n"
+                + "  echo 'runtime_exists=' . (is_dir($r) ? '1' : '0') . \"\\n\";\n"
+                + "  echo 'runtime_perms=' . (file_exists($r) ? substr(sprintf('%o', fileperms($r)), -4) : 'missing') . \"\\n\";\n"
+                + "  $probe = $r . '/.veyr-diag-probe'; $probe2 = $probe . '.renamed';\n"
+                + "  $w = @file_put_contents($probe, 'veyr-probe');\n"
+                + "  echo 'runtime_write=' . ($w !== false ? '1' : '0') . \"\\n\";\n"
+                + "  echo 'runtime_read=' . (@file_get_contents($probe) === 'veyr-probe' ? '1' : '0') . \"\\n\";\n"
+                + "  echo 'runtime_rename=' . (@rename($probe, $probe2) ? '1' : '0') . \"\\n\";\n"
+                + "  echo 'runtime_delete=' . (@unlink($probe2) ? '1' : '0') . \"\\n\";\n"
+                + " } catch (Throwable $e) { echo 'runtime_probe_failed=' . $__ps_clean($e->getMessage()) . \"\\n\"; }\n");
+        sb.append(" try {\n"
+                + "  $ok = @session_start();\n"
+                + "  echo 'session_start=' . ($ok ? '1' : '0') . \"\\n\";\n"
+                + "  if ($ok) { $_SESSION['veyr_diag'] = 1; echo 'session_write=' . (($_SESSION['veyr_diag'] ?? 0) === 1 ? '1' : '0') . \"\\n\"; @session_write_close(); }\n"
+                + " } catch (Throwable $e) { echo 'session_failed=' . $__ps_clean($e->getMessage()) . \"\\n\"; }\n");
+        sb.append(" $__ps_write('diag-entry done');\n");
+        return sb.toString();
+    }
+
     public static int clearOpcacheFileCache(File dataDir) {
         int[] n = {0};
         try {
