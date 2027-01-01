@@ -379,15 +379,22 @@ public final class PhpCgiCore {
                 + "open_basedir = " + filesDir.getAbsolutePath() + sep
                 + dataDir.getAbsolutePath() + sep + tmp.getAbsolutePath() + "\n"
                 + "auto_prepend_file = "
-                + new File(phpData, "guard.php").getAbsolutePath()
+                + new File(phpData, "guard-v688.php").getAbsolutePath()
                 + "\n";
         // v6.8.4: always prepend (pool guard + independent diag).
         // Diag is inert unless MPay is uninstalled / env flag set.
         PhpDiagCore.diagDir(dataDir).mkdirs();
+        // v6.8.8: versioned guard filename + OPcache file-cache
+        // clear on every start, so a stale compiled guard.php
+        // (pre-glob-compat) can never be served to a new pool.
+        PhpDiagCore.clearOpcacheFileCache(dataDir);
+        byte[] guardBytes = PhpDiagCore.prependPhp(o.poolToken,
+                dataDir, o.diagnosticSiteRoot)
+                .getBytes(StandardCharsets.UTF_8);
+        Files.write(new File(phpData, "guard-v688.php").toPath(),
+                guardBytes);
         Files.write(new File(phpData, "guard.php").toPath(),
-                PhpDiagCore.prependPhp(o.poolToken, dataDir,
-                        o.diagnosticSiteRoot)
-                        .getBytes(StandardCharsets.UTF_8));
+                guardBytes);
         if (iniFile.getParentFile() != null) iniFile.getParentFile().mkdirs();
         Files.write(iniFile.toPath(), ini.getBytes(StandardCharsets.UTF_8));
         return errorLog;
