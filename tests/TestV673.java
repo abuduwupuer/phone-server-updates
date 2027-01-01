@@ -121,8 +121,8 @@ public class TestV673 {
   check("ai visits external only", ai.contains("countVisitsSince"));
 
   String manifest = read("app/src/main/AndroidManifest.xml");
-  check("version 6.8.0/141", manifest.contains("versionName=\"6.8.8\"")
-      && manifest.contains("versionCode=\"151\""));
+  check("version 6.8.0/141", manifest.contains("versionName=\"6.9.0\"")
+      && manifest.contains("versionCode=\"152\""));
   System.out.println("TestV673: " + passed + " passed, " + failed + " failed");
   if (failed > 0) System.exit(1);
  }
