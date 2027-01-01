@@ -166,9 +166,9 @@ public class TestAutoShop {
                 "app/src/main/AndroidManifest.xml")),
                 StandardCharsets.UTF_8);
         check("version 6.5.9/127",
-                manifest.contains("android:versionName=\"6.8.8\"")
+                manifest.contains("android:versionName=\"6.9.0\"")
                         && manifest.contains(
-                                "android:versionCode=\"151\""));
+                                "android:versionCode=\"152\""));
 
         System.out.println("TestAutoShop: " + passed + " passed, "
                 + failed + " failed");
