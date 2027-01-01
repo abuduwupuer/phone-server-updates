@@ -359,6 +359,9 @@ public final class PhpCgiCore {
                 + "allow_url_include = Off\n"
                 + "openssl.capath = /system/etc/security/cacerts\n"
                 + "curl.cainfo = \n"
+                // v6.8.7: glob must never be added to disable_functions
+                // (ThinkPHP config/route scan calls it; the Android PHP
+                // build lacks native glob, PhpDiagCore polyfills it).
                 // ini_set stays enabled: many legacy sites call it (disabling
                 // it is a fatal), and it cannot loosen open_basedir or
                 // disable_functions (PHP_INI_SYSTEM / tighten-only).
