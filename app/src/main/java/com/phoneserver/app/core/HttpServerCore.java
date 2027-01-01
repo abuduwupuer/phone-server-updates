@@ -287,6 +287,12 @@ public final class HttpServerCore {
                         config.phpDataDir,
                         config.installGateRoot.getAbsolutePath())
                         .getBytes(StandardCharsets.UTF_8));
+                // v6.8.6 minimal ThinkPHP probe entry.
+                Files.write(PhpDiagCore.tpEntryFile(config.phpDataDir)
+                        .toPath(), PhpDiagCore.tpEntryPhp(
+                        config.phpDataDir,
+                        config.installGateRoot.getAbsolutePath())
+                        .getBytes(StandardCharsets.UTF_8));
                 PhpDiagCore.diagDir(config.phpDataDir).mkdirs();
             } catch (Throwable e) {
                 logger.log("诊断入口生成失败：" + e.getMessage());
@@ -968,7 +974,8 @@ public final class HttpServerCore {
         String query = "";
         int q = path.indexOf('?');
         if (q >= 0) { query = path.substring(q + 1); path = path.substring(0, q); }
-        if (!"/__veyr_diag".equals(path)) return -1;
+        boolean tp = "/__veyr_tp".equals(path);
+        if (!"/__veyr_diag".equals(path) && !tp) return -1;
         if (config.installGateRoot == null || config.diagToken == null
                 || config.phpBinary == null || config.phpDataDir == null
                 || MpayCore.isInstalled(config.installGateRoot)) {
@@ -985,12 +992,14 @@ public final class HttpServerCore {
                     "诊断入口需要 APP 本次启动的临时令牌，公网默认禁止。", headOnly);
             return 403;
         }
-        File entry = PhpDiagCore.diagEntryFile(config.phpDataDir);
+        File entry = tp ? PhpDiagCore.tpEntryFile(config.phpDataDir)
+                : PhpDiagCore.diagEntryFile(config.phpDataDir);
         if (!entry.isFile()) {
             sendHtml(out, 500, "诊断入口不存在", "诊断文件没生成，看运行记录。", headOnly);
             return 500;
         }
-        return runPhp(out, new PhpRoute(entry, "/__veyr_diag", ""),
+        return runPhp(out, new PhpRoute(entry,
+                tp ? "/__veyr_tp" : "/__veyr_diag", ""),
                 method, rawTarget, query, headers, new byte[0],
                 remote, headOnly, responseBytes, visitor);
     }
@@ -1002,9 +1011,11 @@ public final class HttpServerCore {
         try {
             Thread.sleep(400);
             String a = loopbackProbe("/__veyr_diag?t=" + config.diagToken);
+            String c = loopbackProbe("/__veyr_tp?t=" + config.diagToken);
             String b = loopbackProbe("/install");
-            config.lastSelfProbe = "本机自测 诊断入口=" + a
-                    + "；/install=" + b;
+            config.lastSelfProbe = "本机自测 A普通PHP=" + a
+                    + "；C最小ThinkPHP=" + c
+                    + "；D/install=" + b;
             logger.log("MPay " + config.lastSelfProbe);
         } catch (Throwable e) {
             config.lastSelfProbe = "本机自测失败：" + e.getMessage();
@@ -1033,7 +1044,11 @@ public final class HttpServerCore {
                     StandardCharsets.UTF_8);
             String first = text.split("\r?\n", 2)[0];
             String marker = text.contains("VEYR-DIAG-OK")
-                    ? " VEYR-DIAG-OK" : "";
+                    ? " VEYR-DIAG-OK"
+                    : text.contains("VEYR-TP-OK") ? " VEYR-TP-OK"
+                    : text.contains("VEYR-TP-FAIL") ? " VEYR-TP-FAIL"
+                    : text.contains("安装 MPAY") ? " 安装表单已显示"
+                    : "";
             String boot = "";
             int bi = text.indexOf("BOOT_LAST");
             if (bi >= 0) {
@@ -1051,6 +1066,25 @@ public final class HttpServerCore {
     /** v6.8.5 Java-side evidence for the 500 page: proves whether
         the prepend/diag log/self-probe actually ran on this device,
         instead of only saying "no PHP error read". No secrets. */
+    /** v6.8.6: A=PHP/ThinkPHP actively sent 500 Status header;
+        B=Java mapping (does not happen for PHP responses, status
+        is passed through); C=ThinkPHP caught exception and
+        rendered 500 (same wire evidence as A, diag log stages
+        separate them); D=PHP empty output, Java diagnostic. */
+    static String classify500(PhpCgiCore.Result r) {
+        if (r == null) return "未知";
+        if ("php-status-header".equals(r.statusSource)
+                && r.status >= 500) {
+            return r.body != null && r.body.length == 0
+                    ? "A/C PHP主动500空正文(ThinkPHP异常渲染塌陷)"
+                    : "A PHP主动500";
+        }
+        if (r.body == null || r.body.length == 0) {
+            return "D PHP空输出Java诊断页";
+        }
+        return "非500空响应";
+    }
+
     String javaDiagEvidence(PhpRoute route, PhpCgiCore.Result r) {
         StringBuilder sb = new StringBuilder();
         sb.append("引擎=内置HttpServerCore");
@@ -1068,6 +1102,16 @@ public final class HttpServerCore {
             sb.append(" php退出码=").append(r.exitCode);
             sb.append(" stderr字节=").append(r.stderr == null
                     ? 0 : r.stderr.length());
+            // v6.8.6 classification evidence: who produced the
+            // status, how many body bytes PHP sent, which header
+            // names it sent. Java never invents a PHP status:
+            // it only passes through r.status (or 502/504 for
+            // engine failure/timeout, labelled as such).
+            sb.append(" 状态来源=").append(r.statusSource);
+            sb.append(" php正文字节=").append(r.body == null
+                    ? 0 : r.body.length);
+            sb.append(" php响应头=").append(r.rawHeaderNames);
+            sb.append(" 分类=").append(classify500(r));
         }
         if (config.phpDataDir != null) {
             File guard = new File(new File(config.phpDataDir, "php"),
@@ -2030,6 +2074,11 @@ public final class HttpServerCore {
                     && !MpayCore.isInstalled(config.installGateRoot)) {
                 env.put("PHONE_SERVER_DIAG", "1");
             }
+            // v6.8.6 per-request trace id, echoed in diag stages.
+            env.put("PHONE_SERVER_REQ_ID",
+                    Long.toString(System.currentTimeMillis(), 36)
+                            + "-" + Integer.toString(
+                                    (int) (Math.random() * 1679616), 36));
 
             PhpCgiCore.Result r = null;
             PhpFastCgi.Pool pool = phpPool;
