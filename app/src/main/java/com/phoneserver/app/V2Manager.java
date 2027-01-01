@@ -1118,6 +1118,7 @@ public final class V2Manager {
                         .healStaleInstallEnv(site.filesDir);
                 cfg.phpEnv = com.phoneserver.app.core.MpayCore
                         .envForPhp(cfg.phpEnv, site.filesDir);
+                cfg.installGateRoot = site.filesDir;
             }
             cfg.phpFallback = "PHP".equals(site.type)
                     || new File(site.filesDir, "index.php").isFile();
