@@ -76,8 +76,8 @@ public class TestV682 {
                 && http.contains("frameworkLogTail")
                 && http.contains("runtime/log"));
         String man = read("app/src/main/AndroidManifest.xml");
-        c("version", man.contains("versionName=\"6.8.6\"")
-                && man.contains("versionCode=\"149\""));
+        c("version", man.contains("versionName=\"6.8.7\"")
+                && man.contains("versionCode=\"150\""));
         if (f > 0) System.exit(1);
         System.out.println("TestV682 OK");
     }
