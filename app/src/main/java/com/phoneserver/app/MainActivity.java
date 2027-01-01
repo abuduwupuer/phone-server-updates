@@ -6762,6 +6762,47 @@ public class MainActivity extends Activity {
         Button batteryBtn = UiKit.smallButton(this, "电池优化设置");
         batteryBtn.setOnClickListener(v -> openBatterySettings());
         settingsCard.addView(batteryBtn);
+        // v6.9.0 个人商城长期运行模式
+        Switch longRunSwitch = addSwitch(settingsCard,
+                "个人商城长期运行模式（PHP 2-3 进程/每日DB备份/每周完整备份/温度磁盘告警）",
+                AppState.safeBoolean(this,
+                        com.phoneserver.app.core.LongRunCore.PREF_MODE,
+                        false));
+        longRunSwitch.setOnCheckedChangeListener((v, checked) -> {
+            AppState.prefs(this).edit().putBoolean(
+                    com.phoneserver.app.core.LongRunCore.PREF_MODE,
+                    checked).apply();
+            UiKit.toast(this, checked
+                    ? "长期运行模式已开，重启服务器后 PHP 进程数生效；"
+                      + "请同时开开机自启并允许电池优化豁免。"
+                    : "长期运行模式已关，重启服务器生效。");
+            if (checked) BackupManager.maybeDailySnapshot(this);
+        });
+        Button workersBtn = UiKit.smallButton(this, "PHP 常驻进程："
+                + com.phoneserver.app.core.LongRunCore.clampWorkers(
+                        AppState.safeInt(this,
+                                com.phoneserver.app.core.LongRunCore
+                                        .PREF_WORKERS, 2))
+                + " 个（点按切换 2/3）");
+        workersBtn.setOnClickListener(v -> {
+            int cur = com.phoneserver.app.core.LongRunCore
+                    .clampWorkers(AppState.safeInt(this,
+                            com.phoneserver.app.core.LongRunCore
+                                    .PREF_WORKERS, 2));
+            int next = cur == 2 ? 3 : 2;
+            AppState.prefs(this).edit().putInt(
+                    com.phoneserver.app.core.LongRunCore.PREF_WORKERS,
+                    next).apply();
+            workersBtn.setText("PHP 常驻进程：" + next
+                    + " 个（点按切换 2/3）");
+            UiKit.toast(this, "已设为 " + next
+                    + " 个，重启服务器生效。商城慢可试 3 个，发热选 2 个。");
+        });
+        settingsCard.addView(workersBtn);
+        Button longRunHealthBtn = UiKit.smallButton(this,
+                "一键健康检查（长期运行）");
+        longRunHealthBtn.setOnClickListener(v -> showLongRunHealth());
+        settingsCard.addView(longRunHealthBtn);
         UiKit.help(this, settingsCard, "server-settings",
                 "如果服务器经常自己停掉，请把「VEYR Server」设为不优化/允许后台运行。"
                 + "不同品牌手机名字可能叫“自启动管理”“后台耗电管理”。");
@@ -9259,6 +9300,90 @@ public class MainActivity extends Activity {
         } finally {
             try { socket.close(); } catch (Exception ignored) { }
         }
+    }
+
+    /** v6.9.0 one-tap long-run health check: live readings only. */
+    private void showLongRunHealth() {
+        com.phoneserver.app.core.LongRunCore.Status s =
+                new com.phoneserver.app.core.LongRunCore.Status();
+        s.modeOn = AppState.safeBoolean(this,
+                com.phoneserver.app.core.LongRunCore.PREF_MODE, false);
+        s.workers = AppState.safeInt(this,
+                com.phoneserver.app.core.LongRunCore.PREF_WORKERS, 2);
+        s.webRunning = ServerService.isRunning();
+        s.phpRunning = s.webRunning
+                && AppState.phpRuntimeAvailable(this);
+        s.dbRunning = V2Manager.mariaRunning();
+        s.tunnelOn = ServerService.tunnelState()
+                == ServerService.TunnelState.ON;
+        s.tunnelError = ServerService.tunnelError();
+        s.domain = AppState.customDomain(this);
+        s.webPort = AppState.port(this);
+        s.uptimeMs = ServerService.uptimeMs();
+        s.autostartOn = AppState.autostart(this);
+        s.lastDbBackupMs = AppState.safeLong(this,
+                "longrun_last_db_backup", 0);
+        s.lastFullBackupMs = AppState.safeLong(this,
+                "longrun_last_full_backup", 0);
+        try {
+            java.io.File bin = new java.io.File(
+                    getApplicationInfo().nativeLibraryDir,
+                    "libcloudflared.so");
+            s.cloudflaredBundled = bin.isFile();
+        } catch (Throwable ignored) { }
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager)
+                    getSystemService(POWER_SERVICE);
+            s.batteryExempt = pm != null
+                    && pm.isIgnoringBatteryOptimizations(
+                            getPackageName());
+        } catch (Throwable ignored) { }
+        try {
+            android.content.Intent bat = registerReceiver(null,
+                    new android.content.IntentFilter(
+                            android.content.Intent
+                                    .ACTION_BATTERY_CHANGED));
+            if (bat != null) s.tempTenthsC = bat.getIntExtra(
+                    android.os.BatteryManager.EXTRA_TEMPERATURE, -1);
+        } catch (Throwable ignored) { }
+        try {
+            android.os.StatFs fs = new android.os.StatFs(
+                    getFilesDir().getAbsolutePath());
+            s.diskFreeMb = fs.getAvailableBytes() / (1024 * 1024);
+        } catch (Throwable ignored) { }
+        try {
+            com.phoneserver.app.core.MonitorCore.Sample sample =
+                    MetricsStore.readNow(this);
+            s.cpuMemText = "CPU（本应用占整机）"
+                    + (sample.cpuPct < 0 ? "暂不可用"
+                            : sample.cpuPct + "%")
+                    + "，整机内存占用 "
+                    + (sample.memPct < 0 ? "暂不可用"
+                            : sample.memPct + "%");
+        } catch (Throwable ignored) { }
+        try {
+            com.phoneserver.app.core.SiteStore.Site site =
+                    store.loadSite(AppState.currentSiteId(this));
+            if (site != null) {
+                s.siteRoot = site.filesDir.getAbsolutePath();
+                s.logDir = new java.io.File(site.dataDir,
+                        "php").getAbsolutePath();
+                com.phoneserver.app.core.SiteConfig cfg =
+                        com.phoneserver.app.core.SiteConfig.load(
+                                store.siteDirOf(site));
+                if (cfg != null) s.memoryMb = cfg.phpMemoryMb;
+            }
+        } catch (Throwable ignored) { }
+        StringBuilder sb = new StringBuilder();
+        for (String line : com.phoneserver.app.core.LongRunCore
+                .statusLines(s, System.currentTimeMillis())) {
+            sb.append("· ").append(line).append("\n");
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("长期运行健康检查")
+                .setMessage(sb.toString())
+                .setPositiveButton("知道了", null)
+                .show();
     }
 
     private void openBatterySettings() {
