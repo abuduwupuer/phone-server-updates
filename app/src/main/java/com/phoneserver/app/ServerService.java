@@ -641,8 +641,20 @@ public class ServerService extends Service {
                             (android.app.ActivityManager)
                                     getSystemService(Context.ACTIVITY_SERVICE);
                     long memClass = am != null ? am.getMemoryClass() : 0;
-                    cfg.phpPoolSize = PhpFastCgi.adaptivePoolSize(memClass,
-                            Runtime.getRuntime().availableProcessors());
+                    // v6.9.0 long-run shop profile: 2-3 PHP
+                    // workers only; otherwise adaptive as before.
+                    cfg.phpPoolSize = AppState.safeBoolean(this,
+                            com.phoneserver.app.core.LongRunCore.PREF_MODE,
+                            false)
+                            ? com.phoneserver.app.core.LongRunCore
+                                    .clampWorkers(AppState.safeInt(this,
+                                            com.phoneserver.app.core
+                                                    .LongRunCore.PREF_WORKERS,
+                                            com.phoneserver.app.core
+                                                    .LongRunCore.DEFAULT_WORKERS))
+                            : PhpFastCgi.adaptivePoolSize(memClass,
+                                    Runtime.getRuntime()
+                                            .availableProcessors());
                 }
                 cronSite = site;
                 cronCfg = siteCfg;
@@ -722,6 +734,7 @@ public class ServerService extends Service {
                 try {
                     checkMariaAnomaly();
                     checkQuotaAnomaly();
+                    checkLongRunAnomaly();
                 } catch (Throwable e) {
                     try {
                         AppState.appendLog(this,
@@ -772,6 +785,64 @@ public class ServerService extends Service {
                             + "的页面会打不开。打开 APP 重启服务器"
                             + "再试，记录在监控→监控记录。");
         }
+    }
+
+    // v6.9.0: temperature + disk guard for long-run shops.
+    // >=50C pauses the public tunnel (high load) instead of
+    // hard-killing shop/DB; warn/disk alerts at most hourly.
+    private void checkLongRunAnomaly() {
+        try {
+            android.content.Intent bat = registerReceiver(null,
+                    new android.content.IntentFilter(
+                            android.content.Intent.ACTION_BATTERY_CHANGED));
+            int tenths = bat != null ? bat.getIntExtra(
+                    android.os.BatteryManager.EXTRA_TEMPERATURE, -1) : -1;
+            int level = com.phoneserver.app.core.LongRunCore
+                    .tempLevel(tenths);
+            long now = System.currentTimeMillis();
+            if (level == 2 && tunnelState == TunnelState.ON) {
+                tunnelDesired = false;
+                AppState.setPublicAccess(this, false);
+                stopTunnel("温度过高停高负载");
+                AppState.appendLog(this, "温度过高（"
+                        + com.phoneserver.app.core.LongRunCore
+                                .tempText(tenths)
+                        + "），已暂停外网通道降温；本地商城和数据库继续运行，"
+                        + "凉下来后在 APP 里重新开启外网。");
+                Notify.system(this, "手机温度过高，已暂停外网",
+                        com.phoneserver.app.core.LongRunCore
+                                .tempText(tenths)
+                        + "，已暂停外网通道降温，本地商城未强杀。");
+            } else if (level == 1) {
+                long last = AppState.safeLong(this, "longrunTempWarnAt", 0);
+                if (now - last >= 3600_000L) {
+                    AppState.prefs(this).edit()
+                            .putLong("longrunTempWarnAt", now).apply();
+                    Notify.system(this, "手机温度偏高",
+                            com.phoneserver.app.core.LongRunCore
+                                    .tempText(tenths)
+                                    + "，注意通风，充电时发热更明显。");
+                }
+            }
+            android.os.StatFs fs = new android.os.StatFs(
+                    getFilesDir().getAbsolutePath());
+            long freeMb = fs.getAvailableBytes() / (1024 * 1024);
+            if (com.phoneserver.app.core.LongRunCore
+                    .diskLevel(freeMb) == 2) {
+                long last = AppState.safeLong(this, "longrunDiskWarnAt", 0);
+                if (now - last >= 3600_000L) {
+                    AppState.prefs(this).edit()
+                            .putLong("longrunDiskWarnAt", now).apply();
+                    AppState.appendLog(this, "磁盘空间不足告警：剩余约 "
+                            + freeMb + "MB，备份和上传可能失败。");
+                    Notify.system(this, "手机空间不足",
+                            "剩余约 " + freeMb
+                            + "MB，备份和上传可能失败，请清理旧备份。");
+                }
+            }
+            // Daily DB / weekly full backup tick (long-run mode).
+            BackupManager.maybeDailySnapshot(this);
+        } catch (Throwable ignored) { }
     }
 
     private void checkQuotaAnomaly() {
