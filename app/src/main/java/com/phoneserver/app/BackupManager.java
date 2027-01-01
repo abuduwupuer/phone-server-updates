@@ -195,7 +195,120 @@ public final class BackupManager {
      * real site when the newest snapshot is older than the
      * interval. Never blocks or fails the caller.
      */
+    private static volatile long lastLongRunTickMs = 0;
+
+    /** v6.9.0 long-run: daily DB-only zip + weekly full snapshot.
+        Stored under backups/<siteId>/ (app-private, never served
+        over the public tunnel). Failures notify, never silent. */
+    public static void maybeLongRunBackups(Context ctx) {
+        long now = System.currentTimeMillis();
+        if (now - lastLongRunTickMs < 10 * 60_000L) return;
+        lastLongRunTickMs = now;
+        Context app = ctx.getApplicationContext();
+        if (!SNAPSHOT_BUSY.compareAndSet(false, true)) return;
+        new Thread(() -> {
+            try {
+                SiteStore store = new SiteStore(app.getFilesDir(),
+                        AppState.phpRuntimeAvailable(app),
+                        AppState.javaRuntimeAvailable(app));
+                SiteStore.Site site = store.loadSite(
+                        AppState.currentSiteId(app));
+                if (site == null || "示例站点".equals(site.name)) return;
+                long lastDb = AppState.safeLong(app,
+                        "longrun_last_db_backup", 0);
+                long lastFull = AppState.safeLong(app,
+                        "longrun_last_full_backup", 0);
+                if (com.phoneserver.app.core.LongRunCore
+                        .weeklyFullDue(lastFull, now)) {
+                    createSnapshot(app, store, site, "每周完整备份");
+                    AppState.prefs(app).edit().putLong(
+                            "longrun_last_full_backup", now).apply();
+                }
+                if (com.phoneserver.app.core.LongRunCore
+                        .dailyDbDue(lastDb, now)) {
+                    File out = writeDbOnlyBackup(app, store, site);
+                    AppState.prefs(app).edit().putLong(
+                            "longrun_last_db_backup", now).apply();
+                    AppState.appendLog(app, "每日数据库备份完成："
+                            + out.getName());
+                }
+            } catch (Exception e) {
+                AppState.appendLog(app, ErrorCore.plain(
+                        "长期运行自动备份没成功", e));
+                Notify.system(app, "自动备份没成功",
+                        "每日数据库/每周完整备份这次没做成，"
+                        + "请打开 APP 手动备份一次，原因在监控记录。");
+            } finally {
+                SNAPSHOT_BUSY.set(false);
+            }
+        }, "longrun-backup").start();
+    }
+
+    static File writeDbOnlyBackup(Context ctx, SiteStore store,
+                                  SiteStore.Site site) throws Exception {
+        BackupCore.ExportOptions opt = prepareOptions(ctx, store,
+                site, "每日数据库备份");
+        try {
+            File dir = store.snapshotDir(site.id);
+            dir.mkdirs();
+            String stamp = new java.text.SimpleDateFormat(
+                    "yyyyMMdd-HHmm", java.util.Locale.ROOT)
+                    .format(new java.util.Date());
+            File out = new File(dir, "db-" + stamp + ".zip");
+            File tmp = new File(dir, "db-" + stamp + ".zip.tmp");
+            try (java.util.zip.ZipOutputStream zos =
+                    new java.util.zip.ZipOutputStream(
+                            new FileOutputStream(tmp))) {
+                String note = "VEYR 每日数据库备份\n网站：" + site.name
+                        + "\n类型：" + opt.dbType
+                        + "\n恢复：MariaDB 用 database/mariadb.sql 导入；"
+                        + "SQLite 把文件放回原相对路径。\n";
+                zos.putNextEntry(new java.util.zip.ZipEntry(
+                        "db-backup.txt"));
+                zos.write(note.getBytes(StandardCharsets.UTF_8));
+                zos.closeEntry();
+                for (Map.Entry<String, File> e
+                        : opt.extraFiles.entrySet()) {
+                    addZipFile(zos, e.getKey(), e.getValue());
+                }
+                for (DbCore.DbFile d : liveDatabases(store, site)) {
+                    addZipFile(zos, "sqlite/" + d.relativePath, d.file);
+                }
+            }
+            if (!tmp.renameTo(out)) {
+                Files.copy(tmp.toPath(), out.toPath(),
+                        java.nio.file.StandardCopyOption
+                                .REPLACE_EXISTING);
+                tmp.delete();
+            }
+            // Keep newest 7 daily DB backups.
+            File[] all = dir.listFiles((d, n) ->
+                    n.startsWith("db-") && n.endsWith(".zip"));
+            if (all != null && all.length > 7) {
+                java.util.Arrays.sort(all, (a, b) -> Long.compare(
+                        b.lastModified(), a.lastModified()));
+                for (int i = 7; i < all.length; i++) all[i].delete();
+            }
+            return out;
+        } finally {
+            cleanup(opt);
+        }
+    }
+
+    private static void addZipFile(java.util.zip.ZipOutputStream zos,
+                                   String name, File f) throws Exception {
+        if (f == null || !f.isFile()) return;
+        zos.putNextEntry(new java.util.zip.ZipEntry(name));
+        Files.copy(f.toPath(), zos);
+        zos.closeEntry();
+    }
+
     public static void maybeDailySnapshot(Context ctx) {
+        if (AppState.safeBoolean(ctx,
+                com.phoneserver.app.core.LongRunCore.PREF_MODE, false)) {
+            maybeLongRunBackups(ctx);
+            return;
+        }
         int backupH = AppState.safeInt(ctx,
                 AiButler2Ui.PREF_BACKUP_H, 24);
         if (backupH <= 0) return;
