@@ -719,7 +719,13 @@ public final class CapabilityRunner {
     public static SiteStore.Site ensureMpaySite(Context ctx,
             String[] deployNote) {
         SiteStore.Site existing = findMpaySite(ctx);
-        if (existing != null) return existing;
+        if (existing != null) {
+            // v6.8.2: an existing but never-installed MPay (the
+            // user's own upload) 500'd on "/" because a stale
+            // .env / injected DB_NAME made it look installed.
+            MpayCore.healStaleInstallEnv(existing.filesDir);
+            return existing;
+        }
         try {
             SiteStore store = new SiteStore(ctx.getFilesDir(),
                     AppState.phpRuntimeAvailable(ctx),
@@ -907,7 +913,20 @@ public final class CapabilityRunner {
             cfg.rewriteTemplate = "thinkphp";
             cfg.save(store.siteDirOf(site));
             String mariaNote = "";
-            if (V2Manager.mariaInitialized(ctx)
+            if (!MpayCore.isInstalled(site.filesDir)) {
+                // v6.8.2: existing-but-uninstalled MPay gets the
+                // same treatment as a fresh default deploy:
+                // database created/started now, installer fill
+                // values handed back, "/" redirects to /install
+                // (DB_NAME is withheld from PHP until installed,
+                // see MpayCore.envForPhp). Already-installed
+                // sites and their data are untouched.
+                MpayCore.healStaleInstallEnv(site.filesDir);
+                String dbNote = setupMpayDatabase(ctx, site);
+                mariaNote = "\n还没完成 MPay 安装：打开下面"
+                        + "安装页，照这组信息逐格填，装完就能进后台。"
+                        + (dbNote == null ? "" : "\n" + dbNote);
+            } else if (V2Manager.mariaInitialized(ctx)
                     && !V2Manager.mariaRunning()) {
                 String err = V2Manager.startMaria(ctx);
                 if (err != null) {
