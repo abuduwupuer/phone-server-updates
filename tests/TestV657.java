@@ -13,7 +13,7 @@ public class TestV657 {
     static String read(String p)throws Exception{return new String(Files.readAllBytes(new File(p).toPath()),StandardCharsets.UTF_8);}
     public static void main(String[] a)throws Exception{
         String manifest=read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.3/130",manifest.contains("versionName=\"6.8.4\"")&&manifest.contains("versionCode=\"147\""));
+        check("version 6.6.3/130",manifest.contains("versionName=\"6.8.5\"")&&manifest.contains("versionCode=\"148\""));
 
         // Legacy values migrate to builtin, never a missing binary.
         check("apache -> builtin",EngineConfigCore.sanitizeEngine("apache").equals("builtin"));
