@@ -598,6 +598,7 @@ public class ServerService extends Service {
                             .healStaleInstallEnv(site.filesDir);
                     cfg.phpEnv = com.phoneserver.app.core.MpayCore
                             .envForPhp(cfg.phpEnv, site.filesDir);
+                    cfg.installGateRoot = site.filesDir;
                 }
                 cfg.phpFallback = "PHP".equals(site.type)
                         || new java.io.File(site.filesDir, "index.php").isFile();
