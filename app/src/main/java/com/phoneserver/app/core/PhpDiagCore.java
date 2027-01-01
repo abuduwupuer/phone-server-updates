@@ -92,96 +92,132 @@ public final class PhpDiagCore {
 
 
     /**
-     * v6.8.7: glob() compatibility layer.
-     * Real-device evidence: MPay /install died with
-     * "Call to undefined function think\glob()" inside
-     * vendor/topthink/framework (App.php config scan, Http.php
-     * route scan). Checked: the APP-generated php.ini
-     * disable_functions list does NOT contain glob (PhpCgiCore),
-     * but the bundled Android PHP builds (libphp.so 8.3,
-     * libphp82/74/73) contain no php_glob/GLOB_ONLYDIR symbols --
-     * glob was not compiled in (no HAVE_GLOB on bionic), while
-     * libphp85 does have them. So removing it from a disable list
-     * cannot help; a userland polyfill in the always-on prepend
-     * is the fix. Defined only when the native function is
-     * missing, so PHP 8.5 / host PHP keep the native glob.
-     * Supports *, ?, [..], GLOB_ONLYDIR, GLOB_MARK, GLOB_NOSORT,
-     * GLOB_NOCHECK, GLOB_NOESCAPE, GLOB_BRACE; no match returns
-     * an empty array; missing directories return empty, never
-     * a fatal. Namespace callers (think\glob etc.) fall back to
-     * this global definition.
+     * v6.8.7 glob polyfill; v6.8.8 hotfix: real device still
+     * reported "Call to undefined function think\glob()" with
+     * v6.8.7, so the global-only definition did not take effect
+     * there (stale OPcache file-cache serving the old guard.php
+     * compiled unit and/or namespace fallback not resolving in
+     * that build). Fixes, all in the always-on prepend, before
+     * ThinkPHP App.php runs:
+     * 1) explicit namespace functions think\glob, think\route\glob,
+     *    think\log\driver\glob,
+     *    think\console\command\optimize\glob,
+     *    app\service\payment\plugin\glob,
+     *    app\service\system\install\glob (every glob() call site
+     *    namespace in MPay v1.4.0, checked in the template zip);
+     * 2) implementation __veyr_glob_impl with its own wildcard
+     *    matcher -- no fnmatch dependency (fnmatch is POSIX and
+     *    may also be absent in the Android build, which would
+     *    have made the v6.8.7 polyfill return empty scans);
+     * 3) guard file renamed guard-v688.php (PhpCgiCore) so a
+     *    stale OPcache file-cache entry for guard.php can never
+     *    be served again; pool is recreated on every start.
+     * Native glob (PHP 8.5/host) is used when present: namespace
+     * wrappers delegate to \glob, global glob is only defined
+     * when missing. No MPay/vendor file is modified.
      */
     public static String globPolyfillPhp() {
-        return "if (!function_exists('glob')) {\n"
-            + " foreach (['GLOB_ERR'=>1,'GLOB_MARK'=>2,'GLOB_NOSORT'=>4,"
+        StringBuilder sb = new StringBuilder();
+        sb.append("namespace {\n");
+        sb.append(" if (!defined('GLOB_ONLYDIR')) {\n"
+            + "  foreach (['GLOB_ERR'=>1,'GLOB_MARK'=>2,'GLOB_NOSORT'=>4,"
             + "'GLOB_NOCHECK'=>16,'GLOB_NOESCAPE'=>64,'GLOB_BRACE'=>1024,"
             + "'GLOB_ONLYDIR'=>8192] as $__ps_gk => $__ps_gv) {"
             + " if (!defined($__ps_gk)) define($__ps_gk, $__ps_gv); }\n"
-            + " unset($__ps_gk, $__ps_gv);\n"
-            + " function glob($pattern, $flags = 0) {\n"
-            + "  $flags = (int)$flags; $pattern = (string)$pattern;\n"
-            + "  if ($pattern === '') return ($flags & 16) ? [''] : [];\n"
-            + "  if (($flags & 1024) && preg_match('/\\\\{([^{}]*,[^{}]*)\\\\}/', $pattern, $m, PREG_OFFSET_CAPTURE)) {\n"
-            + "   $out = [];\n"
-            + "   foreach (explode(',', $m[1][0]) as $alt) {\n"
-            + "    $sub = substr($pattern, 0, $m[0][1]) . $alt"
-            + " . substr($pattern, $m[0][1] + strlen($m[0][0]));\n"
-            + "    foreach (glob($sub, $flags & ~1024) as $hit) $out[] = $hit;\n"
+            + "  unset($__ps_gk, $__ps_gv);\n }\n");
+        sb.append(" if (!function_exists('__veyr_glob_match')) {\n"
+            + "  function __veyr_glob_match($pat, $name, $noesc) {\n"
+            + "   $re = ''; $len = strlen($pat);\n"
+            + "   for ($i = 0; $i < $len; $i++) {\n"
+            + "    $c = $pat[$i];\n"
+            + "    if ($c === '*' ) { $re .= '[^/]*'; continue; }\n"
+            + "    if ($c === '?') { $re .= '[^/]'; continue; }\n"
+            + "    if ($c === '\\\\' && !$noesc && $i + 1 < $len) { $re .= preg_quote($pat[++$i], '#'); continue; }\n"
+            + "    if ($c === '[') {\n"
+            + "     $j = $i + 1; if ($j < $len && ($pat[$j] === '!' || $pat[$j] === '^')) $j++;\n"
+            + "     if ($j < $len && $pat[$j] === ']') $j++;\n"
+            + "     while ($j < $len && $pat[$j] !== ']') $j++;\n"
+            + "     if ($j < $len) { $cls = substr($pat, $i + 1, $j - $i - 1);\n"
+            + "      if ($cls !== '' && $cls[0] === '!') $cls = '^' . substr($cls, 1);\n"
+            + "      $re .= '[' . str_replace('\\\\', '\\\\\\\\', $cls) . ']'; $i = $j; continue; }\n"
+            + "    }\n"
+            + "    $re .= preg_quote($c, '#');\n"
             + "   }\n"
+            + "   return (bool)preg_match('#^' . $re . '$#D', $name);\n"
+            + "  }\n }\n");
+        sb.append(" if (!function_exists('__veyr_glob_impl')) {\n"
+            + "  function __veyr_glob_impl($pattern, $flags = 0) {\n"
+            + "   $flags = (int)$flags; $pattern = (string)$pattern;\n"
+            + "   if ($pattern === '') return ($flags & 16) ? [''] : [];\n"
+            + "   if (($flags & 1024) && preg_match('/\\\\{([^{}]*,[^{}]*)\\\\}/', $pattern, $m, PREG_OFFSET_CAPTURE)) {\n"
+            + "    $out = [];\n"
+            + "    foreach (explode(',', $m[1][0]) as $alt) {\n"
+            + "     $sub = substr($pattern, 0, $m[0][1]) . $alt . substr($pattern, $m[0][1] + strlen($m[0][0]));\n"
+            + "     foreach (__veyr_glob_impl($sub, $flags & ~1024) as $hit) $out[] = $hit;\n"
+            + "    }\n"
+            + "    if (!($flags & 4)) sort($out, SORT_STRING);\n"
+            + "    return $out;\n"
+            + "   }\n"
+            + "   $abs = ($pattern[0] === '/');\n"
+            + "   $parts = explode('/', $pattern);\n"
+            + "   $dirs = [$abs ? '' : '.']; $last = count($parts) - 1;\n"
+            + "   foreach ($parts as $i => $part) {\n"
+            + "    if ($i === 0 && $abs) continue;\n"
+            + "    if ($part === '') { if ($i !== $last) continue; else break; }\n"
+            + "    $wild = (bool)preg_match('/(?<!\\\\\\\\)[*?[]/', $part);\n"
+            + "    $next = [];\n"
+            + "    foreach ($dirs as $dir) {\n"
+            + "     if (!$wild) {\n"
+            + "      $lit = ($flags & 64) ? $part : stripcslashes($part);\n"
+            + "      $cand = ($dir === '' ? '/' : $dir . '/') . $lit;\n"
+            + "      if (file_exists($cand) || is_link($cand)) $next[] = $cand;\n"
+            + "      continue;\n"
+            + "     }\n"
+            + "     $scan = ($dir === '' ? '/' : $dir);\n"
+            + "     $names = null;\n"
+            + "     try { $names = scandir($scan); } catch (Throwable $e) { $names = false; }\n"
+            + "     if ($names === false || $names === null) continue;\n"
+            + "     foreach ($names as $name) {\n"
+            + "      if ($name === '.' || $name === '..') continue;\n"
+            + "      if ($name[0] === '.' && $part[0] !== '.') continue;\n"
+            + "      if (__veyr_glob_match($part, $name, (bool)($flags & 64)))"
+            + " $next[] = ($dir === '' ? '/' : $dir . '/') . $name;\n"
+            + "     }\n"
+            + "    }\n"
+            + "    $dirs = $next; if (!$dirs) break;\n"
+            + "   }\n"
+            + "   $out = [];\n"
+            + "   foreach ($dirs as $hit) {\n"
+            + "    if (($flags & 8192) && !is_dir($hit)) continue;\n"
+            + "    if (!$abs && strpos($hit, './') === 0 && strpos($pattern, './') !== 0) $hit = substr($hit, 2);\n"
+            + "    if (($flags & 2) && is_dir($hit) && substr($hit, -1) !== '/') $hit .= '/';\n"
+            + "    $out[] = $hit;\n"
+            + "   }\n"
+            + "   if (!$out && ($flags & 16)) return [$pattern];\n"
             + "   if (!($flags & 4)) sort($out, SORT_STRING);\n"
             + "   return $out;\n"
-            + "  }\n"
-            + "  $abs = ($pattern[0] === '/');\n"
-            + "  $parts = explode('/', $pattern);\n"
-            + "  $dirs = [$abs ? '' : '.'];\n"
-            + "  $last = count($parts) - 1;\n"
-            + "  foreach ($parts as $i => $part) {\n"
-            + "   if ($i === 0 && $abs) continue;\n"
-            + "   if ($part === '' ) { if ($i !== $last) continue; else break; }\n"
-            + "   $wild = (bool)preg_match('/(?<!\\\\\\\\)[*?[]/', $part);\n"
-            + "   $next = [];\n"
-            + "   foreach ($dirs as $dir) {\n"
-            + "    if (!$wild) {\n"
-            + "     $lit = ($flags & 64) ? $part : stripcslashes($part);\n"
-            + "     $cand = ($dir === '' ? '/' : $dir . '/') . $lit;\n"
-            + "     if (file_exists($cand) || is_link($cand)) $next[] = $cand;\n"
-            + "     continue;\n"
-            + "    }\n"
-            + "    $scan = ($dir === '' ? '/' : $dir);\n"
-            + "    $names = @scandir($scan);\n"
-            + "    if ($names === false) continue;\n"
-            + "    foreach ($names as $name) {\n"
-            + "     if ($name === '.' || $name === '..') continue;\n"
-            + "     if ($name[0] === '.' && $part[0] !== '.') continue;\n"
-            + "     $ok = function_exists('fnmatch')"
-            + " ? fnmatch($part, $name, ($flags & 64) ? 2 : 0)"
-            + " : false;\n"
-            + "     if ($ok) $next[] = ($dir === '' ? '/' : $dir . '/') . $name;\n"
-            + "    }\n"
-            + "   }\n"
-            + "   $dirs = $next;\n"
-            + "   if (!$dirs) break;\n"
-            + "  }\n"
-            + "  $out = [];\n"
-            + "  foreach ($dirs as $hit) {\n"
-            + "   if (($flags & 8192) && !is_dir($hit)) continue;\n"
-            + "   if (!$abs && strpos($hit, './') === 0"
-            + " && strpos($pattern, './') !== 0) $hit = substr($hit, 2);\n"
-            + "   if (($flags & 2) && is_dir($hit)"
-            + " && substr($hit, -1) !== '/') $hit .= '/';\n"
-            + "   $out[] = $hit;\n"
-            + "  }\n"
-            + "  if (!$out && ($flags & 16)) return [$pattern];\n"
-            + "  if (!($flags & 4)) sort($out, SORT_STRING);\n"
-            + "  return $out;\n"
-            + " }\n"
-            + "}\n";
+            + "  }\n }\n");
+        sb.append(" if (!function_exists('glob')) {\n"
+            + "  function glob($pattern, $flags = 0) {"
+            + " return __veyr_glob_impl($pattern, $flags); }\n }\n");
+        sb.append("}\n");
+        String[] ns = {"think", "think\\route", "think\\log\\driver",
+            "think\\console\\command\\optimize",
+            "app\\service\\payment\\plugin",
+            "app\\service\\system\\install"};
+        for (String n : ns) {
+            sb.append("namespace ").append(n).append(" {\n")
+              .append(" if (!function_exists('").append(n).append("\\\\glob')) {\n")
+              .append("  function glob($pattern, $flags = 0) {"
+                      + " return \\glob($pattern, $flags); }\n }\n}\n");
+        }
+        return sb.toString();
     }
 
     public static String prependPhp(String poolToken, File dataDir,
                                     String siteRoot) {
         StringBuilder sb = new StringBuilder();
-        sb.append("<?php\n// Generated by VEYR: pool guard + v6.8.5 diag.\n");
+        sb.append("<?php\n// Generated by VEYR v6.8.8: pool guard + glob compat + diag.\nnamespace {\n");
         if (poolToken != null && !poolToken.isEmpty()) {
             sb.append("$__ps_t = $_SERVER['PHONE_SERVER_TOKEN'] ?? '';\n")
               .append("if (!is_string($__ps_t) || !hash_equals('")
@@ -190,7 +226,9 @@ public final class PhpDiagCore {
                       + " echo 'Forbidden'; exit; }\n")
               .append("unset($__ps_t);\n");
         }
+        sb.append("}\n");
         sb.append(globPolyfillPhp());
+        sb.append("namespace {\n");
         String log = diagLog(dataDir).getAbsolutePath();
         String alt = siteRoot == null ? ""
                 : new File(siteRoot, "runtime/mpay-diagnostic.log")
@@ -280,6 +318,19 @@ public final class PhpDiagCore {
                 + "  if (!isset($__ps_seen['ctl']) && preg_match('#(^|\\\\\\\\)controller\\\\\\\\#', $l)) { $__ps_seen['ctl'] = 1; $__ps_write('BOOT_09 controller-loading ' . $cls); }\n"
                 + " }, true, true); } catch (Throwable $e) { }\n");
         sb.append(" $__ps_boot('BOOT_02 diag-initialized req=' . $__ps_req);\n");
+        sb.append(" try { $__ps_cg = function_exists('think\\glob');"
+                + " $__ps_write('COMPAT_GLOB_FILE_LOADED v688 guard-v688.php');"
+                + " $__ps_write('COMPAT_GLOB_FUNCTION_EXISTS think=' . ($__ps_cg ? '1' : '0')"
+                + " . ' global=' . (function_exists('glob') ? '1' : '0')"
+                + " . ' think_route=' . (function_exists('think\\route\\glob') ? '1' : '0'));"
+                + " $__ps_root2 = " + "''" + ";"
+                + " $__ps_cfg = $__ps_cg && $__ps_runtime !== '' ? \\think\\glob(dirname($__ps_runtime) . '/config/*.php') : [];"
+                + " $__ps_rte = $__ps_cg && $__ps_runtime !== '' ? \\think\\glob(dirname($__ps_runtime) . '/route/*.php') : [];"
+                + " $__ps_write('COMPAT_GLOB_TEST_PASSED config_scan=' . (is_array($__ps_cfg) ? count($__ps_cfg) : -1)"
+                + " . ' route_scan=' . (is_array($__ps_rte) ? count($__ps_rte) : -1));"
+                + " $__ps_write('COMPAT_GLOB_DIRECTORY_SCAN_PASSED config=' . (is_array($__ps_cfg) && count($__ps_cfg) > 0 ? '1' : '0')"
+                + " . ' route=' . (is_array($__ps_rte) && count($__ps_rte) > 0 ? '1' : '0'));"
+                + " } catch (Throwable $e) { $__ps_write('COMPAT_GLOB_FAILED ' . $__ps_clean($e->getMessage())); }\n");
         sb.append(" register_shutdown_function(static function () use ($__ps_write, $__ps_clean, $__ps_boot, $__ps_req) {\n"
                 + "  $err = error_get_last();\n"
                 + "  $fatal = $err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true);\n"
@@ -309,7 +360,7 @@ public final class PhpDiagCore {
                 + "  $__ps_boot('BOOT_LAST ' . $last . ' status=' . http_response_code()"
                 + " . ($fatal ? ' FATAL ' . $__ps_clean($err['message']) . ' at ' . $err['file'] . ':' . $err['line'] : ''));\n"
                 + " });\n");
-        sb.append("}\nunset($__ps_diag_on);\n");
+        sb.append("}\nunset($__ps_diag_on);\n}\n");
         return sb.toString();
     }
 
@@ -354,6 +405,8 @@ public final class PhpDiagCore {
                 + "  echo 'glob_exists=' . (function_exists('glob') ? '1' : '0') . \"\\n\";\n"
                 + "  echo 'glob_user_defined=' . (function_exists('glob') && (new ReflectionFunction('glob'))->isUserDefined() ? '1' : '0') . \"\\n\";\n"
                 + "  echo 'glob_onlydir_const=' . (defined('GLOB_ONLYDIR') ? GLOB_ONLYDIR : 'undef') . \"\\n\";\n"
+                + "  echo 'think_glob_exists=' . (function_exists('think\\glob') ? '1' : '0') . \"\\n\";\n"
+                + "  echo 'compat_glob_file_loaded=v688' . \"\\n\";\n"
                 + "  echo 'glob_selftest=' . (function_exists('glob') ? count(glob($__ps_runtime . '/*')) : -1) . \"\\n\";\n"
                 + "  echo 'session_save_path=' . ini_get('session.save_path') . \"\\n\";\n"
                 + "  echo 'upload_tmp_dir=' . ini_get('upload_tmp_dir') . \"\\n\";\n"
