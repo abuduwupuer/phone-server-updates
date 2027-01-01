@@ -602,6 +602,9 @@ public class ServerService extends Service {
                 V2Manager.applyMailAndDb(this, phpOpt);
                 if (com.phoneserver.app.core.MpayCore
                         .looksLikeMpay(site.filesDir, site.name)) {
+                    // v6.8.6: same critical-file repair as the
+                    // MPay-tab path when MPay is the main site.
+                    CapabilityRunner.repairMpaySite(this, site);
                     phpOpt.diagnosticSiteRoot =
                             site.filesDir.getAbsolutePath();
                     if (!com.phoneserver.app.core.MpayCore
