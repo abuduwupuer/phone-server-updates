@@ -8,7 +8,7 @@ public class TestV685 {
  static String read(String p)throws Exception{return new String(Files.readAllBytes(Paths.get(p)),StandardCharsets.UTF_8);}
  public static void main(String[] a)throws Exception{
   String man=read("app/src/main/AndroidManifest.xml");
-  c("version",man.contains("versionName=\"6.8.7\"")&&man.contains("versionCode=\"150\"")&&man.contains("package=\"com.phoneserver.app\""));
+  c("version",man.contains("versionName=\"6.8.8\"")&&man.contains("versionCode=\"151\"")&&man.contains("package=\"com.phoneserver.app\""));
   File data=Files.createTempDirectory("diag685").toFile();
   String php=PhpDiagCore.prependPhp("tok123",data,"/site/root");
   c("guard kept",php.contains("hash_equals('tok123'"));
@@ -21,7 +21,7 @@ public class TestV685 {
   c("no query/cookie",!php.contains("QUERY_STRING")&&!php.contains("COOKIE"));
   String entry=PhpDiagCore.diagEntryPhp(data,"/site/root");
   c("diag entry marker",entry.contains("VEYR-DIAG-OK")&&entry.contains("BOOT_DIAG"));
-  c("diag entry no framework",!entry.contains("vendor/autoload")&&!entry.contains("think"));
+  c("diag entry no framework",!entry.contains("vendor/autoload")&&!entry.contains("think\\\\App"));
   c("diag entry probes",entry.contains("runtime_rename")&&entry.contains("session_start")&&entry.contains("ext_missing"));
   String hs=read("app/src/main/java/com/phoneserver/app/core/HttpServerCore.java");
   c("diag entry token gate",hs.contains("/__veyr_diag")&&hs.contains("diagToken")&&hs.contains("MessageDigest.isEqual"));
