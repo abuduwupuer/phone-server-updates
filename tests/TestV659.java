@@ -15,7 +15,7 @@ public class TestV659 {
     static String read(String p)throws Exception{return new String(Files.readAllBytes(new File(p).toPath()),StandardCharsets.UTF_8);}
     public static void main(String[] a)throws Exception{
         String manifest=read("app/src/main/AndroidManifest.xml");
-        check("version 6.6.3/130",manifest.contains("versionName=\"6.8.2\"")&&manifest.contains("versionCode=\"145\""));
+        check("version 6.6.3/130",manifest.contains("versionName=\"6.8.3\"")&&manifest.contains("versionCode=\"146\""));
 
         // Only the real form request counts as logout.
         check("post logout",WebAdminCore.isLogoutRequest("POST","/logout"));
