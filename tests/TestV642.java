@@ -18,8 +18,8 @@ public class TestV642 {
         String manifest = Files.readString(Path.of(
                 "app/src/main/AndroidManifest.xml"), StandardCharsets.UTF_8);
         check("version 6.6.3/130",
-                manifest.contains("android:versionName=\"6.8.1\"")
-                && manifest.contains("android:versionCode=\"144\""));
+                manifest.contains("android:versionName=\"6.8.2\"")
+                && manifest.contains("android:versionCode=\"145\""));
 
         TunnelCore.Provider quic = TunnelCore.providerById("cloudflare-quic");
         check("cloudflare-quic no screen", quic != null && !quic.visitorScreen
