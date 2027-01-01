@@ -1,17 +1,17 @@
 {
-  "versionCode": 150,
-  "versionName": "6.8.7",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.7/phone-server-debug.apk",
+  "versionCode": 151,
+  "versionName": "6.8.8",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.8/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.7/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.7/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.7/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.7/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.7/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.7/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.8/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.8/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.8/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.8/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.8/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.8/phone-server-debug.apk"
   ],
-  "sha256": "c63e094ef011122bb6e86969fade5face93d7b04558089cbdfc27fc983673968",
+  "sha256": "6dc186931007af047eebe72f6554cd63e2ab999b4d942aa991e76d9866e8e804",
   "size": 138699277,
-  "notes": "MPay think\\glob()未定义修复：安卓PHP构建缺glob，guard兼容层补齐，安装页应能打开。覆盖安装不要卸载。",
+  "notes": "glob兼容层真机未生效热修复：显式think glob命名空间函数、guard改名绕旧OPcache、COMPAT验证标记。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
