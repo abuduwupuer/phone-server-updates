@@ -232,6 +232,14 @@ public final class V2Manager {
             }
             extractMariaShare(ctx);
             int poolMb = AppState.safeInt(ctx, "mariaPoolMb", 64);
+            // v6.9.0 long-run: conservative DB cache cap.
+            if (AppState.safeBoolean(ctx,
+                    com.phoneserver.app.core.LongRunCore.PREF_MODE,
+                    false)) {
+                poolMb = Math.min(poolMb,
+                        com.phoneserver.app.core.LongRunCore
+                                .DB_BUFFER_POOL_MB);
+            }
             File cnf = new File(base, "my.cnf");
             writeFile(cnf, MariaDbCore.myCnf(base, MariaDbCore.DEFAULT_PORT, poolMb));
 
