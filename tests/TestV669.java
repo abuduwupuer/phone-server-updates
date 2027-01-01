@@ -25,7 +25,7 @@ public class TestV669 {
   check("ui uses guidance not removed text", ui.contains("PAYMENT_GUIDANCE_TEXT")&&!ui.contains("PAYMENT_REMOVED_TEXT"));
   check("ui shows scope and unknown branch", ui.contains("SCOPE_TEXT")&&ui.contains("UNKNOWN_TOPIC_TEXT"));
   String manifest=read("app/src/main/AndroidManifest.xml");
-  check("version 6.7.0/137",manifest.contains("versionName=\"6.8.2\"")&&manifest.contains("versionCode=\"145\""));
+  check("version 6.7.0/137",manifest.contains("versionName=\"6.8.3\"")&&manifest.contains("versionCode=\"146\""));
   System.out.println("TestV669: "+passed+" passed, "+failed+" failed");
   if(failed>0)System.exit(1);
  }
