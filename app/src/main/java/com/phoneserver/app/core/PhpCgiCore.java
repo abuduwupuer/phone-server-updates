@@ -41,6 +41,13 @@ public final class PhpCgiCore {
         public boolean timedOut = false;
         public boolean truncated = false;
         public int exitCode = 0;
+        /** v6.8.6: where the HTTP status came from, so a 500 can
+            be classified instead of guessed: php-status-header
+            (PHP/ThinkPHP actively sent Status:), location-302,
+            default-200 (no Status header), empty-exit-502. */
+        public String statusSource = "default-200";
+        /** Header names PHP actually sent (no values/secrets). */
+        public final List<String> rawHeaderNames = new ArrayList<>();
     }
 
     private PhpCgiCore() { }
@@ -203,7 +210,12 @@ public final class PhpCgiCore {
         if (headerEnd < 0) {
             // No header block: treat whole output as body (broken script).
             r.body = raw;
-            if (raw.length == 0 && r.exitCode != 0) r.status = 502;
+            r.statusSource = raw.length == 0
+                    ? "empty-no-headers" : "no-headers-body";
+            if (raw.length == 0 && r.exitCode != 0) {
+                r.status = 502;
+                r.statusSource = "empty-exit-502";
+            }
             return;
         }
         String head = new String(raw, 0, headerEnd, StandardCharsets.UTF_8);
@@ -214,7 +226,9 @@ public final class PhpCgiCore {
             if (colon <= 0) continue;
             String name = line.substring(0, colon).trim();
             String value = line.substring(colon + 1).trim();
+            r.rawHeaderNames.add(name);
             if (name.equalsIgnoreCase("Status")) {
+                r.statusSource = "php-status-header";
                 hasStatus = true;
                 try {
                     int st = Integer.parseInt(value.split(" ")[0]);
@@ -227,7 +241,10 @@ public final class PhpCgiCore {
                 r.headers.add(new String[]{name, value});
             }
         }
-        if (hasLocation && !hasStatus) r.status = 302;
+        if (hasLocation && !hasStatus) {
+            r.status = 302;
+            r.statusSource = "location-302";
+        }
         int bodyStart = headerEnd + sepLen;
         r.body = new byte[raw.length - bodyStart];
         System.arraycopy(raw, bodyStart, r.body, 0, r.body.length);
