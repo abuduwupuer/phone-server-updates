@@ -1,17 +1,17 @@
 {
-  "versionCode": 146,
-  "versionName": "6.8.3",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.3/phone-server-debug.apk",
+  "versionCode": 147,
+  "versionName": "6.8.4",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.4/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.3/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.3/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.3/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.3/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.3/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.3/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.4/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.4/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.4/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.4/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.4/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.4/phone-server-debug.apk"
   ],
-  "sha256": "d932de6aa38edb9ebd13e3245a4b886b02d2c17698d094bbe91c009c4f0c983f",
+  "sha256": "e3b27ce001779ba428825fdd49a109177638a2f0d042d509cbf7c91bdd947a68",
   "size": 138691085,
-  "notes": "修 MPay 真机仍空 500：未装完 APP 直接跳安装页，runtime 目录真写探活重建，清旧缓存。覆盖安装，不要卸载。",
+  "notes": "MPay 安装页空 500 深度诊断：独立诊断日志捕获真实错误，主站/独立站都钉 PHP 8.3，清旧 OPcache 缓存。覆盖安装，不要卸载。",
   "minVersionCode": 40
 }
