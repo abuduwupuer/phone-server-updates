@@ -5,7 +5,7 @@ public class TestV620{
  static void check(String n,boolean ok){System.out.println((ok?"PASS ":"FAIL ")+n);if(!ok)fail++;}
  public static void main(String[] a)throws Exception{
   String m=Files.readString(Path.of("app/src/main/AndroidManifest.xml"));
-  check("version 6.6.3/130",m.contains("versionName=\"6.8.8\"")&&m.contains("versionCode=\"151\""));
+  check("version 6.6.3/130",m.contains("versionName=\"6.9.0\"")&&m.contains("versionCode=\"152\""));
   check("net fast",HoloCore.Engine.netTargetFor(true,200)>1.3);
   check("net normal",HoloCore.Engine.netTargetFor(true,600)==1.0);
   check("net slow",HoloCore.Engine.netTargetFor(true,3000)<0.5);
