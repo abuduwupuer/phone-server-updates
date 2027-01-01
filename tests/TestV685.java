@@ -8,12 +8,12 @@ public class TestV685 {
  static String read(String p)throws Exception{return new String(Files.readAllBytes(Paths.get(p)),StandardCharsets.UTF_8);}
  public static void main(String[] a)throws Exception{
   String man=read("app/src/main/AndroidManifest.xml");
-  c("version",man.contains("versionName=\"6.8.5\"")&&man.contains("versionCode=\"148\"")&&man.contains("package=\"com.phoneserver.app\""));
+  c("version",man.contains("versionName=\"6.8.6\"")&&man.contains("versionCode=\"149\"")&&man.contains("package=\"com.phoneserver.app\""));
   File data=Files.createTempDirectory("diag685").toFile();
   String php=PhpDiagCore.prependPhp("tok123",data,"/site/root");
   c("guard kept",php.contains("hash_equals('tok123'"));
   c("diag switch server var",php.contains("$_SERVER['PHONE_SERVER_DIAG']"));
-  c("boot01 proof",php.contains("BOOT_01 php-request-entered"));
+  c("boot01 proof",php.contains("BOOT_01 REQUEST_START"));
   c("boot02",php.contains("BOOT_02 diag-initialized"));
   c("boot stages infer",php.contains("BOOT_03")&&php.contains("BOOT_10")&&php.contains("BOOT_LAST"));
   c("env snapshot full",php.contains("php_ini_loaded_file")&&php.contains("extension_dir")&&php.contains("SCRIPT_FILENAME")&&php.contains("runtime_perms")&&php.contains("missing_ext"));
