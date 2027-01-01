@@ -9,7 +9,7 @@ public class TestV686 {
  static String read(String p)throws Exception{return new String(Files.readAllBytes(Paths.get(p)),StandardCharsets.UTF_8);}
  public static void main(String[] a)throws Exception{
   String man=read("app/src/main/AndroidManifest.xml");
-  c("version",man.contains("versionName=\"6.8.8\"")&&man.contains("versionCode=\"151\"")&&man.contains("package=\"com.phoneserver.app\""));
+  c("version",man.contains("versionName=\"6.9.0\"")&&man.contains("versionCode=\"152\"")&&man.contains("package=\"com.phoneserver.app\""));
   // status source classification via parseCgiOutput through FastCGI-free path:
   // use reflection-free check on source + Result defaults
   PhpCgiCore.Result r=new PhpCgiCore.Result();
