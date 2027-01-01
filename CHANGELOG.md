@@ -1,3 +1,7 @@
+## v6.8.5
+
+- MPay 真机 500 紧急诊断：修 v6.8.4 诊断开关在 FastCGI 下读不到（getenv→$_SERVER）；BOOT_01..10 阶段标记+last-boot；独立诊断入口 /__veyr_diag（临时令牌、公网默认禁、不依赖 ThinkPHP）+启动本机自测诊断入口与 /install；500 页带 Java 侧实证（引擎/PHP/guard/诊断日志/last_boot/自测）。不删数据、不重装 MPay。
+
 ## v6.8.4
 
 - MPay 安装页空 500 深度诊断：独立诊断 prepend 在框架前注册错误/致命捕获，日志写 APP 私有 diagnostics/mpay（备用 runtime/ 与 stderr），未装完自动开、装完自动关，不记密码/Cookie/查询串；主站与 MPay 独立站启动都钉 PHP 8.3+ThinkPHP 伪静态，未装完清 OPcache 文件缓存；500 诊断页带独立诊断日志尾部。
