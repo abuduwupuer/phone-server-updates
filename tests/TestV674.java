@@ -135,8 +135,8 @@ public class TestV674 {
       && notify.contains("R.mipmap.ic_launcher")
       && notify.contains(".setColor(0xFF335C7D)"));
 
-  check("version 6.8.0/142", manifest.contains("versionName=\"6.8.8\"")
-      && manifest.contains("versionCode=\"151\""));
+  check("version 6.8.0/142", manifest.contains("versionName=\"6.9.0\"")
+      && manifest.contains("versionCode=\"152\""));
   System.out.println("TestV674: " + passed + " passed, " + failed + " failed");
   if (failed > 0) System.exit(1);
  }
