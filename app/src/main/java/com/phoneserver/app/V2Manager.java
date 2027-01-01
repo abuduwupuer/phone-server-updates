@@ -1110,6 +1110,15 @@ public final class V2Manager {
             cfg.phpIni = ini;
             cfg.phpEnv = DbCore.parseEnv(SecureStore.get(ctx,
                     SecureStore.siteEnvKey(site.id)));
+            // v6.8.2: uninstalled MPay must reach /install, not
+            // 500 -- withhold DB_NAME until install.lock exists.
+            if (com.phoneserver.app.core.MpayCore
+                    .looksLikeMpay(site.filesDir, site.name)) {
+                com.phoneserver.app.core.MpayCore
+                        .healStaleInstallEnv(site.filesDir);
+                cfg.phpEnv = com.phoneserver.app.core.MpayCore
+                        .envForPhp(cfg.phpEnv, site.filesDir);
+            }
             cfg.phpFallback = "PHP".equals(site.type)
                     || new File(site.filesDir, "index.php").isFile();
             cfg.phpPoolSize = siteCfg.phpPool ? 2 : 0;
