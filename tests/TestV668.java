@@ -22,7 +22,7 @@ public class TestV668 {
   check("zh unchanged","知道了".equals(I18nCore.t("知道了")));
   check("unknown never blank", I18nCore.t("不存在的词xyz").length()>0);
   String manifest=read("app/src/main/AndroidManifest.xml");
-  check("version 6.6.8/136",manifest.contains("versionName=\"6.8.4\"")&&manifest.contains("versionCode=\"147\""));
+  check("version 6.6.8/136",manifest.contains("versionName=\"6.8.5\"")&&manifest.contains("versionCode=\"148\""));
   String main=read("app/src/main/java/com/phoneserver/app/MainActivity.java");
   check("language page shows coverage note", main.contains("I18nCore.coverageNote()"));
   String notify=read("app/src/main/java/com/phoneserver/app/Notify.java");
