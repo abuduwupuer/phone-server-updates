@@ -15,6 +15,6 @@ public static void main(String[]a)throws Exception{
  c("choice dialog",main.contains("1 用户自行配置")&&main.contains("2 系统全自动适配")&&main.contains("源码查完了"));
  c("manual no db",main.contains("if (auto && plan.needsMysql"));
  String man=new String(Files.readAllBytes(Paths.get("app/src/main/AndroidManifest.xml")),"UTF-8");
- c("version",man.contains("versionName=\"6.8.8\"")&&man.contains("versionCode=\"151\""));
+ c("version",man.contains("versionName=\"6.9.0\"")&&man.contains("versionCode=\"152\""));
  if(f>0)System.exit(1);System.out.println("TestV680 OK");
 }}
