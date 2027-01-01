@@ -28,6 +28,6 @@ public static void main(String[]a)throws Exception{
  String core=read("app/src/main/java/com/phoneserver/app/core/MpayCore.java");
  c("next step no upload",core.contains("不用再上传源码")&&!core.contains("回工作台上传你的 MPay"));
  String man=read("app/src/main/AndroidManifest.xml");
- c("version",man.contains("versionName=\"6.8.5\"")&&man.contains("versionCode=\"148\""));
+ c("version",man.contains("versionName=\"6.8.6\"")&&man.contains("versionCode=\"149\""));
  if(f>0)System.exit(1);System.out.println("TestV681 OK");
 }}
