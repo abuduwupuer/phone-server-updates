@@ -1,17 +1,17 @@
 {
-  "versionCode": 148,
-  "versionName": "6.8.5",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.5/phone-server-debug.apk",
+  "versionCode": 149,
+  "versionName": "6.8.6",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.6/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.5/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.5/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.5/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.5/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.5/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.5/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.6/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.6/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.6/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.6/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.6/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.6/phone-server-debug.apk"
   ],
-  "sha256": "0331e901599bfaea2a776f0b54a6fb021ee71706bd52112831e3caf54f27bb69",
-  "size": 138695181,
-  "notes": "MPay真机500紧急诊断：BOOT阶段标记、独立诊断入口本机自测、500页带Java侧实证。覆盖安装，不要卸载。",
+  "sha256": "09e71849179626ded321514a8e2cb7a748e0a7cb95451f189ccffc9e302b0cbb",
+  "size": 138699277,
+  "notes": "MPay安装页500定位修复：关键文件完整性修复、状态码来源分类、四级自测。覆盖安装不要卸载。",
   "minVersionCode": 40
 }
