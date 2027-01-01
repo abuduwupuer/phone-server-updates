@@ -209,6 +209,86 @@ public final class MpayCore {
                 && new File(siteFilesDir, "public/index.php").isFile();
     }
 
+    /** MPay finished its web installer (runtime/install.lock). */
+    public static boolean isInstalled(File siteFilesDir) {
+        return siteFilesDir != null && new File(siteFilesDir,
+                "runtime/install.lock").isFile();
+    }
+
+    public static boolean installPending(File siteFilesDir) {
+        return siteFilesDir != null && new File(siteFilesDir,
+                "runtime/install-pending.json").isFile();
+    }
+
+    /**
+     * v6.8.2 root cause of the MPay 500: the APP auto-created the
+     * database and injected DB_NAME/DB_USER/DB_PASS into PHP.
+     * MPay's needsSetup() only redirects "/" to /install when the
+     * configured database name is EMPTY (or an install is pending);
+     * with DB_NAME injected before the installer ever ran it
+     * assumed MPay was installed, queried tables that do not exist
+     * yet, and answered an empty 500. So until install.lock exists,
+     * withhold the database name/user/password from PHP (host/port
+     * stay, they only prefill the installer). The installer writes
+     * its own .env when it finishes, and after install.lock exists
+     * the full env is injected again. Returns a copy; input intact.
+     */
+    public static Map<String, String> envForPhp(
+            Map<String, String> env, File siteFilesDir) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (env != null) out.putAll(env);
+        if (!isInstalled(siteFilesDir)) {
+            out.remove("DB_NAME");
+            out.remove("DB_USER");
+            out.remove("DB_PASS");
+            out.remove("DATABASE_URL");
+        }
+        return out;
+    }
+
+    /**
+     * Same trap via a leftover .env: if a previous attempt wrote
+     * DB_NAME into the site .env but the installer never finished
+     * (no install.lock, no pending progress), ThinkPHP loads that
+     * .env and "/" 500s instead of redirecting to /install. Move
+     * such a stale .env aside (kept as .env.before-install.bak,
+     * never deleted) so the installer can run. A pending install
+     * keeps its .env: needsSetup() already redirects then, and the
+     * installer needs the saved target to resume.
+     * Returns true when a stale .env was moved aside.
+     */
+    public static boolean healStaleInstallEnv(File siteFilesDir) {
+        try {
+            if (siteFilesDir == null || isInstalled(siteFilesDir)
+                    || installPending(siteFilesDir)) return false;
+            File env = new File(siteFilesDir, ".env");
+            if (!env.isFile() || env.length() > 65536) return false;
+            String text = new String(java.nio.file.Files
+                    .readAllBytes(env.toPath()),
+                    StandardCharsets.UTF_8);
+            boolean hasDb = false;
+            for (String line : text.split("\n")) {
+                String s = line.trim();
+                if (s.startsWith("DB_NAME")
+                        && s.contains("=")
+                        && !s.substring(s.indexOf('=') + 1)
+                                .trim().isEmpty()) {
+                    hasDb = true;
+                    break;
+                }
+            }
+            if (!hasDb) return false;
+            File bak = new File(siteFilesDir,
+                    ".env.before-install.bak");
+            java.nio.file.Files.move(env.toPath(), bak.toPath(),
+                    java.nio.file.StandardCopyOption
+                            .REPLACE_EXISTING);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /** First free port at/after DEFAULT_PORT not in used. */
     public static int pickPort(Set<Integer> used) {
         for (int p = DEFAULT_PORT; p < DEFAULT_PORT + 100; p++) {
