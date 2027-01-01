@@ -1,3 +1,7 @@
+## v6.8.4
+
+- MPay 安装页空 500 深度诊断：独立诊断 prepend 在框架前注册错误/致命捕获，日志写 APP 私有 diagnostics/mpay（备用 runtime/ 与 stderr），未装完自动开、装完自动关，不记密码/Cookie/查询串；主站与 MPay 独立站启动都钉 PHP 8.3+ThinkPHP 伪静态，未装完清 OPcache 文件缓存；500 诊断页带独立诊断日志尾部。
+
 ## v6.8.3
 
 - MPay 真机仍空 500 深修：本地复现确认残留 .env 数据库名 + runtime 不可写时 MPay 空返回 500 且无任何日志。未装完时 APP 直接把 /、/admin 303 到 /install，不再靠 PHP 首页判断；框架 runtime 目录改真写探活+放宽权限+坏目录重建，清旧模板编译与配置缓存。
