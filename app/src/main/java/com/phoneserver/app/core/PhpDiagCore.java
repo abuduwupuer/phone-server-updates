@@ -90,6 +90,94 @@ public final class PhpDiagCore {
             + " };\n";
     }
 
+
+    /**
+     * v6.8.7: glob() compatibility layer.
+     * Real-device evidence: MPay /install died with
+     * "Call to undefined function think\glob()" inside
+     * vendor/topthink/framework (App.php config scan, Http.php
+     * route scan). Checked: the APP-generated php.ini
+     * disable_functions list does NOT contain glob (PhpCgiCore),
+     * but the bundled Android PHP builds (libphp.so 8.3,
+     * libphp82/74/73) contain no php_glob/GLOB_ONLYDIR symbols --
+     * glob was not compiled in (no HAVE_GLOB on bionic), while
+     * libphp85 does have them. So removing it from a disable list
+     * cannot help; a userland polyfill in the always-on prepend
+     * is the fix. Defined only when the native function is
+     * missing, so PHP 8.5 / host PHP keep the native glob.
+     * Supports *, ?, [..], GLOB_ONLYDIR, GLOB_MARK, GLOB_NOSORT,
+     * GLOB_NOCHECK, GLOB_NOESCAPE, GLOB_BRACE; no match returns
+     * an empty array; missing directories return empty, never
+     * a fatal. Namespace callers (think\glob etc.) fall back to
+     * this global definition.
+     */
+    public static String globPolyfillPhp() {
+        return "if (!function_exists('glob')) {\n"
+            + " foreach (['GLOB_ERR'=>1,'GLOB_MARK'=>2,'GLOB_NOSORT'=>4,"
+            + "'GLOB_NOCHECK'=>16,'GLOB_NOESCAPE'=>64,'GLOB_BRACE'=>1024,"
+            + "'GLOB_ONLYDIR'=>8192] as $__ps_gk => $__ps_gv) {"
+            + " if (!defined($__ps_gk)) define($__ps_gk, $__ps_gv); }\n"
+            + " unset($__ps_gk, $__ps_gv);\n"
+            + " function glob($pattern, $flags = 0) {\n"
+            + "  $flags = (int)$flags; $pattern = (string)$pattern;\n"
+            + "  if ($pattern === '') return ($flags & 16) ? [''] : [];\n"
+            + "  if (($flags & 1024) && preg_match('/\\\\{([^{}]*,[^{}]*)\\\\}/', $pattern, $m, PREG_OFFSET_CAPTURE)) {\n"
+            + "   $out = [];\n"
+            + "   foreach (explode(',', $m[1][0]) as $alt) {\n"
+            + "    $sub = substr($pattern, 0, $m[0][1]) . $alt"
+            + " . substr($pattern, $m[0][1] + strlen($m[0][0]));\n"
+            + "    foreach (glob($sub, $flags & ~1024) as $hit) $out[] = $hit;\n"
+            + "   }\n"
+            + "   if (!($flags & 4)) sort($out, SORT_STRING);\n"
+            + "   return $out;\n"
+            + "  }\n"
+            + "  $abs = ($pattern[0] === '/');\n"
+            + "  $parts = explode('/', $pattern);\n"
+            + "  $dirs = [$abs ? '' : '.'];\n"
+            + "  $last = count($parts) - 1;\n"
+            + "  foreach ($parts as $i => $part) {\n"
+            + "   if ($i === 0 && $abs) continue;\n"
+            + "   if ($part === '' ) { if ($i !== $last) continue; else break; }\n"
+            + "   $wild = (bool)preg_match('/(?<!\\\\\\\\)[*?[]/', $part);\n"
+            + "   $next = [];\n"
+            + "   foreach ($dirs as $dir) {\n"
+            + "    if (!$wild) {\n"
+            + "     $lit = ($flags & 64) ? $part : stripcslashes($part);\n"
+            + "     $cand = ($dir === '' ? '/' : $dir . '/') . $lit;\n"
+            + "     if (file_exists($cand) || is_link($cand)) $next[] = $cand;\n"
+            + "     continue;\n"
+            + "    }\n"
+            + "    $scan = ($dir === '' ? '/' : $dir);\n"
+            + "    $names = @scandir($scan);\n"
+            + "    if ($names === false) continue;\n"
+            + "    foreach ($names as $name) {\n"
+            + "     if ($name === '.' || $name === '..') continue;\n"
+            + "     if ($name[0] === '.' && $part[0] !== '.') continue;\n"
+            + "     $ok = function_exists('fnmatch')"
+            + " ? fnmatch($part, $name, ($flags & 64) ? 2 : 0)"
+            + " : false;\n"
+            + "     if ($ok) $next[] = ($dir === '' ? '/' : $dir . '/') . $name;\n"
+            + "    }\n"
+            + "   }\n"
+            + "   $dirs = $next;\n"
+            + "   if (!$dirs) break;\n"
+            + "  }\n"
+            + "  $out = [];\n"
+            + "  foreach ($dirs as $hit) {\n"
+            + "   if (($flags & 8192) && !is_dir($hit)) continue;\n"
+            + "   if (!$abs && strpos($hit, './') === 0"
+            + " && strpos($pattern, './') !== 0) $hit = substr($hit, 2);\n"
+            + "   if (($flags & 2) && is_dir($hit)"
+            + " && substr($hit, -1) !== '/') $hit .= '/';\n"
+            + "   $out[] = $hit;\n"
+            + "  }\n"
+            + "  if (!$out && ($flags & 16)) return [$pattern];\n"
+            + "  if (!($flags & 4)) sort($out, SORT_STRING);\n"
+            + "  return $out;\n"
+            + " }\n"
+            + "}\n";
+    }
+
     public static String prependPhp(String poolToken, File dataDir,
                                     String siteRoot) {
         StringBuilder sb = new StringBuilder();
@@ -102,6 +190,7 @@ public final class PhpDiagCore {
                       + " echo 'Forbidden'; exit; }\n")
               .append("unset($__ps_t);\n");
         }
+        sb.append(globPolyfillPhp());
         String log = diagLog(dataDir).getAbsolutePath();
         String alt = siteRoot == null ? ""
                 : new File(siteRoot, "runtime/mpay-diagnostic.log")
@@ -164,6 +253,9 @@ public final class PhpDiagCore {
                 + " . ' runtime_writable=' . ($__ps_runtime !== '' && is_writable($__ps_runtime) ? '1' : '0')"
                 + " . ' open_basedir=' . ini_get('open_basedir')"
                 + " . ' disable=' . ini_get('disable_functions')"
+                + " . ' glob=' . (function_exists('glob') ? '1' : '0')"
+                + " . ' glob_user=' . (function_exists('glob') && (new ReflectionFunction('glob'))->isUserDefined() ? '1' : '0')"
+                + " . ' glob_onlydir_const=' . (defined('GLOB_ONLYDIR') ? GLOB_ONLYDIR : 'undef')"
                 + " . ' upload_tmp=' . ini_get('upload_tmp_dir')"
                 + " . ' mem=' . ini_get('memory_limit')"
                 + " . ' max_exec=' . ini_get('max_execution_time')"
@@ -259,6 +351,10 @@ public final class PhpDiagCore {
                 + "  echo 'request_uri_path=' . parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) . \"\\n\";\n"
                 + "  echo 'open_basedir=' . ini_get('open_basedir') . \"\\n\";\n"
                 + "  echo 'disable_functions=' . ini_get('disable_functions') . \"\\n\";\n"
+                + "  echo 'glob_exists=' . (function_exists('glob') ? '1' : '0') . \"\\n\";\n"
+                + "  echo 'glob_user_defined=' . (function_exists('glob') && (new ReflectionFunction('glob'))->isUserDefined() ? '1' : '0') . \"\\n\";\n"
+                + "  echo 'glob_onlydir_const=' . (defined('GLOB_ONLYDIR') ? GLOB_ONLYDIR : 'undef') . \"\\n\";\n"
+                + "  echo 'glob_selftest=' . (function_exists('glob') ? count(glob($__ps_runtime . '/*')) : -1) . \"\\n\";\n"
                 + "  echo 'session_save_path=' . ini_get('session.save_path') . \"\\n\";\n"
                 + "  echo 'upload_tmp_dir=' . ini_get('upload_tmp_dir') . \"\\n\";\n"
                 + "  echo 'memory_limit=' . ini_get('memory_limit') . \"\\n\";\n"
