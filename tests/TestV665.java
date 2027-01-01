@@ -22,8 +22,8 @@ public class TestV665 {
     public static void main(String[] a) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
         check("version 6.6.8/135",
-                manifest.contains("versionName=\"6.8.4\"")
-                && manifest.contains("versionCode=\"147\""));
+                manifest.contains("versionName=\"6.8.5\"")
+                && manifest.contains("versionCode=\"148\""));
 
         String ready = MpayCore.listenerLocalStatusText(
                 MpayCore.LISTENER_LOCAL_READY);
