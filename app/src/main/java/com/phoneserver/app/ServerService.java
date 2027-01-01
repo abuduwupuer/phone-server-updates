@@ -591,6 +591,14 @@ public class ServerService extends Service {
                 cfg.phpIni = ini;
                 cfg.phpEnv = DbCore.parseEnv(
                         SecureStore.get(this, SecureStore.siteEnvKey(site.id)));
+                // v6.8.2: same MPay-as-main-site guard as V2Manager.
+                if (com.phoneserver.app.core.MpayCore
+                        .looksLikeMpay(site.filesDir, site.name)) {
+                    com.phoneserver.app.core.MpayCore
+                            .healStaleInstallEnv(site.filesDir);
+                    cfg.phpEnv = com.phoneserver.app.core.MpayCore
+                            .envForPhp(cfg.phpEnv, site.filesDir);
+                }
                 cfg.phpFallback = "PHP".equals(site.type)
                         || new java.io.File(site.filesDir, "index.php").isFile();
                 cfg.phpTimeoutMs = Math.max(5000,
