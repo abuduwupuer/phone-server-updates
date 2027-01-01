@@ -1090,6 +1090,16 @@ public final class V2Manager {
         cfg.cors = siteCfg.cors;
         cfg.rewriteTemplate = siteCfg.rewriteTemplate;
         cfg.customRewrites = siteCfg.customRewrites;
+        // v6.8.4: same MPay PHP 8.3 pin as the main-site path.
+        if (com.phoneserver.app.core.MpayCore
+                .looksLikeMpay(site.filesDir, site.name)
+                && !"8.3".equals(siteCfg.phpVersion)) {
+            siteCfg.phpVersion = "8.3";
+            siteCfg.rewriteTemplate = "thinkphp";
+            cfg.rewriteTemplate = "thinkphp";
+            try { siteCfg.save(store.siteDirOf(site)); }
+            catch (Throwable ignored) { }
+        }
         File phpBin = phpBinary(ctx, siteCfg.phpVersion);
         if (phpBin != null && phpBin.isFile()) {
             cfg.phpBinary = phpBin;
@@ -1106,6 +1116,16 @@ public final class V2Manager {
                 }
             }
             applyMailAndDb(ctx, opt);
+            if (com.phoneserver.app.core.MpayCore
+                    .looksLikeMpay(site.filesDir, site.name)) {
+                opt.diagnosticSiteRoot =
+                        site.filesDir.getAbsolutePath();
+                if (!com.phoneserver.app.core.MpayCore
+                        .isInstalled(site.filesDir)) {
+                    com.phoneserver.app.core.PhpDiagCore
+                            .clearOpcacheFileCache(site.dataDir);
+                }
+            }
             PhpCgiCore.writePhpIni(ini, site.filesDir, site.dataDir, opt);
             cfg.phpIni = ini;
             cfg.phpEnv = DbCore.parseEnv(SecureStore.get(ctx,
@@ -1119,6 +1139,10 @@ public final class V2Manager {
                 cfg.phpEnv = com.phoneserver.app.core.MpayCore
                         .envForPhp(cfg.phpEnv, site.filesDir);
                 cfg.installGateRoot = site.filesDir;
+                if (!com.phoneserver.app.core.MpayCore
+                        .isInstalled(site.filesDir)) {
+                    cfg.phpEnv.put("PHONE_SERVER_DIAG", "1");
+                }
             }
             cfg.phpFallback = "PHP".equals(site.type)
                     || new File(site.filesDir, "index.php").isFile();
