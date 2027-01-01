@@ -21,8 +21,8 @@ public class TestV663 {
     public static void main(String[] a) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
         check("version 6.6.3/131",
-                manifest.contains("versionName=\"6.8.4\"")
-                && manifest.contains("versionCode=\"147\""));
+                manifest.contains("versionName=\"6.8.5\"")
+                && manifest.contains("versionCode=\"148\""));
 
         String none = BackupCore.backupOverviewText("商城", null);
         check("no backup says so", none.contains("还没有自动备份")
