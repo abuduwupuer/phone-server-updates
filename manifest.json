@@ -1,17 +1,17 @@
 {
-  "versionCode": 144,
-  "versionName": "6.8.1",
-  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.1/phone-server-debug.apk",
+  "versionCode": 145,
+  "versionName": "6.8.2",
+  "apkUrl": "https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.2/phone-server-debug.apk",
   "mirrors": [
-    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.1/phone-server-debug.apk",
-    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.1/phone-server-debug.apk",
-    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.1/phone-server-debug.apk",
-    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.1/phone-server-debug.apk",
-    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.1/phone-server-debug.apk",
-    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.1/phone-server-debug.apk"
+    "https://gh.monlor.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.2/phone-server-debug.apk",
+    "https://gh.dpik.top/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.2/phone-server-debug.apk",
+    "https://gh-proxy.org/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.2/phone-server-debug.apk",
+    "https://gh.sixyin.com/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.2/phone-server-debug.apk",
+    "https://ghproxy.vip/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.2/phone-server-debug.apk",
+    "https://ghproxy.net/https://github.com/abuduwupuer/phone-server-updates/releases/download/v6.8.2/phone-server-debug.apk"
   ],
-  "sha256": "2b6b9cd50d5f7fdb4a35be6bb38b48d83c67146f6b3caf73cc902672f4aecf19",
+  "sha256": "1629f3733df15538c6e616f1c1d7c991dd6d0d69823a24c4da96dde1d9d0f68b",
   "size": 138686989,
-  "notes": "修启动MPay闪退；MPay默认部署不用再上传，点启动自动建站配PHP/数据库。覆盖安装不要卸载。",
+  "notes": "修 MPay 打开 500：未装完自动进安装页，已有站补建数据库；500 诊断页带真实 PHP 错误。覆盖安装，不要卸载。",
   "minVersionCode": 40
 }
