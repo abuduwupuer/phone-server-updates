@@ -65,8 +65,8 @@ public class TestV661 {
     public static void main(String[] a) throws Exception {
         String manifest = read("app/src/main/AndroidManifest.xml");
         check("version 6.6.3/130",
-                manifest.contains("versionName=\"6.8.4\"")
-                && manifest.contains("versionCode=\"147\""));
+                manifest.contains("versionName=\"6.8.5\"")
+                && manifest.contains("versionCode=\"148\""));
 
         // ---- routeByDomain decision table ----
         MultiSiteCore.SiteBinding blog = new MultiSiteCore.SiteBinding(
