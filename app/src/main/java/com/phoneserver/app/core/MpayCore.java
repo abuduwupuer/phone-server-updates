@@ -289,6 +289,127 @@ public final class MpayCore {
         }
     }
 
+    // ---- v6.8.6 critical-file integrity repair -------------------
+    // The user's MPay site is their own upload, reused untouched
+    // by default-deploy. If that upload is incomplete/corrupt
+    // (missing view, truncated vendor file, stale config), the
+    // install route dies inside ThinkPHP and its exception page
+    // (which itself renders a view + writes runtime/log) can
+    // collapse into an empty 500 with no log -- exactly the
+    // real-device symptom. Repair compares critical code files
+    // against the bundled v1.4.0 template and restores missing
+    // or differing ones (replaced files are backed up under
+    // runtime/veyr-repair-backup/, never deleted). Data is never
+    // touched: .env, runtime/ (install.lock, sessions, logs),
+    // public/storage and uploads are excluded. When MPay is
+    // already installed only MISSING files are restored, so a
+    // working customized install is not overwritten.
+
+    private static boolean isCriticalEntry(String name) {
+        if (name == null || name.endsWith("/")) return false;
+        String n = name.replace('\\', '/');
+        if (n.startsWith("/") || n.contains("../")) return false;
+        if (n.equals(".env") || n.startsWith("runtime/")
+                || n.startsWith("public/storage/")
+                || n.startsWith("public/uploads/")) return false;
+        return n.equals("public/index.php")
+                || n.equals("composer.json")
+                || n.startsWith("app/") || n.startsWith("config/")
+                || n.startsWith("route/") || n.startsWith("view/")
+                || n.startsWith("vendor/topthink/")
+                || n.startsWith("vendor/composer/")
+                || n.equals("vendor/autoload.php")
+                || n.equals("vendor/services.php");
+    }
+
+    public static final class RepairReport {
+        public int checked;
+        public int restoredMissing;
+        public int replacedDiffering;
+        public final List<String> restored = new ArrayList<>();
+        public String summary() {
+            return "MPay关键文件检查" + checked + "个，补回缺失"
+                    + restoredMissing + "个，修复不一致"
+                    + replacedDiffering + "个"
+                    + (restored.isEmpty() ? ""
+                            : "（" + String.join("、",
+                                    restored.subList(0,
+                                            Math.min(6, restored.size())))
+                                    + (restored.size() > 6 ? "等" : "")
+                                    + "）");
+        }
+    }
+
+    private static String sha256Hex(byte[] data) {
+        try {
+            byte[] d = java.security.MessageDigest
+                    .getInstance("SHA-256").digest(data);
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    /** Repair critical files from the template zip stream.
+        replaceDiffering=false restores only missing files. */
+    public static RepairReport repairFromTemplate(InputStream zipIn,
+            File siteRoot, boolean replaceDiffering) {
+        RepairReport rep = new RepairReport();
+        if (zipIn == null || siteRoot == null) return rep;
+        try (java.util.zip.ZipInputStream zin =
+                new java.util.zip.ZipInputStream(zipIn)) {
+            java.util.zip.ZipEntry e;
+            byte[] buf = new byte[32768];
+            while ((e = zin.getNextEntry()) != null) {
+                String name = e.getName().replace('\\', '/');
+                if (!isCriticalEntry(name)) continue;
+                java.io.ByteArrayOutputStream bos =
+                        new java.io.ByteArrayOutputStream();
+                int n;
+                while ((n = zin.read(buf)) > 0) bos.write(buf, 0, n);
+                byte[] want = bos.toByteArray();
+                rep.checked++;
+                File target = new File(siteRoot,
+                        name.replace('/', File.separatorChar));
+                boolean exists = target.isFile();
+                if (exists && !replaceDiffering) continue;
+                if (exists) {
+                    byte[] have = java.nio.file.Files
+                            .readAllBytes(target.toPath());
+                    if (have.length == want.length
+                            && sha256Hex(have).equals(sha256Hex(want))) {
+                        continue;
+                    }
+                    // Back up the differing file before replacing.
+                    File bak = new File(siteRoot,
+                            "runtime/veyr-repair-backup/"
+                                    + name.replace('/',
+                                            File.separatorChar));
+                    if (bak.getParentFile() != null) {
+                        bak.getParentFile().mkdirs();
+                    }
+                    java.nio.file.Files.copy(target.toPath(),
+                            bak.toPath(),
+                            java.nio.file.StandardCopyOption
+                                    .REPLACE_EXISTING);
+                    rep.replacedDiffering++;
+                } else {
+                    rep.restoredMissing++;
+                }
+                if (target.getParentFile() != null) {
+                    target.getParentFile().mkdirs();
+                }
+                java.nio.file.Files.write(target.toPath(), want);
+                rep.restored.add(name);
+            }
+        } catch (Throwable ignored) {
+            // Repair is best-effort; start must not crash on it.
+        }
+        return rep;
+    }
+
     /** First free port at/after DEFAULT_PORT not in used. */
     public static int pickPort(Set<Integer> used) {
         for (int p = DEFAULT_PORT; p < DEFAULT_PORT + 100; p++) {
