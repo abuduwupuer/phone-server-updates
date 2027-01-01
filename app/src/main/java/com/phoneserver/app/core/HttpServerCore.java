@@ -149,6 +149,10 @@ public final class HttpServerCore {
             finishing the installer restores the home page with no
             restart. */
         public File installGateRoot;
+        /** v6.8.5: per-start random token for /__veyr_diag. */
+        public volatile String diagToken;
+        /** v6.8.5: loopback self-probe summary (diag entry + /install). */
+        public volatile String lastSelfProbe = "";
         /** Test hook: MPay backend connector override. */
         public JavaProjectCore.BackendConnector mpayProxyConnector;
         /** v6.6.1 audit fix #7: live multi-site domain bindings
@@ -263,6 +267,31 @@ public final class HttpServerCore {
                         + "，页面可能打不开，请重新上传源码或检查存储空间");
             }
         }
+        // v6.8.5: standalone diag entry + per-start token (MPay only,
+        // uninstalled). Public access without the token is refused;
+        // the APP probes it over loopback itself after start.
+        if (config.installGateRoot != null && config.phpBinary != null
+                && config.phpDataDir != null
+                && !MpayCore.isInstalled(config.installGateRoot)) {
+            try {
+                byte[] tb = new byte[16];
+                new java.security.SecureRandom().nextBytes(tb);
+                StringBuilder th = new StringBuilder();
+                for (byte b : tb) th.append(String.format("%02x", b));
+                config.diagToken = th.toString();
+                File entry = PhpDiagCore.diagEntryFile(config.phpDataDir);
+                if (entry.getParentFile() != null) {
+                    entry.getParentFile().mkdirs();
+                }
+                Files.write(entry.toPath(), PhpDiagCore.diagEntryPhp(
+                        config.phpDataDir,
+                        config.installGateRoot.getAbsolutePath())
+                        .getBytes(StandardCharsets.UTF_8));
+                PhpDiagCore.diagDir(config.phpDataDir).mkdirs();
+            } catch (Throwable e) {
+                logger.log("诊断入口生成失败：" + e.getMessage());
+            }
+        }
         rewriteRules = RewriteCore.loadForSite(config.rootDir,
                 config.rewriteTemplate, config.customRewrites);
         if ((config.indexFile == null || config.indexFile.trim().isEmpty())
@@ -286,6 +315,11 @@ public final class HttpServerCore {
         acceptThread = new Thread(this::acceptLoop, "http-accept");
         acceptThread.setDaemon(true);
         acceptThread.start();
+        if (config.diagToken != null) {
+            Thread probe = new Thread(this::selfProbeMpay, "mpay-self-probe");
+            probe.setDaemon(true);
+            probe.start();
+        }
         logger.log("服务器已启动，端口 " + config.port
                 + (config.localhostOnly ? "（仅本机）" : "（局域网可访问）")
                 + "，站点：" + config.siteName);
@@ -921,6 +955,144 @@ public final class HttpServerCore {
         return true;
     }
 
+    /** v6.8.5 standalone diagnostic entry. Token-gated, GET only,
+        MPay-uninstalled only; runs a generated PHP file outside the
+        docroot (no ThinkPHP/Composer/DB) through the same PHP
+        engine, proving plain PHP executes in the real environment.
+        Returns status, or -1 when this is not the diag path. */
+    int tryDiagEntry(String method, String rawTarget,
+            Map<String, String> headers, OutputStream out, String remote,
+            boolean headOnly, long[] responseBytes,
+            VisitorCore.Visitor visitor) throws IOException {
+        String path = rawTarget == null ? "" : rawTarget;
+        String query = "";
+        int q = path.indexOf('?');
+        if (q >= 0) { query = path.substring(q + 1); path = path.substring(0, q); }
+        if (!"/__veyr_diag".equals(path)) return -1;
+        if (config.installGateRoot == null || config.diagToken == null
+                || config.phpBinary == null || config.phpDataDir == null
+                || MpayCore.isInstalled(config.installGateRoot)) {
+            sendHtml(out, 404, "页面不存在（404）", "这个页面不在这个站点里。", headOnly);
+            return 404;
+        }
+        String token = "";
+        for (String kv : query.split("&")) {
+            if (kv.startsWith("t=")) token = kv.substring(2);
+        }
+        if (!MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8),
+                config.diagToken.getBytes(StandardCharsets.UTF_8))) {
+            sendHtml(out, 403, "不允许访问",
+                    "诊断入口需要 APP 本次启动的临时令牌，公网默认禁止。", headOnly);
+            return 403;
+        }
+        File entry = PhpDiagCore.diagEntryFile(config.phpDataDir);
+        if (!entry.isFile()) {
+            sendHtml(out, 500, "诊断入口不存在", "诊断文件没生成，看运行记录。", headOnly);
+            return 500;
+        }
+        return runPhp(out, new PhpRoute(entry, "/__veyr_diag", ""),
+                method, rawTarget, query, headers, new byte[0],
+                remote, headOnly, responseBytes, visitor);
+    }
+
+    /** v6.8.5 loopback self-probe: A diag entry, B /install.
+        Records status + first evidence lines; never counts as a
+        visit (probe header path is internal, token required). */
+    void selfProbeMpay() {
+        try {
+            Thread.sleep(400);
+            String a = loopbackProbe("/__veyr_diag?t=" + config.diagToken);
+            String b = loopbackProbe("/install");
+            config.lastSelfProbe = "本机自测 诊断入口=" + a
+                    + "；/install=" + b;
+            logger.log("MPay " + config.lastSelfProbe);
+        } catch (Throwable e) {
+            config.lastSelfProbe = "本机自测失败：" + e.getMessage();
+            logger.log("MPay " + config.lastSelfProbe);
+        }
+    }
+
+    private String loopbackProbe(String path) {
+        try (Socket sock = new Socket()) {
+            sock.connect(new java.net.InetSocketAddress("127.0.0.1",
+                    config.port), 3000);
+            sock.setSoTimeout(15000);
+            OutputStream o = sock.getOutputStream();
+            o.write(("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                    + "Accept: text/html,*/*\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            o.flush();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] chunk = new byte[4096];
+            InputStream in = sock.getInputStream();
+            int n;
+            while ((n = in.read(chunk)) >= 0 && buf.size() < 65536) {
+                buf.write(chunk, 0, n);
+            }
+            String text = new String(buf.toByteArray(),
+                    StandardCharsets.UTF_8);
+            String first = text.split("\r?\n", 2)[0];
+            String marker = text.contains("VEYR-DIAG-OK")
+                    ? " VEYR-DIAG-OK" : "";
+            String boot = "";
+            int bi = text.indexOf("BOOT_LAST");
+            if (bi >= 0) {
+                boot = " " + text.substring(bi,
+                        Math.min(text.length(), bi + 90))
+                        .replaceAll("<[^>]+>", " ").trim();
+            }
+            return first + marker + boot;
+        } catch (Throwable e) {
+            return "失败(" + e.getClass().getSimpleName() + ":"
+                    + e.getMessage() + ")";
+        }
+    }
+
+    /** v6.8.5 Java-side evidence for the 500 page: proves whether
+        the prepend/diag log/self-probe actually ran on this device,
+        instead of only saying "no PHP error read". No secrets. */
+    String javaDiagEvidence(PhpRoute route, PhpCgiCore.Result r) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("引擎=内置HttpServerCore");
+        sb.append(" php=").append(config.phpBinary == null ? "无"
+                : config.phpBinary.getName());
+        sb.append(" ini=").append(config.phpIni != null
+                && config.phpIni.isFile() ? "有" : "无");
+        sb.append(" 进程池=").append(phpPool != null ? "常驻" : "每请求");
+        if (route != null) {
+            sb.append(" 脚本=").append(route.script == null ? "?"
+                    : route.script.getName());
+            sb.append(" path_info=").append(route.pathInfo);
+        }
+        if (r != null) {
+            sb.append(" php退出码=").append(r.exitCode);
+            sb.append(" stderr字节=").append(r.stderr == null
+                    ? 0 : r.stderr.length());
+        }
+        if (config.phpDataDir != null) {
+            File guard = new File(new File(config.phpDataDir, "php"),
+                    "guard.php");
+            sb.append(" guard=").append(guard.isFile()
+                    ? guard.length() + "字节" : "不存在");
+            File log = PhpDiagCore.diagLog(config.phpDataDir);
+            sb.append(" 诊断日志=").append(log.isFile()
+                    ? log.length() + "字节" : "不存在");
+            String boot = readTail(PhpDiagCore.lastBootFile(
+                    config.phpDataDir), 512).trim();
+            if (!boot.isEmpty()) sb.append(" last_boot=").append(boot);
+        }
+        if (config.installGateRoot != null) {
+            sb.append(" install.lock=").append(new File(
+                    config.installGateRoot, "runtime/install.lock")
+                    .isFile() ? "有" : "无");
+        }
+        if (config.lastSelfProbe != null
+                && !config.lastSelfProbe.isEmpty()) {
+            sb.append(" ").append(config.lastSelfProbe);
+        }
+        return sb.toString();
+    }
+
     private boolean handleOne(InputStream in, OutputStream out, String remote) {
         long t0 = System.currentTimeMillis();
         int status = 500;
@@ -1225,6 +1397,14 @@ public final class HttpServerCore {
                 return false;
             }
 
+            int diagStatus = tryDiagEntry(method, rawTarget, headers,
+                    out, remote, headOnly, responseBytes, visitor);
+            if (diagStatus >= 0) {
+                status = diagStatus;
+                pathForLog = "/__veyr_diag";
+                out.flush();
+                return keepAliveTl.get();
+            }
             if (tryInstallGate(method, rawTarget, out, headOnly)) {
                 status = 303;
                 pathForLog = sanitizeForLog(rawTarget);
@@ -1904,6 +2084,9 @@ public final class HttpServerCore {
                 if (accept.isEmpty() || accept.contains("text/html")
                         || accept.contains("*/*")) {
                     String diag = phpDiagnosticText(r.stderr);
+                    String evidence = javaDiagEvidence(route, r);
+                    diag = (diag.isEmpty() ? "" : diag + "\n")
+                            + "Java侧实证：" + evidence;
                     logger.log("PHP 返回空 " + phpStatus + " " + method
                             + " " + route.scriptName
                             + (diag.isEmpty() ? "（没读到 PHP 错误）"
