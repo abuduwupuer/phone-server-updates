@@ -559,6 +559,20 @@ public class ServerService extends Service {
                         "MPay 正在单独运行，已挂到 /__mpay/（本机端口 "
                         + mpayPort + "）");
             }
+            // v6.8.4: MPay needs PHP >=8.2; an existing upload left
+            // on an old PHP version empty-500s with no log. Pin 8.3
+            // + ThinkPHP rewrites whichever way it is started.
+            if (com.phoneserver.app.core.MpayCore
+                    .looksLikeMpay(site.filesDir, site.name)
+                    && !"8.3".equals(siteCfg.phpVersion)) {
+                siteCfg.phpVersion = "8.3";
+                siteCfg.rewriteTemplate = "thinkphp";
+                cfg.rewriteTemplate = "thinkphp";
+                try { siteCfg.save(store.siteDirOf(site)); }
+                catch (Throwable ignored) { }
+                AppState.appendLog(this,
+                        "MPay 需要 PHP 8.3，已自动切换（原来不是 8.3）");
+            }
             // PHP runtime (bundled php-cgi as libphp.so in nativeLibraryDir).
             File phpBin = V2Manager.phpBinary(this, siteCfg.phpVersion);
             if (phpBin != null && phpBin.isFile()) {
@@ -586,6 +600,16 @@ public class ServerService extends Service {
                     }
                 }
                 V2Manager.applyMailAndDb(this, phpOpt);
+                if (com.phoneserver.app.core.MpayCore
+                        .looksLikeMpay(site.filesDir, site.name)) {
+                    phpOpt.diagnosticSiteRoot =
+                            site.filesDir.getAbsolutePath();
+                    if (!com.phoneserver.app.core.MpayCore
+                            .isInstalled(site.filesDir)) {
+                        com.phoneserver.app.core.PhpDiagCore
+                                .clearOpcacheFileCache(site.dataDir);
+                    }
+                }
                 PhpCgiCore.writePhpIni(ini, site.filesDir, site.dataDir,
                         phpOpt);
                 cfg.phpIni = ini;
@@ -599,6 +623,10 @@ public class ServerService extends Service {
                     cfg.phpEnv = com.phoneserver.app.core.MpayCore
                             .envForPhp(cfg.phpEnv, site.filesDir);
                     cfg.installGateRoot = site.filesDir;
+                    if (!com.phoneserver.app.core.MpayCore
+                            .isInstalled(site.filesDir)) {
+                        cfg.phpEnv.put("PHONE_SERVER_DIAG", "1");
+                    }
                 }
                 cfg.phpFallback = "PHP".equals(site.type)
                         || new java.io.File(site.filesDir, "index.php").isFile();
