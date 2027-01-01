@@ -34,6 +34,11 @@ public final class PhpDiagCore {
         return new File(new File(dataDir, "php"), "veyr-diag.php");
     }
 
+    /** v6.8.6 minimal ThinkPHP probe entry (token-gated). */
+    public static File tpEntryFile(File dataDir) {
+        return new File(new File(dataDir, "php"), "veyr-tp.php");
+    }
+
     private static String phpStr(String s) {
         return "'" + (s == null ? "" : s.replace("\\", "\\\\")
                 .replace("'", "\\'")) + "'";
@@ -119,7 +124,22 @@ public final class PhpDiagCore {
         sb.append("if ($__ps_diag_on) {\n");
         sb.append(writeClosures(log, alt, boot, altBoot));
         sb.append(" $__ps_runtime = ").append(phpStr(runtime)).append(";\n");
-        sb.append(" $__ps_boot('BOOT_01 php-request-entered');\n");
+        sb.append(" $__ps_req = preg_replace('/[^A-Za-z0-9_-]/', '',"
+                + " (string)($_SERVER['PHONE_SERVER_REQ_ID'] ?? ''));\n");
+        sb.append(" $__ps_boot('BOOT_01 REQUEST_START PHP_REQUEST_ENTER req=' . $__ps_req);\n");
+        // v6.8.6: output-buffer callback runs at the very end of
+        // the request, AFTER ThinkPHP's own exception/shutdown
+        // rendering (our shutdown function was registered first,
+        // so it runs before ThinkPHP appShutdown and can see a
+        // stale 200). The callback logs the final status + body
+        // size actually sent, classifying who produced a 500.
+        sb.append(" try { ob_start(static function ($buf) use ($__ps_write, $__ps_req) {\n"
+                + "  try { $__ps_write('RESPONSE_SEND req=' . $__ps_req"
+                + " . ' status=' . http_response_code()"
+                + " . ' buffer_chunk_bytes=' . strlen((string)$buf)"
+                + " . ' headers_sent=' . (headers_sent() ? '1' : '0')); }"
+                + " catch (Throwable $e) { }\n"
+                + "  return $buf; }); } catch (Throwable $e) { }\n");
         sb.append(" try {\n"
                 + "  $__ps_uri = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);\n"
                 + "  $__ps_ext = []; $__ps_missing = [];\n"
@@ -167,8 +187,8 @@ public final class PhpDiagCore {
                 + "  if (!isset($__ps_seen['tp']) && strpos($l, 'think\\\\') === 0) { $__ps_seen['tp'] = 1; $__ps_write('BOOT_04 thinkphp-core-loading ' . $cls); }\n"
                 + "  if (!isset($__ps_seen['ctl']) && preg_match('#(^|\\\\\\\\)controller\\\\\\\\#', $l)) { $__ps_seen['ctl'] = 1; $__ps_write('BOOT_09 controller-loading ' . $cls); }\n"
                 + " }, true, true); } catch (Throwable $e) { }\n");
-        sb.append(" $__ps_boot('BOOT_02 diag-initialized');\n");
-        sb.append(" register_shutdown_function(static function () use ($__ps_write, $__ps_clean, $__ps_boot) {\n"
+        sb.append(" $__ps_boot('BOOT_02 diag-initialized req=' . $__ps_req);\n");
+        sb.append(" register_shutdown_function(static function () use ($__ps_write, $__ps_clean, $__ps_boot, $__ps_req) {\n"
                 + "  $err = error_get_last();\n"
                 + "  $fatal = $err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true);\n"
                 + "  $stages = ['BOOT_01', 'BOOT_02']; $lastInc = [];\n"
@@ -188,7 +208,7 @@ public final class PhpDiagCore {
                 + "  } catch (Throwable $e) { }\n"
                 + "  $stages = array_values(array_unique($stages)); sort($stages);\n"
                 + "  $last = $stages ? end($stages) : 'BOOT_00';\n"
-                + "  $__ps_write('shutdown status=' . http_response_code()"
+                + "  $__ps_write('shutdown req=' . $__ps_req . ' status=' . http_response_code()"
                 + " . ' out_bytes=' . (ob_get_level() > 0 ? ob_get_length() : -1)"
                 + " . ' stages=' . implode(',', $stages)"
                 + " . ' included=' . count($lastInc)"
@@ -265,6 +285,48 @@ public final class PhpDiagCore {
                 + "  if ($ok) { $_SESSION['veyr_diag'] = 1; echo 'session_write=' . (($_SESSION['veyr_diag'] ?? 0) === 1 ? '1' : '0') . \"\\n\"; @session_write_close(); }\n"
                 + " } catch (Throwable $e) { echo 'session_failed=' . $__ps_clean($e->getMessage()) . \"\\n\"; }\n");
         sb.append(" $__ps_write('diag-entry done');\n");
+        return sb.toString();
+    }
+
+    /** v6.8.6 minimal ThinkPHP probe: loads Composer autoload and
+        initializes the framework app (config/env/services) but
+        runs no route/controller/DB. Token-gated by Java like the
+        standalone diag entry. Separates "ThinkPHP bootstrap
+        dies" from "install route/controller/view dies". */
+    public static String tpEntryPhp(File dataDir, String siteRoot) {
+        String log = diagLog(dataDir).getAbsolutePath();
+        String alt = siteRoot == null ? ""
+                : new File(siteRoot, "runtime/mpay-diagnostic.log")
+                        .getAbsolutePath();
+        String boot = lastBootFile(dataDir).getAbsolutePath();
+        String altBoot = siteRoot == null ? ""
+                : new File(siteRoot, "runtime/last-boot.txt")
+                        .getAbsolutePath();
+        StringBuilder sb = new StringBuilder();
+        sb.append("<?php\n// VEYR minimal ThinkPHP probe (v6.8.6).\n");
+        sb.append("header('Content-Type: text/plain; charset=utf-8');\n");
+        sb.append("header('Cache-Control: no-store');\n");
+        sb.append(writeClosures(log, alt, boot, altBoot));
+        sb.append(" $__ps_root = ").append(phpStr(siteRoot)).append(";\n");
+        sb.append(" $__ps_boot('TP_01 probe-entered');\n");
+        sb.append(" try {\n"
+                + "  require $__ps_root . '/vendor/autoload.php';\n"
+                + "  $__ps_boot('TP_02 COMPOSER_LOAD ok');\n"
+                + "  $app = new think\\App($__ps_root . '/');\n"
+                + "  $__ps_boot('TP_03 THINKPHP_BOOTSTRAP app-created');\n"
+                + "  $app->initialize();\n"
+                + "  $__ps_boot('TP_04 APP_CONFIG_LOAD ENV_LOAD initialize-ok');\n"
+                + "  echo \"VEYR-TP-OK\\n\";\n"
+                + "  echo 'root=' . $app->getRootPath() . \"\\n\";\n"
+                + "  echo 'runtime=' . $app->getRuntimePath() . \"\\n\";\n"
+                + "  echo 'debug=' . ($app->isDebug() ? '1' : '0') . \"\\n\";\n"
+                + " } catch (Throwable $e) {\n"
+                + "  $__ps_write('TP_FAIL ' . get_class($e) . ' '"
+                + " . $__ps_clean($e->getMessage()) . ' at '"
+                + " . $e->getFile() . ':' . $e->getLine());\n"
+                + "  if (!headers_sent()) http_response_code(500);\n"
+                + "  echo \"VEYR-TP-FAIL\\n\";\n"
+                + " }\n");
         return sb.toString();
     }
 
