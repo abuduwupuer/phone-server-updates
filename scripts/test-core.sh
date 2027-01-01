@@ -69,7 +69,8 @@ javac -encoding UTF-8 -cp "$ZXING" -d "$OUT" \
   "$PROJECT_DIR/tests/TestV685.java" \
   "$PROJECT_DIR/tests/TestV686.java" \
   "$PROJECT_DIR/tests/TestV687.java" \
-  "$PROJECT_DIR/tests/TestV688.java"
+  "$PROJECT_DIR/tests/TestV688.java" \
+  "$PROJECT_DIR/tests/TestV690.java"
 cd "$PROJECT_DIR"
 env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY \
   LANG=C.UTF-8 java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 \
@@ -136,3 +137,4 @@ java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestV685
 java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestV686
 java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestV687
 java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestV688
+java -Dfile.encoding=UTF-8 -cp "$OUT:$ZXING" TestV690
