@@ -1,3 +1,7 @@
+## v6.8.8
+
+- glob 兼容层真机未生效热修复：显式定义 think\glob/think\route\glob 等 MPay 全部调用点命名空间函数（不再只靠全局回退），自带通配匹配不依赖 fnmatch，guard 文件改名 guard-v688.php 绕开旧 OPcache 文件缓存、每次启动清 OPcache 文件缓存并重建进程池，诊断日志输出 COMPAT_GLOB_* 强制验证标记（文件加载/函数存在/配置与路由目录扫描）。不删数据、不恢复旧收款。
+
 ## v6.8.7
 
 - MPay think\glob() 未定义根因修复：APP 生成的 disable_functions 本来就不含 glob，真因是安卓内置 PHP 8.3/8.2/7.4/7.3 构建未编译 glob（libphp 无 php_glob/GLOB_ONLYDIR 符号，8.5 有），ThinkPHP 配置/路由扫描调用 glob 直接致命。guard prepend 加条件 glob 兼容层（仅原生缺失时定义，支持 */?/[]、GLOB_ONLYDIR/MARK/NOSORT/NOCHECK/NOESCAPE/BRACE，无匹配返回空数组），命名空间调用自动回退；诊断入口与环境快照输出 glob 存在/用户land/常量/自测；disable_functions 其他限制保留。不删数据、不重装、不恢复旧收款。
