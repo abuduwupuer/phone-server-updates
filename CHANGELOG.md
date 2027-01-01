@@ -1,3 +1,7 @@
+## v6.8.6
+
+- MPay /install 500 最终定位与修复：状态码来源追踪（PHP Status 头/Location/默认200/空输出）+500 分类（A/C PHP主动500、D 空输出，Java 只透传不发明状态码）；逐请求 ID 与 RESPONSE_SEND 最终状态/正文字节记录；最小化四级本机自测 A普通PHP/C最小ThinkPHP/D /install（安装表单标记）；已有 MPay 站关键文件完整性修复（与内置模板比对，补缺失/修不一致，原文件备份 runtime/veyr-repair-backup，.env/runtime/数据不碰，已安装只补缺失）；MPay 独立站补 pool guard token。不删数据、不重装、不恢复旧收款。
+
 ## v6.8.5
 
 - MPay 真机 500 紧急诊断：修 v6.8.4 诊断开关在 FastCGI 下读不到（getenv→$_SERVER）；BOOT_01..10 阶段标记+last-boot；独立诊断入口 /__veyr_diag（临时令牌、公网默认禁、不依赖 ThinkPHP）+启动本机自测诊断入口与 /install；500 页带 Java 侧实证（引擎/PHP/guard/诊断日志/last_boot/自测）。不删数据、不重装 MPay。
