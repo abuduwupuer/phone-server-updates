@@ -1116,6 +1116,17 @@ public final class V2Manager {
                 }
             }
             applyMailAndDb(ctx, opt);
+            // v6.8.6: extra sites get the same pool guard token
+            // as the main site (was missing here, so the guard
+            // prepend had no token check on this path).
+            byte[] tokenBytes = new byte[24];
+            new java.security.SecureRandom().nextBytes(tokenBytes);
+            StringBuilder tokenHex = new StringBuilder();
+            for (byte b : tokenBytes) {
+                tokenHex.append(String.format("%02x", b));
+            }
+            opt.poolToken = tokenHex.toString();
+            cfg.phpToken = opt.poolToken;
             if (com.phoneserver.app.core.MpayCore
                     .looksLikeMpay(site.filesDir, site.name)) {
                 opt.diagnosticSiteRoot =
