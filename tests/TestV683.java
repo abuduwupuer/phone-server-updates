@@ -76,8 +76,8 @@ public class TestV683 {
                 && http.contains("runtime/session/mpay")
                 && http.contains("tryInstallGate"));
         String man = read("app/src/main/AndroidManifest.xml");
-        c("version", man.contains("versionName=\"6.8.8\"")
-                && man.contains("versionCode=\"151\""));
+        c("version", man.contains("versionName=\"6.9.0\"")
+                && man.contains("versionCode=\"152\""));
         if (f > 0) System.exit(1);
         System.out.println("TestV683 OK");
     }
